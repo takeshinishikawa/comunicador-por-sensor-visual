@@ -1,0 +1,4 @@
+# Limiar versionado da regressão do G2P (TK-058): o teste falha se a divergência (porcentagem exata) passar deste valor (%).
+# Melhorou? Baixe o limiar no mesmo PR. Subiu de propósito? Justifique no PR.
+# Medida atual: 64/1181 = 5,419% (só regras, fora do léxico: 64/1080 = 5,926%).
+max_divergence_percent=5.42
