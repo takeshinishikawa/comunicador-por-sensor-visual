@@ -31,3 +31,6 @@ rootProject.name = "comunicador-por-sensor-visual"
 include(":core")
 include(":gaze")
 include(":g2p")
+include(":vision")
+include(":voice")
+include(":lab:f0")

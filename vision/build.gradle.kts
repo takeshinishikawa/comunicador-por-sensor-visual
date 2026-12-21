@@ -1,0 +1,29 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kotlin.multiplatform.library)
+}
+
+kotlin {
+    // Android: adaptadores nativos (androidMain recebe só CameraX/MediaPipe/ONNX Runtime nos próximos lotes).
+    android {
+        namespace = "io.github.takeshinishikawa.comunicador.vision"
+        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        minSdk = libs.versions.android.minSdk.get().toInt()
+        compilerOptions.configure { jvmTarget.set(JvmTarget.JVM_17) }
+    }
+    // JVM: roda na CI os testes do código comum.
+    jvm {
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(project(":core"))
+        }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+        }
+    }
+}
