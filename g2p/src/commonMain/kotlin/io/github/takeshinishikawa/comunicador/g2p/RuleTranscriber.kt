@@ -292,7 +292,23 @@ object RuleTranscriber {
 object PhonemeText {
     private val PRECOMPOSED = mapOf('ã' to "a\u0303", 'ẽ' to "e\u0303", 'ĩ' to "i\u0303", 'õ' to "o\u0303", 'ũ' to "u\u0303")
 
+    private val COMPOSED: Map<String, Char> = PRECOMPOSED.entries.associate { (k, v) -> v to k }
+
     /** Decompõe vogais nasais pré-compostas (`õ` → `o` + U+0303); o resto fica igual. */
     fun decompose(s: String): String =
         if (s.none { it in PRECOMPOSED }) s else buildString { s.forEach { c -> append(PRECOMPOSED[c] ?: c) } }
+
+    /** Recompõe (NFC) vogal + U+0303 em vogal nasal pré-composta (`o` + U+0303 → `õ`); `ɐ̃` não tem forma composta. */
+    fun compose(s: String): String {
+        if ('\u0303' !in s) return s
+        val sb = StringBuilder(s.length)
+        for (c in s) {
+            val composed = if (c == '\u0303' && sb.isNotEmpty()) COMPOSED["${sb.last()}$c"] else null
+            if (composed != null) sb.setCharAt(sb.length - 1, composed) else sb.append(c)
+        }
+        return sb.toString()
+    }
+
+    /** Decomposição de uma vogal nasal pré-composta, ou null. */
+    fun decompositionOf(c: Char): String? = PRECOMPOSED[c]
 }

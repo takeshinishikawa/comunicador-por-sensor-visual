@@ -46,15 +46,21 @@ class EncodedPhonemes(val ids: LongArray, val unknownSymbols: Int)
 /**
  * Fonemas → IDs Piper (TK-057), determinístico: `^ _ f1 _ f2 _ … fn _ $` (bos, pad depois de cada símbolo, eos —
  * o mesmo intercalado de pad do piper-phonemize). Cada code point do texto de fonemas é um símbolo; espaço e
- * pontuação também têm ID. Símbolo fora do mapa é descartado e vira evento [EventCode.G2P_UNKNOWN_PHONEME] em [log]
- * (nunca exceção: a voz não pode calar por causa de um símbolo).
+ * pontuação também têm ID. A entrada é recomposta para NFC (vogal + U+0303 → vogal nasal pré-composta) e, se o mapa
+ * não tiver a forma composta mas tiver as partes (caso do mapa padrão do Piper, com o til combinante), volta a ser
+ * decomposta só para esse símbolo: NFC ou NFD na entrada dão os mesmos IDs.
+ * Símbolo fora do mapa é descartado e vira evento [EventCode.G2P_UNKNOWN_PHONEME] em [log] UMA vez por símbolo
+ * distinto em cada [encode] (v1 = code point, v2 = 1ª posição no texto recomposto); nunca exceção: a voz não pode
+ * calar por causa de um símbolo. Sem estado mutável entre chamadas (seguro entre threads).
  */
 class PhonemeIdEncoder(private val map: PiperPhonemeIdMap, private val log: SafeLog? = null) {
     private val pad = map[PiperPhonemeIdMap.PAD]!!
     private val bos = map[PiperPhonemeIdMap.BOS]!!
     private val eos = map[PiperPhonemeIdMap.EOS]!!
 
-    fun encode(phonemes: String): EncodedPhonemes {
+    fun encode(input: String): EncodedPhonemes {
+        val phonemes = canonical(input)
+        val reported = HashSet<Int>()
         val out = ArrayList<Long>(phonemes.length * 2 + 4)
         fun add(a: IntArray) = a.forEach { out += it.toLong() }
         add(bos); add(pad)
@@ -68,7 +74,7 @@ class PhonemeIdEncoder(private val map: PiperPhonemeIdMap, private val log: Safe
             if (ids == null) {
                 unknown++
                 val codePoint = if (len == 2) (((c.code - 0xD800) shl 10) or (phonemes[i + 1].code - 0xDC00)) + 0x10000 else c.code
-                log?.event(EventCode.G2P_UNKNOWN_PHONEME, codePoint.toLong(), i.toLong())
+                if (reported.add(codePoint)) log?.event(EventCode.G2P_UNKNOWN_PHONEME, codePoint.toLong(), i.toLong())
             } else {
                 add(ids); add(pad)
             }
@@ -76,6 +82,19 @@ class PhonemeIdEncoder(private val map: PiperPhonemeIdMap, private val log: Safe
         }
         add(eos)
         return EncodedPhonemes(out.toLongArray(), unknown)
+    }
+
+    // NFC; vogal nasal composta que o mapa não tem, mas cujas partes tem, volta a vogal + U+0303.
+    private fun canonical(input: String): String {
+        val nfc = PhonemeText.compose(input)
+        if (nfc.none { PhonemeText.decompositionOf(it) != null }) return nfc
+        return buildString {
+            for (c in nfc) {
+                val parts = PhonemeText.decompositionOf(c)
+                val useParts = parts != null && map[c.toString()] == null && parts.all { map[it.toString()] != null }
+                if (useParts) append(parts) else append(c)
+            }
+        }
     }
 }
 

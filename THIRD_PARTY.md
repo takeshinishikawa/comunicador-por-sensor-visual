@@ -35,4 +35,4 @@ Registre aqui **toda** dependência que entra em um binário ou arquivo copiado 
 | Android Gradle Plugin | 9.4.0 | Apache-2.0 |
 | kotlin-test | 2.5.0 | Apache-2.0 |
 | kotlinx-coroutines-test | 1.11.0 | Apache-2.0 |
-| Mapa padrão de fonemas do Piper (`DEFAULT_PHONEME_ID_MAP`, piper-phonemize), reconstruído em `PiperInventoryFixture` (só teste) | — | MIT |
+| Mapa padrão de fonemas do Piper (`DEFAULT_PHONEME_ID_MAP`, piper-phonemize), reconstruído em `SyntheticPiperPhonemeIdMap` (só teste) | — | MIT |

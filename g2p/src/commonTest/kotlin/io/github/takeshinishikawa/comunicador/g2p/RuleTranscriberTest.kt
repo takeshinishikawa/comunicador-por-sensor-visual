@@ -88,7 +88,7 @@ class RuleTranscriberTest {
     @Test
     fun outputStaysInsideModelInventory() {
         val used = "aɐeɛiɪoɔuʊjwpbtdkɡfvszʃʒmnɲlʎɾxˈ\u0303"
-        used.forEach { assertTrue("\"$it\":" in PiperInventoryFixture.FABER_MEDIUM_ONNX_JSON, "símbolo $it fora do mapa") }
+        used.forEach { assertTrue("\"$it\":" in SyntheticPiperPhonemeIdMap.ONNX_JSON, "símbolo $it fora do mapa") }
         val words = "olá eu quero água agora por favor obrigado banheiro dor cansado sim não talvez família ninguém " +
             "exceção lingüiça brasil rainha órfão homens"
         for (w in words.split(' ')) {

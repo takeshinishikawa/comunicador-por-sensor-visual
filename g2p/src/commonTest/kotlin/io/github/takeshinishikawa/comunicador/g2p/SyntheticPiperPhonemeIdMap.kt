@@ -1,7 +1,8 @@
 package io.github.takeshinishikawa.comunicador.g2p
 
 /**
- * Recurso de teste: `phoneme_id_map` ESPERADO da voz `pt_BR-faber-medium` (rhasspy/piper-voices).
+ * Recurso de teste SINTÉTICO: `phoneme_id_map` montado para os testes, que se espera igual ao da voz
+ * `pt_BR-faber-medium` (rhasspy/piper-voices) — não é cópia do arquivo da voz.
  *
  * O download do `.onnx.json` oficial foi bloqueado no ambiente em que este arquivo foi escrito (huggingface.co
  * inacessível), então este mapa NÃO foi conferido com o arquivo real. Fonte: o mapa padrão de fonemas do Piper
@@ -12,8 +13,8 @@ package io.github.takeshinishikawa.comunicador.g2p
  * TODO(revisor): baixar `pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx.json` e substituir este texto pelo
  * `phoneme_id_map` real (o teste `PhonemeIdEncoderTest` acusa símbolo do G2P que falte no mapa).
  */
-internal object PiperInventoryFixture {
-    const val FABER_MEDIUM_ONNX_JSON: String = """
+internal object SyntheticPiperPhonemeIdMap {
+    const val ONNX_JSON: String = """
 {
   "phoneme_type": "espeak",
   "phoneme_id_map": {
