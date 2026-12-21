@@ -5,15 +5,16 @@
 ## Responsabilidade
 Tipos imutáveis do domínio e **contratos (portas)** que os outros módulos implementam ou consomem. Não depende de nenhum módulo.
 
-## API pública prevista
-- Tipos: `FaceFeatures` (escalares), `GazeSample`, `Direction`, `ScreenPoint`, `Target`, `SelectionEvent`, `AccessMode`, `PostureProfile`, `CalibrationModel`, `Phrase`, `VoiceProfile`, `DeviceTier`, `PipelineConfig`, `EventCode`.
-- Portas: `FeatureSource`, `SpeechSynthesizer`, `PhraseRepository`, `SettingsRepository`, `BellPort`; utilitários `Clock`, `DispatcherProvider`, `SafeLog`.
-- Fixtures de teste (`:core:testing`, futuro): `FakeClock`, `FakeFeatureSource`, `FakeSpeechEngine`, gerador sintético, leitor `.ffs`.
+## API pública (F0, congelada no L02)
+- `core.model`: `FaceFeatures` (só escalares; `noFace(ts)`), `QualityFlags` (máscara de bits, `value class`),
+  `Direction`, `GazeSample`, `ScreenPoint`, `SwitchEvent`/`SwitchSource`, `DeviceTier`, `PipelineConfig`/`InferenceDelegate`,
+  `PerfState`, `EventCode` (código numérico estável).
+- Previstos para a v1.0 (TK-073): `Target`, `SelectionEvent`, `AccessMode`, `PostureProfile`, `CalibrationModel`, `Phrase`, `VoiceProfile`.
 
 ## Regras
 - Contratos congelados no 1º lote de cada marco; mudar contrato = tarefa própria.
-- Nada de `java.*`/`android.*`. `FaceFeatures` não é serializável (nada do rosto em disco).
-- Hoje só existe o andaime (`CoreModule`).
+- Nada de `java.*`/`android.*`. `FaceFeatures` não é serializável (nada do rosto em disco) — `FaceFeaturesPrivacyTest` (jvmTest) falha se virar.
+- Convenções de sinal/unidade dos campos de `FaceFeatures` estão no KDoc da classe.
 
 ## Como testar
-`./gradlew :core:allTests` (`kotlin.test` em `commonTest`, roda na JVM).
+`./gradlew :core:allTests` (`kotlin.test` em `commonTest`; guardas por reflexão em `jvmTest`).
