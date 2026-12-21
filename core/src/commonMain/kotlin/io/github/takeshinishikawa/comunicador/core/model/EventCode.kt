@@ -32,6 +32,9 @@ enum class EventCode(val code: Int) {
     SPEECH_FAILED(52),
 
     SWITCH_LONG_BLINK(60),
+
+    /** G2P: símbolo de fonema fora do `phoneme_id_map` da voz (descartado). v1 = code point, v2 = posição no texto de fonemas. */
+    G2P_UNKNOWN_PHONEME(70),
     ;
 
     companion object {
