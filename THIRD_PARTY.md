@@ -33,3 +33,4 @@ Registre aqui **toda** dependência que entra em um binário ou arquivo copiado 
 | Gradle | 9.8.1 | Apache-2.0 |
 | Android Gradle Plugin | 9.4.0 | Apache-2.0 |
 | kotlin-test | 2.5.0 | Apache-2.0 |
+| kotlinx-coroutines-test | 1.11.0 | Apache-2.0 |

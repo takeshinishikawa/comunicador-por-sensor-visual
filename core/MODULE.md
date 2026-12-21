@@ -16,6 +16,9 @@ Tipos imutáveis do domínio e **contratos (portas)** que os outros módulos imp
 - Previstos para a v1.0 (TK-073): `Target`, `SelectionEvent`, `AccessMode`, `PostureProfile`, `CalibrationModel`, `Phrase`, `VoiceProfile`;
   portas `PhraseRepository`, `SettingsRepository`, `BellPort`.
 
+## Fixtures de teste
+Em `:core:testing` (ver `core/testing/MODULE.md`): `FakeClock`, `FakeFeatureSource`, `FakeSpeechEngine`, formato `.ffs`, gerador sintético.
+
 ## Regras
 - Contratos congelados no 1º lote de cada marco; mudar contrato = tarefa própria.
 - Nada de `java.*`/`android.*`. `FaceFeatures` não é serializável (nada do rosto em disco) — `FaceFeaturesPrivacyTest` (jvmTest) falha se virar.

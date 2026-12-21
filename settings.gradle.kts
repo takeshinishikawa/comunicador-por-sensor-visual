@@ -45,6 +45,7 @@ val hasAndroidSdk = androidSdkDir != null
 gradle.extra["comunicador.hasAndroidSdk"] = hasAndroidSdk
 
 include(":core")
+include(":core:testing")
 include(":gaze")
 include(":g2p")
 if (hasAndroidSdk) {
@@ -54,5 +55,5 @@ if (hasAndroidSdk) {
 } else {
     // Raiz sem o Android Gradle Plugin (build.gradle.kts declara AGP com `apply false`).
     rootProject.buildFileName = "build.jvm.gradle.kts"
-    logger.lifecycle("Android SDK não encontrado: só módulos puros (:core, :gaze, :g2p), sem alvo Android.")
+    logger.lifecycle("Android SDK não encontrado: só módulos puros (:core, :core:testing, :gaze, :g2p), sem alvo Android.")
 }
