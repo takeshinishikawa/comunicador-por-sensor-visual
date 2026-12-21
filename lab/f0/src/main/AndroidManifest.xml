@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Lista permitida do lab (AGENTS.md): só CAMERA e VIBRATE. Nunca INTERNET. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- INTERNET e ACCESS_NETWORK_STATE (declaradas pelo MediaPipe) são removidas no manifesto de :vision, herdado aqui.
+         Não repetidas de propósito: scripts/check-permissions no manifesto mesclado do lab prova que a remoção herdada
+         funciona para qualquer app que use :vision. -->
+
+    <!-- Câmera frontal é obrigatória para o laboratório fazer sentido; não exige câmera traseira. -->
+    <uses-feature android:name="android.hardware.camera.front" android:required="true" />
 
     <application
         android:allowBackup="false"
@@ -12,7 +20,8 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

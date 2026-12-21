@@ -24,6 +24,15 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
+        }
+        // Só aqui entram CameraX (e o Landmarker, TK-025): nada disso aparece na API pública.
+        androidMain.dependencies {
+            implementation(libs.androidx.camera.core)
+            implementation(libs.androidx.camera.camera2)
+            implementation(libs.androidx.camera.lifecycle)
+            implementation(libs.androidx.camera.view)
+            implementation(libs.mediapipe.tasks.vision)
         }
     }
 }

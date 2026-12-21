@@ -38,3 +38,13 @@ jobs:
 
       - name: Permissões do manifesto mesclado (debug e release)
         run: scripts/check-permissions
+
+      # APK de debug do laboratório para o dono instalar nos aparelhos de teste (Fase 0). Assinado com a chave de debug
+      # do runner (muda a cada execução): para instalar uma versão nova, desinstale a anterior.
+      - name: Publica o APK de debug do laboratório
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lab-f0-debug-apk
+          path: lab/f0/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

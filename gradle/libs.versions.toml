@@ -12,6 +12,11 @@ androidx-activity-compose = "1.13.1"
 kotlinx-io = "0.9.3"
 kotlinx-datetime = "0.9.0"
 kotlinx-coroutines = "1.11.0"
+# CameraX (só :vision): última estável em 2026-12 (1.7.0, 18/11/2026).
+androidx-camera = "1.7.0"
+# MediaPipe Tasks Vision (Face Landmarker, só :vision). Apache-2.0. Última da linha 0.10: a 1.x (1.4.0, atual) declara
+# minSdk 28 e o projeto fixa minSdk 26 — subir para 1.x depende de decisão do dono sobre o minSdk.
+mediapipe-tasks = "0.10.35"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -19,6 +24,12 @@ kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.re
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
+
+androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "androidx-camera" }
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "androidx-camera" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "androidx-camera" }
+androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "androidx-camera" }
+mediapipe-tasks-vision = { module = "com.google.mediapipe:tasks-vision", version.ref = "mediapipe-tasks" }
 
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "androidx-compose-bom" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui" }
