@@ -44,6 +44,23 @@ class FakesTest {
     }
 
     @Test
+    fun secondCollectionWithClockContinuesFromCurrentTime() = runTest {
+        val clock = FakeClock()
+        val frames = series(5)
+        val source = FakeFeatureSource(frames, clock = clock)
+        assertEquals(frames, source.features.toList())
+        val endFirst = clock.nowNanos()
+        clock.advanceMillis(100)
+        val second = source.features.toList() // antes lançava IllegalArgumentException (relógio não volta)
+        val shift = endFirst + 100_000_000L - frames.first().tsNanos
+        assertEquals(frames.map { it.copy(tsNanos = it.tsNanos + shift) }, second)
+        assertEquals(second.last().tsNanos, clock.nowNanos())
+        val third = source.features.toList() // sem avançar: começa no tempo atual, sem voltar
+        assertEquals(second.last().tsNanos, third.first().tsNanos)
+        assertEquals(3, source.collections)
+    }
+
+    @Test
     fun sourceFailureEndsFlowWithCode() = runTest {
         val e = assertFailsWith<FeatureSourceException> {
             FakeFeatureSource(series(2), failAtEnd = EventCode.CAMERA_ERROR).features.toList()
