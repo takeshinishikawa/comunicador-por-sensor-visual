@@ -9,11 +9,17 @@ Tipos imutáveis do domínio e **contratos (portas)** que os outros módulos imp
 - `core.model`: `FaceFeatures` (só escalares; `noFace(ts)`), `QualityFlags` (máscara de bits, `value class`),
   `Direction`, `GazeSample`, `ScreenPoint`, `SwitchEvent`/`SwitchSource`, `DeviceTier`, `PipelineConfig`/`InferenceDelegate`,
   `PerfState`, `EventCode` (código numérico estável).
-- Previstos para a v1.0 (TK-073): `Target`, `SelectionEvent`, `AccessMode`, `PostureProfile`, `CalibrationModel`, `Phrase`, `VoiceProfile`.
+- `core.port` (KDoc com contrato de thread e de erro): `FeatureSource` (`Flow<FaceFeatures>` frio; falha = `FeatureSourceException(code)`),
+  `SpeechSynthesizer` → `SpeechResult`, `Clock` (monotônico, ns), `DispatcherProvider` (`pipeline` = 1 tarefa por vez),
+  `SafeLog` (só `EventCode` + `Long`; sem parâmetro de texto).
+- Dependência exposta: `kotlinx-coroutines-core` (`api`).
+- Previstos para a v1.0 (TK-073): `Target`, `SelectionEvent`, `AccessMode`, `PostureProfile`, `CalibrationModel`, `Phrase`, `VoiceProfile`;
+  portas `PhraseRepository`, `SettingsRepository`, `BellPort`.
 
 ## Regras
 - Contratos congelados no 1º lote de cada marco; mudar contrato = tarefa própria.
 - Nada de `java.*`/`android.*`. `FaceFeatures` não é serializável (nada do rosto em disco) — `FaceFeaturesPrivacyTest` (jvmTest) falha se virar.
+- `SafeLog` nunca ganha parâmetro de texto — `SafeLogSignatureTest` (jvmTest) falha se ganhar.
 - Convenções de sinal/unidade dos campos de `FaceFeatures` estão no KDoc da classe.
 
 ## Como testar

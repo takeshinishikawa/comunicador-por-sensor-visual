@@ -69,7 +69,7 @@ A CI (`.github/workflows/ci.yml`) roda tudo isso em todo PR e push na `main`. Pr
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 |
 | ABIs | `arm64-v8a`, `armeabi-v7a` |
 | JDK (CI) / bytecode | 17 / 17 |
-| kotlinx-io / kotlinx-datetime | 0.9.3 / 0.9.0 |
+| kotlinx-io / kotlinx-datetime / kotlinx-coroutines | 0.9.3 / 0.9.0 / 1.11.0 |
 | Compose BOM / activity-compose | 2026.12.00 / 1.13.1 |
 
 Mudar versão é tarefa própria, com CI verde. Compatibilidade conferida na tabela oficial do Kotlin Multiplatform
