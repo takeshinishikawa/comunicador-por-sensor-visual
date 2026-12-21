@@ -3,6 +3,10 @@ package io.github.takeshinishikawa.comunicador.core.model
 /**
  * Códigos de evento para `SafeLog` (AGENTS.md §1): o log só leva o código e números, nunca texto livre.
  * [code] é estável: nunca renumerar nem reaproveitar um código removido.
+ *
+ * Ao criar um código que leva números, documente aqui o significado e a unidade de `v1`…`v3`, seguindo a convenção
+ * de métricas fracionárias de `SafeLog` (ms/µs inteiros, `fps × 100`, razões `× 10 000`). Ex.:
+ * `PIPELINE_STEP_DOWN(v1 = fps × 100 medido, v2 = latência p95 em µs)`.
  */
 enum class EventCode(val code: Int) {
     APP_STARTED(1),
