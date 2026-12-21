@@ -25,6 +25,9 @@ Câmera frontal + MediaPipe Face Landmarker + extração de características + d
   yaw/pitch/roll**.
 - `perf/PerfMeter`, `source/conflatedFeatureFlow` (common).
 
+**Atenção (app que usar `:vision`):** o AAR do MediaPipe declara `INTERNET` e `ACCESS_NETWORK_STATE`; o manifesto do
+app precisa removê-las com `tools:node="remove"` (feito no `:lab:f0`; `scripts/check-permissions` barra se faltar).
+
 ## Regras
 - **Quadros e landmarks só em RAM**, nunca gravados; landmarks `internal`; `MPImage`/`ImageProxy`/`NormalizedLandmark` fora da API pública.
 - 1 quadro em processamento; resolução não cai sozinha durante a sessão; zero alocação por quadro.
