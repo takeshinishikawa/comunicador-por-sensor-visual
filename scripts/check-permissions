@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Confere o manifesto MESCLADO (debug e release) de cada módulo com.android.application
+# contra scripts/permissions-allowlist.txt. Falha nomeando cada permissão fora da lista.
+#
+# Uso:
+#   scripts/check-permissions                       # descobre os apps, gera os manifestos e confere
+#   scripts/check-permissions --no-build            # confere manifestos já gerados
+#   scripts/check-permissions --manifest F --module :m [--variant v]   # confere um arquivo (testes)
+# Sem dependências além de bash, grep, sed, find.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ALLOWLIST="${ALLOWLIST:-$ROOT/scripts/permissions-allowlist.txt}"
+
+allowed_for() { # módulo -> permissões permitidas, uma por linha
+  awk -v m="$1" '$1 == m { for (i = 2; i <= NF; i++) print $i }' "$ALLOWLIST"
+}
+
+has_module() { awk -v m="$1" '$1 == m { f = 1 } END { exit !f }' "$ALLOWLIST"; }
+
+# Lê permissões pedidas (<uses-permission> e <uses-permission-sdk-23>) de um manifesto.
+requested_permissions() {
+  tr '\n\r\t' '   ' < "$1" \
+    | grep -oE '<uses-permission(-sdk-23)?[[:space:]][^>]*>' \
+    | sed -nE 's/.*android:name="([^"]+)".*/\1/p' \
+    | sort -u || true
+}
+
+# Permissões que o próprio manifesto declara com protectionLevel signature.
+self_signature_permissions() {
+  tr '\n\r\t' '   ' < "$1" \
+    | grep -oE '<permission[[:space:]][^>]*>' \
+    | grep -E 'android:protectionLevel="signature"' \
+    | sed -nE 's/.*android:name="([^"]+)".*/\1/p' || true
+}
+
+check_manifest() { # manifesto módulo variante -> 0 ok / 1 violação
+  local manifest="$1" module="$2" variant="$3" fail=0 perm
+  if ! has_module "$module"; then
+    echo "ERRO: $module não tem lista permitida em ${ALLOWLIST#"$ROOT/"}" >&2
+    return 1
+  fi
+  local allowed self
+  allowed="$(allowed_for "$module")"
+  self="$(self_signature_permissions "$manifest")"
+  while IFS= read -r perm; do
+    [ -z "$perm" ] && continue
+    if grep -qxF "$perm" <<<"$allowed"; then continue; fi
+    if [[ "$perm" == *.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION ]] && grep -qxF "$perm" <<<"$self"; then continue; fi
+    echo "ERRO: $perm não permitida em $module [$variant]" >&2
+    fail=1
+  done <<<"$(requested_permissions "$manifest")"
+  [ "$fail" -eq 0 ] && echo "OK: $module [$variant] só pede permissões permitidas"
+  return "$fail"
+}
+
+app_modules() { # caminhos Gradle dos módulos com.android.application
+  find "$ROOT" -name build.gradle.kts -not -path '*/build/*' -not -path '*/.gradle/*' -not -path '*/scripts/*' -print0 \
+    | while IFS= read -r -d '' f; do
+        if grep -qE 'com\.android\.application|libs\.plugins\.android\.application' "$f"; then
+          local rel="${f#"$ROOT/"}"; rel="${rel%/build.gradle.kts}"
+          [ "$rel" = "build.gradle.kts" ] && continue
+          echo ":${rel//\//:}"
+        fi
+      done | sort
+}
+
+merged_manifest() { # módulo variante -> caminho do manifesto mesclado
+  local dir="$ROOT/${1#:}"; dir="${dir//://}"
+  find "$dir/build/intermediates" -type f -name AndroidManifest.xml \
+       \( -path "*/merged_manifests/$2/*" -o -path "*/merged_manifest/$2/*" \) 2>/dev/null \
+    | sort -r | head -n 1
+}
+
+main() {
+  local build=1
+  if [ "${1:-}" = "--manifest" ]; then
+    local file="$2" module="" variant="fixture"; shift 2
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --module) module="$2"; shift 2 ;;
+        --variant) variant="$2"; shift 2 ;;
+        *) echo "argumento desconhecido: $1" >&2; exit 2 ;;
+      esac
+    done
+    [ -n "$module" ] || { echo "--module é obrigatório com --manifest" >&2; exit 2; }
+    check_manifest "$file" "$module" "$variant"
+    return
+  fi
+  [ "${1:-}" = "--no-build" ] && build=0
+
+  local modules=() m v
+  mapfile -t modules < <(app_modules)
+  [ "${#modules[@]}" -gt 0 ] || { echo "ERRO: nenhum módulo com.android.application encontrado" >&2; exit 1; }
+
+  if [ "$build" -eq 1 ]; then
+    local tasks=()
+    for m in "${modules[@]}"; do tasks+=("$m:processDebugManifest" "$m:processReleaseManifest"); done
+    (cd "$ROOT" && ./gradlew --quiet "${tasks[@]}")
+  fi
+
+  local status=0 manifest
+  for m in "${modules[@]}"; do
+    for v in debug release; do
+      manifest="$(merged_manifest "$m" "$v")"
+      if [ -z "$manifest" ]; then
+        echo "ERRO: manifesto mesclado de $m [$v] não encontrado (rode sem --no-build)" >&2
+        status=1; continue
+      fi
+      check_manifest "$manifest" "$m" "$v" || status=1
+    done
+  done
+  exit "$status"
+}
+
+main "$@"

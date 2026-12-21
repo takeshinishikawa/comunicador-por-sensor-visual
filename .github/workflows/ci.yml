@@ -29,3 +29,9 @@ jobs:
 
       - name: Testes JVM e APK do laboratório
         run: ./gradlew allTests :lab:f0:assembleDebug --stacktrace
+
+      - name: Teste do script de permissões (fixtures)
+        run: scripts/test/check-permissions-test.sh
+
+      - name: Permissões do manifesto mesclado (debug e release)
+        run: scripts/check-permissions

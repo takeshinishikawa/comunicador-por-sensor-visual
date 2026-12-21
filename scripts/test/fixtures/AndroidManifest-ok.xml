@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fixture: manifesto mesclado permitido (deve passar), com a permissão interna do androidx.core. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.takeshinishikawa.comunicador.lab.f0">
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <permission
+        android:name="io.github.takeshinishikawa.comunicador.lab.f0.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="io.github.takeshinishikawa.comunicador.lab.f0.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+</manifest>
