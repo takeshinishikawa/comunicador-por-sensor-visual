@@ -23,6 +23,10 @@ câmera de um aparelho de entrada real continuam diferentes).
   número de threads. A câmera continua entregando no fps dela (o descarte é depois da conversão RGBA do CameraX).
 - O painel mostra o modo, a resolução pedida e a **recebida** (quadro real, antes da rotação), o fps alvo/teto e o
   delegado efetivo.
+- **Íris pequena no modo leve:** em 320×240 a íris costuma medir **menos de 6 px** de diâmetro (`irisDiameterPx`) na
+  distância de uso, e o extrator marca `IRIS_UNRELIABLE` (limite `minIrisDiameterPx = 6`). É esperado: a direção
+  provisória fica mais instável e o painel mostra `flags` com esse bit. Anote o diâmetro medido junto com fps/p95;
+  aparelho de entrada real a 320×240 terá o mesmo limite.
 - Trocar o modo cancela a coleta; a nova só liga câmera e Landmarker depois que a anterior desligou por completo
   (nunca dois Landmarkers nem dois quadros em voo). Desligado = configuração padrão de sempre (640×480, 30 fps, CPU).
 
