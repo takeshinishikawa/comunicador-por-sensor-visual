@@ -1,0 +1,13 @@
+# Versões fixadas (ver AGENTS.md). Mudar versão = tarefa própria com CI verde.
+[versions]
+kotlin = "2.5.0"
+kotlinx-io = "0.9.3"
+kotlinx-datetime = "0.9.0"
+
+[libraries]
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinx-io" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
