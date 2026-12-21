@@ -6,8 +6,11 @@ import io.github.takeshinishikawa.comunicador.core.model.PipelineConfig
 /**
  * Medidor do pipeline ao vivo (TK-027): fps de resultados e p50/p95 da latência de inferência numa janela deslizante.
  * Anel de tamanho fixo, sem alocação por quadro. Uma thread por vez (a do pipeline).
+ *
+ * O fps é lido contra o relógio ([fps] recebe `agora`): sem resultado há mais de [staleNanos], o fps é 0 (o painel não
+ * congela num fps antigo quando os resultados param).
  */
-internal class PerfMeter(private val capacity: Int = 90) {
+internal class PerfMeter(private val capacity: Int = 90, private val staleNanos: Long = 1_000_000_000L) {
     init {
         require(capacity >= 2) { "capacity deve ser >= 2" }
     }
@@ -26,10 +29,11 @@ internal class PerfMeter(private val capacity: Int = 90) {
         if (size < capacity) size++
     }
 
-    /** Resultados por segundo na janela, ou 0 se há menos de 2 amostras. */
-    fun fps(): Float {
+    /** Resultados por segundo na janela em [nowNanos]; 0 com menos de 2 amostras ou sem resultado há [staleNanos]. */
+    fun fps(nowNanos: Long): Float {
         if (size < 2) return 0f
         val newest = resultNanos[(next - 1 + capacity) % capacity]
+        if (nowNanos - newest > staleNanos) return 0f
         val oldest = resultNanos[(next - size + capacity) % capacity]
         val span = newest - oldest
         return if (span <= 0) 0f else (size - 1) * 1_000_000_000f / span
@@ -44,10 +48,10 @@ internal class PerfMeter(private val capacity: Int = 90) {
         return scratch[rank - 1]
     }
 
-    fun snapshot(config: PipelineConfig, ladderStep: Int = 0): PerfState = PerfState(
+    fun snapshot(config: PipelineConfig, nowNanos: Long, ladderStep: Int = 0): PerfState = PerfState(
         config = config,
         ladderStep = ladderStep,
-        measuredFps = fps(),
+        measuredFps = fps(nowNanos),
         inferenceP50Millis = latencyPercentile(0.5f),
         inferenceP95Millis = latencyPercentile(0.95f),
     )

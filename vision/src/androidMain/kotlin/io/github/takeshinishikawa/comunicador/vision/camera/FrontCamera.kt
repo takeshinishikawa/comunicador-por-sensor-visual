@@ -3,7 +3,9 @@ package io.github.takeshinishikawa.comunicador.vision.camera
 import android.content.Context
 import android.util.Size
 import android.view.View
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -13,7 +15,9 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Observer
 import io.github.takeshinishikawa.comunicador.core.model.PipelineConfig
+import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import java.util.concurrent.Executor
 
 /**
@@ -33,6 +37,8 @@ internal class FrontCamera(
     private var provider: ProcessCameraProvider? = null
     private var analysis: ImageAnalysis? = null
     private var preview: Preview? = null
+    private var stateSource: CameraInfo? = null
+    private var stateObserver: Observer<CameraState>? = null
     private var stopped = false
 
     /** Cada [start] ganha uma geração: um ouvinte de um [start] anterior (troca de modo rápida) não liga nada. */
@@ -47,8 +53,17 @@ internal class FrontCamera(
         }
     }
 
-    /** Liga câmera e análise. [onError] recebe falhas de abertura (sem câmera frontal, câmera ocupada...). */
-    fun start(config: PipelineConfig, analyzer: ImageAnalysis.Analyzer, onError: (Throwable) -> Unit) {
+    /**
+     * Liga câmera e análise. [onError] recebe falhas ao ligar (sem câmera frontal, falha de bind). [onStatus] recebe o
+     * `CameraState` do CameraX traduzido em [CameraStatus] (em uso por outro app, desativada, erro...), na thread
+     * principal, até [stop].
+     */
+    fun start(
+        config: PipelineConfig,
+        analyzer: ImageAnalysis.Analyzer,
+        onError: (Throwable) -> Unit,
+        onStatus: (CameraStatus) -> Unit,
+    ) {
         stopped = false
         val myGeneration = ++generation
         val future = ProcessCameraProvider.getInstance(context)
@@ -85,12 +100,17 @@ internal class FrontCamera(
                 previewUseCase.setSurfaceProvider((previewView as PreviewView).surfaceProvider)
 
                 cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(
+                val camera = cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_FRONT_CAMERA,
                     previewUseCase,
                     imageAnalysis,
                 )
+                removeStateObserver()
+                val observer = Observer<CameraState> { state -> onStatus(statusOf(state)) }
+                camera.cameraInfo.cameraState.observeForever(observer)
+                stateSource = camera.cameraInfo
+                stateObserver = observer
                 provider = cameraProvider
                 analysis = imageAnalysis
                 preview = previewUseCase
@@ -103,6 +123,7 @@ internal class FrontCamera(
     /** Desliga câmera e análise (idempotente). */
     fun stop() {
         stopped = true
+        removeStateObserver()
         analysis?.clearAnalyzer()
         val p = provider
         val a = analysis
@@ -113,5 +134,29 @@ internal class FrontCamera(
         provider = null
         analysis = null
         preview = null
+    }
+
+    private fun removeStateObserver() {
+        val observer = stateObserver
+        if (observer != null) stateSource?.cameraState?.removeObserver(observer)
+        stateSource = null
+        stateObserver = null
+    }
+
+    private fun statusOf(state: CameraState): CameraStatus {
+        val error = state.error
+        if (error != null) {
+            return when (error.code) {
+                CameraState.ERROR_CAMERA_IN_USE, CameraState.ERROR_MAX_CAMERAS_IN_USE -> CameraStatus.IN_USE
+                CameraState.ERROR_CAMERA_DISABLED, CameraState.ERROR_DO_NOT_DISTURB_MODE_ENABLED -> CameraStatus.DISABLED
+                else -> CameraStatus.ERROR
+            }
+        }
+        return when (state.type) {
+            CameraState.Type.PENDING_OPEN -> CameraStatus.WAITING
+            CameraState.Type.OPENING -> CameraStatus.OPENING
+            CameraState.Type.OPEN -> CameraStatus.OPEN
+            else -> CameraStatus.CLOSED
+        }
     }
 }

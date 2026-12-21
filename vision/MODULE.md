@@ -7,12 +7,15 @@ Câmera frontal + MediaPipe Face Landmarker + extração de características + d
 
 ## API pública (L03)
 - `CameraFeatureSource` (androidMain): implementa `FeatureSource`; também `perf: StateFlow<PerfState>` (fps, p50/p95
-  de inferência), `stats: StateFlow<PipelineStats>` (em voo, descartes, fora de ordem, erros, tamanho/rotação do quadro)
-  e `previewView: View` (só exibição). `DEFAULT_CONFIG` = 640×480, 30 fps, CPU, blendshapes. `LITE_CONFIG` (TK-039,
+  de inferência), `stats: StateFlow<PipelineStats>` (em voo, descartes, fora de ordem, erros, tamanho/rotação do quadro),
+  os dois atualizados **por tempo** (a cada 500 ms, com ou sem resultados; sem resultado há > 1 s o fps cai a 0),
+  `cameraStatus: StateFlow<CameraStatus>` (do `CameraState` do CameraX: aberta, em uso por outro app, desativada,
+  indisponível, erro) e `previewView: View` (só exibição). O Landmarker é criado no executor do pipeline (nunca na
+  thread principal). `DEFAULT_CONFIG` = 640×480, 30 fps, CPU, blendshapes. `LITE_CONFIG` (TK-039,
   modo leve do lab) = 320×240, teto 15 fps, CPU, blendshapes (`cpuThreads = 1` não aplicado: o MediaPipe Tasks não
   expõe threads). `var config`: lida ao começar cada coleta; para trocar, mude e colete de novo — a nova coleta espera
   a anterior desligar câmera e Landmarker por completo.
-- `PipelineStats` (commonMain): só números.
+- `PipelineStats` e `CameraStatus` (commonMain): só números/rótulos.
 - `DeviceProbe.read(context)` (androidMain) → `DeviceSpecs` (commonMain) com `provisionalTier` (`DeviceTier`).
 - Previstos: `AdaptiveController`, política térmica, `ThermalMonitor`.
 

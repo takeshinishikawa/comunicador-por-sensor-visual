@@ -37,6 +37,7 @@ import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
 import io.github.takeshinishikawa.comunicador.gaze.ProvisionalDirectionEstimator
 import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
+import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceProbe
 
 private data class LiveReading(
@@ -66,6 +67,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     var failure by remember { mutableStateOf<String?>(null) }
     val perf by source.perf.collectAsState()
     val stats by source.stats.collectAsState()
+    val cameraStatus by source.cameraStatus.collectAsState()
 
     val view = LocalView.current
     DisposableEffect(view) {
@@ -118,6 +120,10 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             Mono("fps ${fmt(perf.measuredFps, 1)}  |  inferência p50 ${fmt(perf.inferenceP50Millis, 1)} ms  p95 ${fmt(perf.inferenceP95Millis, 1)} ms")
             Mono("em voo ${stats.inFlight}  enviados ${stats.admitted}  descartes ocupado ${stats.droppedBusy} taxa ${stats.droppedRate}")
             Mono("fora de ordem ${stats.outOfOrder}  prazo ${stats.staleReleases}  erros ${stats.errors}  conv. lenta ${stats.bitmapFallbacks}")
+            Mono(
+                "câmera: ${cameraLabel(cameraStatus)}",
+                color = if (cameraStatus.isError) Color(0xFFFF6B6B) else Color.White,
+            )
             Mono(if (face) "ROSTO: sim" else "ROSTO: não", color = if (face) Color(0xFF7CFC00) else Color(0xFFFF6B6B))
             if (f != null && face) {
                 Mono("íris x E ${fmt(f.irisLeftX)} D ${fmt(f.irisRightX)}  y E ${fmt(f.irisLeftY)} D ${fmt(f.irisRightY)}")
@@ -165,6 +171,18 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             Mono("SoC ${specs.socManufacturer ?: "?"} ${specs.socModel ?: "?"}  faixa provisória ${specs.provisionalTier}")
         }
     }
+}
+
+private fun cameraLabel(s: CameraStatus): String = when (s) {
+    CameraStatus.OFF -> "desligada"
+    CameraStatus.WAITING -> "aguardando ficar livre"
+    CameraStatus.OPENING -> "abrindo"
+    CameraStatus.OPEN -> "aberta"
+    CameraStatus.CLOSED -> "fechada"
+    CameraStatus.IN_USE -> "EM USO por outro app (feche-o)"
+    CameraStatus.DISABLED -> "DESATIVADA (política do aparelho ou Não perturbe)"
+    CameraStatus.UNAVAILABLE -> "INDISPONÍVEL (sem câmera frontal ou falha ao ligar)"
+    CameraStatus.ERROR -> "ERRO (o sistema tenta reabrir)"
 }
 
 private fun directionLabel(d: Direction): String = when (d) {

@@ -19,8 +19,14 @@ import io.github.takeshinishikawa.comunicador.vision.landmarker.FaceLandmarkerEn
 import io.github.takeshinishikawa.comunicador.vision.perf.PerfMeter
 import io.github.takeshinishikawa.comunicador.vision.source.conflatedFeatureFlow
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,13 +78,21 @@ class CameraFeatureSource(
 
     private val _perf = MutableStateFlow(PerfState(initialConfig, 0, 0f, Float.NaN, Float.NaN))
 
-    /** Desempenho medido (fps, p50/p95 de inferência), atualizado ~2×/s enquanto coleta. */
+    /**
+     * Desempenho medido (fps, p50/p95 de inferência), atualizado por tempo (a cada [SNAPSHOT_PERIOD_MILLIS] ms) enquanto
+     * coleta, com ou sem resultados: sem resultado há mais de 1 s, o fps cai a 0.
+     */
     val perf: StateFlow<PerfState> = _perf.asStateFlow()
 
     private val _stats = MutableStateFlow(PipelineStats.EMPTY)
 
-    /** Contadores do pipeline (quadros em voo, descartes, erros) para o laboratório. */
+    /** Contadores do pipeline (quadros em voo, descartes, erros) para o laboratório; atualizados junto com [perf]. */
     val stats: StateFlow<PipelineStats> = _stats.asStateFlow()
+
+    private val _cameraStatus = MutableStateFlow(CameraStatus.OFF)
+
+    /** Estado da câmera (aberta, em uso por outro app, desativada, indisponível...) para mostrar na tela. */
+    val cameraStatus: StateFlow<CameraStatus> = _cameraStatus.asStateFlow()
 
     /** Pré-visualização da câmera frontal, só para exibir (nunca gravada). */
     val previewView: View get() = camera.previewView
@@ -98,9 +112,9 @@ class CameraFeatureSource(
         val stopping = AtomicBoolean(false)
         _stats.value = PipelineStats.EMPTY.copy(delegate = sessionConfig.delegate)
         _perf.value = PerfState(sessionConfig, 0, 0f, Float.NaN, Float.NaN)
+        _cameraStatus.value = CameraStatus.OPENING
         val extractor = FaceFeatureExtractor()
         val meter = PerfMeter()
-        var resultsSinceSnapshot = 0
         var effectiveConfig = sessionConfig
         // Só lido/escrito no executor do pipeline (criação, extração, fechamento); o ouvinte de erro só lê números.
         var engineRef: FaceLandmarkerEngine? = null
@@ -126,16 +140,9 @@ class CameraFeatureSource(
                             engineRef?.release(token)
                             meter.onResult(clock.nowNanos(), inferenceNanos)
                             sink.emit(features)
-                            if (++resultsSinceSnapshot >= SNAPSHOT_EVERY) {
-                                resultsSinceSnapshot = 0
-                                _perf.value = meter.snapshot(effectiveConfig)
-                                engineRef?.let { publishStats(it) }
-                            }
                         }
                     },
-                    onError = { code ->
-                        if (code == EventCode.LANDMARKER_ERROR && active.get()) engineRef?.let { publishStats(it) }
-                    },
+                    onError = { _ -> }, // erros contados no motor; o painel os lê no próximo ciclo do relógio
                 )
             } catch (e: Exception) {
                 sink.fail(EventCode.LANDMARKER_ERROR)
@@ -152,13 +159,35 @@ class CameraFeatureSource(
                 }
             }
             mainExecutor.execute {
-                if (!stopping.get()) camera.start(sessionConfig, analyzer) { sink.fail(EventCode.CAMERA_ERROR) }
+                if (stopping.get()) return@execute
+                camera.start(
+                    sessionConfig,
+                    analyzer,
+                    onError = {
+                        _cameraStatus.value = CameraStatus.UNAVAILABLE
+                        sink.fail(EventCode.CAMERA_ERROR)
+                    },
+                    onStatus = { status -> if (!stopping.get()) _cameraStatus.value = status },
+                )
+            }
+        }
+        // Painel por tempo (não por resultado): sem resultados, o fps cai a 0 em vez de congelar. Mesmo executor serial
+        // da extração (o medidor é de uma thread por vez).
+        val ticker = CoroutineScope(pipelineDispatcher + Job())
+        ticker.launch {
+            while (isActive) {
+                delay(SNAPSHOT_PERIOD_MILLIS)
+                if (!active.get()) continue
+                _perf.value = meter.snapshot(effectiveConfig, clock.nowNanos())
+                engineRef?.let { publishStats(it) }
             }
         }
         val stop: () -> Unit = {
             stopping.set(true)
+            ticker.cancel()
             mainExecutor.execute {
                 camera.stop()
+                if (!_cameraStatus.value.isError) _cameraStatus.value = CameraStatus.OFF
                 // Depois da criação e da última análise em andamento (mesmo executor de 1 tarefa por vez).
                 pipelineExecutor.execute {
                     active.set(false)
@@ -215,6 +244,7 @@ class CameraFeatureSource(
             cpuThreads = 1,
             blendshapesEnabled = true,
         )
-        private const val SNAPSHOT_EVERY: Int = 15
+        /** Período de atualização de [perf] e [stats]. */
+        const val SNAPSHOT_PERIOD_MILLIS: Long = 500L
     }
 }
