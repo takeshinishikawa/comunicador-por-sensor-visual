@@ -45,9 +45,9 @@ scripts/check-permissions           # manifesto mesclado x lista permitida (debu
 ```
 **Com e sem Android SDK.** `settings.gradle.kts` procura o SDK (`ANDROID_HOME`, `ANDROID_SDK_ROOT` ou `sdk.dir` em
 `local.properties`, pasta existente).
-- **Com SDK** (CI, Android Studio): entram todos os módulos; `:core`, `:gaze`, `:g2p` ganham o alvo Android
+- **Com SDK** (CI, Android Studio): entram todos os módulos; os puros (`:core`, `:core:testing`, `:gaze`, `:g2p`) ganham o alvo Android
   (`com.android.kotlin.multiplatform.library`, convenção em `build.gradle.kts` da raiz) além de `jvm()`.
-- **Sem SDK**: entram só os módulos puros (`:core`, `:gaze`, `:g2p`), só com `jvm()`; `:vision`,
+- **Sem SDK**: entram só os módulos puros (`:core`, `:core:testing`, `:gaze`, `:g2p`), só com `jvm()`; `:vision`,
   `:voice` e `:lab:f0` ficam fora e a raiz usa `build.jvm.gradle.kts` (o Android Gradle Plugin nem é baixado). Rode
   `./gradlew allTests` ou `./gradlew :core:jvmTest`. Código comum que compila na JVM pode ainda falhar no alvo
   Android: a CI é quem confirma.
