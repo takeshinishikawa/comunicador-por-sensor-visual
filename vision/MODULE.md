@@ -5,15 +5,36 @@
 ## Responsabilidade
 Câmera frontal + MediaPipe Face Landmarker + extração de características + desempenho adaptativo. Único módulo que vê quadros e landmarks.
 
-## API pública prevista
-- Expõe só `FeatureSource` (de `:core`) e `PerfState`.
-- Em `commonMain`: extrator de características, `AdaptiveController`, política térmica sem SO.
-- Em `androidMain`: CameraX (`KEEP_ONLY_LATEST`, limitador de taxa), Landmarker, `ThermalMonitor`.
+## API pública (L03)
+- `CameraFeatureSource` (androidMain): implementa `FeatureSource`; também `perf: StateFlow<PerfState>` (fps, p50/p95
+  de inferência), `stats: StateFlow<PipelineStats>` (em voo, descartes, fora de ordem, erros, tamanho/rotação do quadro)
+  e `previewView: View` (só exibição). `DEFAULT_CONFIG` = 640×480, 30 fps, CPU, blendshapes.
+- `PipelineStats` (commonMain): só números.
+- `DeviceProbe.read(context)` (androidMain) → `DeviceSpecs` (commonMain) com `provisionalTier` (`DeviceTier`).
+- Previstos: `AdaptiveController`, política térmica, `ThermalMonitor`.
+
+## Internos (nunca públicos)
+- `camera/FrameGate` (common): 1 quadro em voo, limitador de taxa (folga de 3/4 do intervalo), liberação por prazo
+  (1 s), descarte de resultado fora de ordem. `camera/FrontCamera` (android): CameraX, `KEEP_ONLY_LATEST`, RGBA_8888.
+- `landmarks/LandmarkFrame` (common): representação neutra (arrays reaproveitados) + índices nomeados `FaceMesh`.
+- `landmarker/FaceLandmarkerEngine` (android): MediaPipe `LIVE_STREAM`, 1 rosto, rotação por `ImageProcessingOptions`;
+  GPU só se pedido, com *fallback* CPU. Modelo `face_landmarker.task` vem como asset do app (tarefa Gradle do app com
+  SHA-256; ver `lab/f0/build.gradle.kts`).
+- `features/FaceFeatureExtractor` (common): íris anatômica (sinal independe de espelho/rotação), abertura, pose
+  da matriz, `irisDiameterPx`, flags. Pendentes: `faceLuma` (`NaN`, TODO) e conferir no aparelho os **sinais de
+  yaw/pitch/roll**.
+- `perf/PerfMeter`, `source/conflatedFeatureFlow` (common).
 
 ## Regras
 - **Quadros e landmarks só em RAM**, nunca gravados; landmarks `internal`; `MPImage`/`ImageProxy`/`NormalizedLandmark` fora da API pública.
 - 1 quadro em processamento; resolução não cai sozinha durante a sessão; zero alocação por quadro.
 - `androidMain` só com CameraX/MediaPipe. Código copiado do Gameface mantém cabeçalho Apache-2.0.
 
+## Threads
+Análise do quadro, extração e medição em `limitedParallelism(1)` (o mesmo executor serve ao CameraX); o ouvinte do
+MediaPipe só copia landmarks e agenda a extração; o quadro só é liberado depois da extração (ninguém sobrescreve o
+`LandmarkFrame` no meio da leitura). Saída em `Channel.CONFLATED`.
+
 ## Como testar
-`./gradlew :vision:allTests` (testes do comum na JVM). Medidas de aparelho pelo `:lab:f0`.
+`./gradlew :vision:allTests` (testes do comum na JVM: porteiro, extrator com landmarks sintéticos, medidor, fluxo
+conflado, faixa provisória). Medidas de aparelho pelo `:lab:f0`.

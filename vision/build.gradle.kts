@@ -24,6 +24,7 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
         }
         // Só aqui entram CameraX (e o Landmarker, TK-025): nada disso aparece na API pública.
         androidMain.dependencies {
