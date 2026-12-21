@@ -67,6 +67,15 @@ data class SyntheticParams(
  * Gerador sintético paramétrico de séries de [FaceFeatures] (ADR-008). Determinístico: mesma semente e parâmetros =
  * mesma série e mesmo `.ffs` em qualquer plataforma (só [SplitMix64] e aritmética IEEE-754 básica, sem `sin`/`ln`).
  * Mudar o algoritmo muda as séries: suba [GENERATOR_VERSION] e justifique a troca dos goldens no PR.
+ *
+ * **Limitações conhecidas da F0 (v1):**
+ * - **Piscada sem rampa:** a abertura salta de `baseOpen` para fechado (0,02) e volta em degrau, num único quadro, e
+ *   `eyeBlink*` alterna entre dois valores fixos. Piscadas reais fecham em ~70–100 ms e reabrem mais devagar; um
+ *   detector afinado só nesta série pode ficar otimista quanto a limiares e histerese.
+ * - **Íris mantida durante a piscada:** com o olho fechado, a íris (e os blendshapes de olhar) continuam seguindo o
+ *   alvo com ruído normal, como se o rastreio não piorasse. No rastreador real a íris some ou salta com o olho
+ *   fechado; filtros que dependem de descartar esses quadros não são exercitados aqui.
+ * Mudar qualquer uma delas muda as séries (suba [GENERATOR_VERSION]).
  */
 object SyntheticSeries {
     const val GENERATOR_VERSION: Int = 1
