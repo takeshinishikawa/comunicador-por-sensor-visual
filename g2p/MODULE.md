@@ -23,9 +23,11 @@ consoante sonora); `ɡ` = U+0261. `e`/`o` tônicos abertos sem acento gráfico s
 ## Dados
 - `data/*.tsv` e `testdata/*` viram constantes Kotlin geradas no build (`embedG2pData`/`embedG2pTestData`); commonMain
   não lê arquivos. Escritos à mão; **proibido** gerar com espeak-ng (GPL) ou copiar dele.
-- `testdata/regression_pt_br.tsv` (~1.200 palavras) + `regression_threshold.txt` (limiar de divergência, %).
-- O mapa de IDs real vem do `.onnx.json` da voz (`:voice` lê o arquivo). `PiperInventoryFixture` (teste) é o mapa
-  esperado, **não conferido** com o arquivo oficial (download bloqueado ao escrever).
+- `testdata/regression_pt_br.tsv` (~1.200 palavras) + `regression_threshold.txt` (limiar de divergência, %, comparado com a
+  porcentagem exata). O relatório (`-Pg2p.report`) traz também a divergência só das regras (palavras fora do léxico).
+- Chaves do léxico e do "como se fala" são recompostas para NFC; o `PhonemeIdEncoder` aceita fonemas em NFC ou NFD.
+- O mapa de IDs real vem do `.onnx.json` da voz (`:voice` lê o arquivo). `SyntheticPiperPhonemeIdMap` (teste) é um mapa
+  **sintético** (o esperado), **não conferido** com o arquivo oficial (download bloqueado ao escrever).
 
 ## Regras
 - Depende só de `:core` — `G2pDependencyGuardTest` (jvmTest) falha se ganhar outra dependência.
