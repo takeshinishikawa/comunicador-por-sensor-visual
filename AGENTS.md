@@ -66,7 +66,7 @@ A CI (`.github/workflows/ci.yml`) roda tudo isso em todo PR e push na `main`. Pr
 | Gradle (wrapper) | 9.8.1 |
 | Kotlin (KMP, Compose Compiler) | 2.5.0 |
 | Android Gradle Plugin | 9.4.0 (Kotlin embutido; KMP Android via `com.android.kotlin.multiplatform.library`) |
-| compileSdk / targetSdk / minSdk | 36 / 36 / 26 |
+| compileSdk / targetSdk / minSdk | 37 (37.1 no `:lab:f0`, exigido pelo Compose BOM 2026.12.00) / 36 / 26 |
 | ABIs | `arm64-v8a`, `armeabi-v7a` |
 | JDK (CI) / bytecode | 17 / 17 |
 | kotlinx-io / kotlinx-datetime | 0.9.3 / 0.9.0 |

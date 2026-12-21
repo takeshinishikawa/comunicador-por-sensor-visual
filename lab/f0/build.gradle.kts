@@ -6,7 +6,12 @@ plugins {
 
 android {
     namespace = "io.github.takeshinishikawa.comunicador.lab.f0"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    // API 37.1: exigida pelas AARs do Compose BOM 2026.12.00 (checkDebugAarMetadata). Não muda minSdk nem targetSdk.
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+        }
+    }
 
     defaultConfig {
         // Bancada da Fase 0: nunca publicada.

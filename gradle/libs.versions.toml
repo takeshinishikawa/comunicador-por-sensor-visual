@@ -2,7 +2,9 @@
 [versions]
 kotlin = "2.5.0"
 agp = "9.4.0"
-android-compileSdk = "36"
+android-compileSdk = "37"
+# Versão menor do compileSdk só no :lab:f0 (app): Compose BOM 2026.12.00 e androidx.core 1.19 exigem API 37.1.
+android-compileSdkMinor = "1"
 android-minSdk = "26"
 android-targetSdk = "36"
 androidx-compose-bom = "2026.12.00"
