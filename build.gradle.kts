@@ -34,3 +34,6 @@ subprojects {
         }
     }
 }
+
+// Guarda: :core:testing só em configurações de teste (falha o build se não).
+apply(from = "gradle/core-testing-guard.gradle.kts")
