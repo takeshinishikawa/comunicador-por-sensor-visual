@@ -1,0 +1,29 @@
+# Versões fixadas (ver AGENTS.md). Mudar versão = tarefa própria com CI verde.
+[versions]
+kotlin = "2.5.0"
+agp = "9.4.0"
+android-compileSdk = "37"
+# Versão menor do compileSdk só no :lab:f0 (app): Compose BOM 2026.12.00 e androidx.core 1.19 exigem API 37.1.
+android-compileSdkMinor = "1"
+android-minSdk = "26"
+android-targetSdk = "36"
+androidx-compose-bom = "2026.12.00"
+androidx-activity-compose = "1.13.1"
+kotlinx-io = "0.9.3"
+kotlinx-datetime = "0.9.0"
+
+[libraries]
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinx-io" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
+
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "androidx-compose-bom" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity-compose" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fixture: DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION com prefixo de OUTRO app (deve falhar). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.takeshinishikawa.comunicador.lab.f0">
+    <uses-permission android:name="android.permission.CAMERA" />
+    <permission
+        android:name="com.example.other.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.example.other.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+</manifest>
