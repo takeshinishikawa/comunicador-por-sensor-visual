@@ -60,7 +60,10 @@ dependencies {
 // Baixado NO BUILD da fonte oficial, com SHA-256 conferido, e posto como asset gerado. Nunca versionado no git e nunca
 // baixado pelo app (o app não tem permissão INTERNET). Licença do modelo: Apache-2.0 (ver THIRD_PARTY.md).
 
-/** Baixa [url] para [outputDir]/[fileName] e falha se o SHA-256 não bater. Não baixa de novo se o arquivo já confere. */
+/**
+ * Baixa [url] para [outputDir]/[fileName] e falha se o SHA-256 não bater. Não baixa de novo se o arquivo já confere
+ * (cache em build/). Conexão e leitura com prazo; sem rede, falha com mensagem que diz como colocar o arquivo à mão.
+ */
 abstract class DownloadVerifiedAsset : DefaultTask() {
     @get:Input abstract val url: Property<String>
     @get:Input abstract val sha256: Property<String>
@@ -74,7 +77,21 @@ abstract class DownloadVerifiedAsset : DefaultTask() {
         val expected = sha256.get().lowercase()
         if (target.isFile && sha256Of(target) == expected) return
         val part = dir.resolve(fileName.get() + ".part")
-        URI(url.get()).toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+        try {
+            val connection = URI(url.get()).toURL().openConnection().apply {
+                connectTimeout = CONNECT_TIMEOUT_MILLIS
+                readTimeout = READ_TIMEOUT_MILLIS
+            }
+            connection.getInputStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+        } catch (e: java.io.IOException) {
+            part.delete()
+            throw GradleException(
+                "Não consegui baixar ${fileName.get()} (${e.javaClass.simpleName}: ${e.message}). " +
+                    "O build precisa de rede uma vez para o modelo do Face Landmarker. Sem rede: baixe ${url.get()} " +
+                    "em outra máquina e copie para ${target.absolutePath} (o SHA-256 $expected é conferido).",
+                e,
+            )
+        }
         val actual = sha256Of(part)
         if (actual != expected) {
             part.delete()
@@ -95,6 +112,11 @@ abstract class DownloadVerifiedAsset : DefaultTask() {
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private companion object {
+        const val CONNECT_TIMEOUT_MILLIS = 30_000
+        const val READ_TIMEOUT_MILLIS = 60_000
     }
 }
 
