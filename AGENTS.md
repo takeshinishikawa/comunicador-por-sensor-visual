@@ -45,9 +45,9 @@ scripts/check-permissions           # manifesto mesclado x lista permitida (debu
 ```
 **Com e sem Android SDK.** `settings.gradle.kts` procura o SDK (`ANDROID_HOME`, `ANDROID_SDK_ROOT` ou `sdk.dir` em
 `local.properties`; a pasta precisa ter `platforms/<plataforma>/android.jar`).
-- **Com SDK** (CI, Android Studio): entram todos os módulos; `:core`, `:gaze`, `:g2p` ganham o alvo Android
+- **Com SDK** (CI, Android Studio): entram todos os módulos; os puros (`:core`, `:core:testing`, `:gaze`, `:g2p`) ganham o alvo Android
   (`com.android.kotlin.multiplatform.library`, convenção em `build.gradle.kts` da raiz) além de `jvm()`.
-- **Sem SDK**: entram só os módulos puros (`:core`, `:gaze`, `:g2p`), só com `jvm()`; `:vision`,
+- **Sem SDK**: entram só os módulos puros (`:core`, `:core:testing`, `:gaze`, `:g2p`), só com `jvm()`; `:vision`,
   `:voice` e `:lab:f0` ficam fora e a raiz usa `build.jvm.gradle.kts` (o Android Gradle Plugin nem é baixado). Rode
   `./gradlew allTests` ou `./gradlew :core:jvmTest`. Código comum que compila na JVM pode ainda falhar no alvo
   Android: a CI é quem confirma.
@@ -69,7 +69,7 @@ A CI (`.github/workflows/ci.yml`) roda tudo isso em todo PR e push na `main`. Pr
 | compileSdk / targetSdk / minSdk | 37 (37.1 no `:lab:f0`, exigido pelo Compose BOM 2026.12.00) / 36 / 26 |
 | ABIs | `arm64-v8a`, `armeabi-v7a` |
 | JDK (CI) / bytecode | 17 / 17 |
-| kotlinx-io / kotlinx-datetime | 0.9.3 / 0.9.0 |
+| kotlinx-io / kotlinx-datetime / kotlinx-coroutines | 0.9.3 / 0.9.0 / 1.11.0 |
 | Compose BOM / activity-compose | 2026.12.00 / 1.13.1 |
 
 Mudar versão é tarefa própria, com CI verde. Compatibilidade conferida na tabela oficial do Kotlin Multiplatform
