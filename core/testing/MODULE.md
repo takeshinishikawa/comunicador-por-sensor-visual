@@ -14,6 +14,10 @@ Nunca `commonMain`/`androidMain`, nunca `:app` nem `:lab:*` — o escritor `.ffs
 - `FakeFeatureSource(frames, clock?, paced, failAtEnd?)` — `FeatureSource` que toca uma série; `paced` espera pelos
   `tsNanos` (tempo virtual do `runTest`, sem erro acumulado); `failAtEnd` simula falha da câmera.
 - `FakeSpeechEngine(firstAudioMillis, totalMillis)` — `SpeechSynthesizer` com latência e `failNext(code)`; grava `spoken`.
+- `Ffs` — formato `.ffs` v1: `#ffs 1`, `#columns a,b,…` (ordem livre, conjunto exato `Ffs.COLUMNS`), comentários `#`,
+  uma linha por quadro separada por vírgula. `write`/`writeToString`/`read`; erro = `FfsFormatException` (versão
+  desconhecida, colunas faltando/desconhecidas, campo inválido). `Float` em texto mínimo que volta exato, sem
+  `Float.toString` (igual em toda plataforma); `NaN`, `-0`, booleanos `1`/`0`.
 
 ## Regras
 - `commonMain` depende só de `:core` (e `kotlinx-coroutines-core` via `:core`). `kotlinx-coroutines-test` só no
