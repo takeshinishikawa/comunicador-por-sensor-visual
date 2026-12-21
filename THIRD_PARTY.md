@@ -14,7 +14,7 @@ Registre aqui **toda** dependência que entra em um binário ou arquivo copiado 
 | AndroidX Compose (BOM) | 2026.12.00 | Apache-2.0 | `:lab:f0` | n/a |
 | AndroidX Activity Compose | 1.13.1 | Apache-2.0 | `:lab:f0` | n/a |
 | AndroidX CameraX (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) | 1.7.0 | Apache-2.0 | `:vision` (androidMain): câmera frontal, análise e pré-visualização | n/a |
-| MediaPipe Tasks Vision (`com.google.mediapipe:tasks-vision`) | 1.4.0 | Apache-2.0 | `:vision` (androidMain): Face Landmarker | conferir no AAR ao fechar a F0 (sem NOTICE conhecido) |
+| MediaPipe Tasks Vision (`com.google.mediapipe:tasks-vision`) | 0.10.35 (a 1.x exige minSdk 28) | Apache-2.0 | `:vision` (androidMain): Face Landmarker | conferir no AAR ao fechar a F0 (sem NOTICE conhecido) |
 
 ## Arquivos copiados de outros projetos
 
