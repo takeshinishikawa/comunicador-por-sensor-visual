@@ -24,6 +24,9 @@ subprojects {
                 namespace = "io.github.takeshinishikawa.comunicador" + modulePath.replace(':', '.')
                 compileSdk = androidCompileSdk
                 minSdk = androidMinSdk
+                // Roda o commonTest também no alvo Android (testes de host na JVM do Android); sem isto o plugin
+                // ignora commonTest no Android.
+                withHostTest {}
             }
         }
         tasks.withType<KotlinJvmCompile>().configureEach {

@@ -11,7 +11,7 @@ kotlin {
         namespace = "io.github.takeshinishikawa.comunicador.voice"
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
-        compilerOptions.configure { jvmTarget.set(JvmTarget.JVM_17) }
+        // jvmTarget 17 e withHostTest vêm da convenção em build.gradle.kts da raiz.
     }
     // JVM: roda na CI os testes do código comum.
     jvm {
