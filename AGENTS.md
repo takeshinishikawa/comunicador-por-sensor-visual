@@ -1,0 +1,67 @@
+# AGENTS.md — regras para agentes (e pessoas) que codificam aqui
+
+App open source (MIT) de comunicação alternativa operado pelo olhar pela câmera frontal, offline, em PT-BR.
+Kotlin Multiplatform, Android primeiro. Leia **este arquivo + o `MODULE.md` do módulo + os contratos de `:core`**;
+não leia a arquitetura inteira para uma tarefa.
+
+## 1. Privacidade (inegociável)
+- Quadros da câmera e landmarks **só em RAM**. Nunca gravar em disco, log, banco, backup, cache ou rede.
+- Landmarks nunca saem de `:vision`; o resto do app só vê `FaceFeatures` (escalares). Tipos `MPImage`, `ImageProxy`,
+  `NormalizedLandmark` nunca aparecem em API pública.
+- `:data` e `:safety` não dependem de `:vision`.
+- Sem telemetria, análise, anúncios ou SDK de rede. Logs só com `EventCode` + números (`SafeLog`).
+
+## 2. Permissões Android (lista permitida, checada na CI por `scripts/check-permissions`)
+| Módulo | Permitidas |
+| :--- | :--- |
+| `:lab:f0` | `CAMERA`, `VIBRATE` |
+| `:app` (quando existir) | `CAMERA`, `VIBRATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` |
+
+**Nunca `INTERNET`.** Links externos só por `Intent`. A lista fica em `scripts/permissions-allowlist.txt`; mudar a lista
+é decisão do dono, não da tarefa. A checagem lê o manifesto **mesclado** (debug e release).
+
+## 3. Licenças
+- App: MIT. Ao entrar o 1º arquivo com outra licença, acrescentar ao `LICENSE` a nota "exceto arquivos marcados com outra licença". Arquivo copiado de projeto Apache-2.0 (ex.: Project Gameface)
+  mantém o cabeçalho original + linha "modificado por", e entra em `THIRD_PARTY.md` e `NOTICE`.
+- Toda dependência nova: registrar em `THIRD_PARTY.md` (nome, versão, licença, uso).
+- **Proibido em qualquer binário (APK, IPA, Windows):** espeak-ng; `piper1-gpl`; piper-phonemize com espeak; qualquer
+  GPL/AGPL; modelos de olhar treinados em GazeCapture ou Gaze360 (ou outro modelo só para pesquisa/não comercial);
+  SDKs de análise, anúncio ou rede. espeak-ng só como oráculo fora do repositório.
+- Dados CC-BY-SA/LGPL/MPL (FrequencyWords, VERO, pictogramas) ficam como arquivos separados com atribuição.
+
+## 4. Código
+- Domínio em `commonMain`: nada de `java.*` nem `android.*`. Use `kotlinx-io` e `kotlinx-datetime`/`kotlin.time`.
+- Código de plataforma só em `androidMain` (e `jvmMain` quando preciso para testes/ferramentas).
+- Só `:vision` usa CameraX/MediaPipe; só `:voice` usa ONNX Runtime; só `:data` usa Room/DataStore.
+- DI manual; ligação de contratos a implementações só em `:app`. Sem ciclos entre módulos.
+- Testes em `commonTest` com `kotlin.test`; replay de séries de características, **nunca de quadros**.
+
+## 5. Comandos
+```bash
+./gradlew allTests                  # testes JVM de todos os módulos
+./gradlew :lab:f0:assembleDebug     # APK do laboratório (precisa do Android SDK)
+scripts/check-permissions           # manifesto mesclado x lista permitida (debug e release)
+scripts/test/check-permissions-test.sh   # teste do próprio script (fixtures)
+```
+A CI (`.github/workflows/ci.yml`) roda tudo isso em todo PR e push na `main`. Pronto = PR com CI verde.
+
+## 6. Fluxo de trabalho
+- **1 tarefa = 1 commit**, mensagem `TK-xxx: <resumo>`. Correção da mesma tarefa: `TK-xxx: fix <resumo>`.
+- 1 tarefa = 1 módulo sempre que possível. Atualize o `MODULE.md` do módulo quando a API pública mudar.
+- Não faça merge; o PR é revisado.
+- Não escreva nada além do que a tarefa pede.
+
+## 7. Versões fixadas (`gradle/libs.versions.toml`)
+| Item | Versão |
+| :--- | :--- |
+| Gradle (wrapper) | 9.8.1 |
+| Kotlin (KMP, Compose Compiler) | 2.5.0 |
+| Android Gradle Plugin | 9.4.0 (Kotlin embutido; KMP Android via `com.android.kotlin.multiplatform.library`) |
+| compileSdk / targetSdk / minSdk | 36 / 36 / 26 |
+| ABIs | `arm64-v8a`, `armeabi-v7a` |
+| JDK (CI) / bytecode | 17 / 17 |
+| kotlinx-io / kotlinx-datetime | 0.9.3 / 0.9.0 |
+| Compose BOM / activity-compose | 2026.12.00 / 1.10.1 |
+
+Mudar versão é tarefa própria, com CI verde. Compatibilidade conferida na tabela oficial do Kotlin Multiplatform
+(Kotlin 2.5.0: Gradle 8.14–9.8.1, AGP 8.8.2–9.4.1) e nas notas do AGP 9.4 (Gradle ≥ 9.6.0, JDK 17).
