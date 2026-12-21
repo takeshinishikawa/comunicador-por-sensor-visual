@@ -42,13 +42,20 @@ internal object FfsNumber {
         return if (exp in -5..8) plain(digits, exp) else scientific(digits, exp)
     }
 
+    /**
+     * Gramática estrita (a mesma que [format] produz): `-?(0|[1-9][0-9]*)(\.[0-9]+)?(e-?[0-9]+)?`, ou `NaN`,
+     * `Infinity`, `-Infinity`. Recusa o que `String.toFloat` da plataforma aceitaria a mais: sufixo `f`/`d`, hexa,
+     * espaços, `+`, `E` maiúsculo, `.5`, `5.`, zeros à esquerda; e valores que estouram para infinito.
+     */
     fun parse(text: String): Float = when (text) {
         "NaN" -> Float.NaN
         "Infinity" -> Float.POSITIVE_INFINITY
         "-Infinity" -> Float.NEGATIVE_INFINITY
-        else -> text.toFloatOrNull()?.takeUnless { it.isNaN() || it.isInfinite() }
+        else -> text.takeIf { STRICT.matches(it) }?.toFloatOrNull()?.takeUnless { it.isNaN() || it.isInfinite() }
             ?: throw NumberFormatException("número inválido no .ffs")
     }
+
+    private val STRICT = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?(e-?[0-9]+)?")
 
     /** round(d / 10^(exp-n+1)) como inteiro de até n+1 algarismos. */
     private fun scaled(d: Double, exp: Int, n: Int): Long {

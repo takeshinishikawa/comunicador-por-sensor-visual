@@ -19,7 +19,8 @@ seja de teste declarar `project(":core:testing")`.
 - `Ffs` — formato `.ffs` v1: `#ffs 1`, `#columns a,b,…` (ordem livre, conjunto exato `Ffs.COLUMNS`), comentários `#`,
   uma linha por quadro separada por vírgula. `write`/`writeToString`/`read`; erro = `FfsFormatException` (versão
   desconhecida, colunas faltando/desconhecidas, campo inválido). `Float` em texto mínimo que volta exato, sem
-  `Float.toString` (igual em toda plataforma); `NaN`, `-0`, booleanos `1`/`0`.
+  `Float.toString` (igual em toda plataforma); `NaN`, `-0`, booleanos `1`/`0`. Leitura estrita (só a gramática que o escritor produz: sem `f`, hexa, espaços, `+`).
+  Golden: `FfsGoldenTest` compara o `.ffs` de uma semente fixa a um hash FNV-1a versionado.
 - `SyntheticSeries.generate(SyntheticParams)` → `Sequence<FaceFeatures>`; `writeFfs`/`ffsString` → `.ffs`.
   Parâmetros: semente, fps, duração, σ por eixo (íris x/y, yaw/pitch/roll), piscadas/min + histograma (`BlinkBin`),
   deriva/min, sacadas/min (salto ±amplitude em 4 direções), perdas de rosto/min, roteiro de alvos (`TargetStep`),

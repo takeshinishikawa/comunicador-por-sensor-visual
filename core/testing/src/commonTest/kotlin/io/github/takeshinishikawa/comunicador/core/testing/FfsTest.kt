@@ -98,4 +98,15 @@ class FfsTest {
         assertEquals("1.234568e9", FfsNumber.format(1234567890f))
         assertEquals("0.33333334", FfsNumber.format(1f / 3f))
     }
+
+    @Test
+    fun floatParseIsStrict() {
+        for (bad in listOf("1f", "1.5f", "1d", "0x1p3", " 1", "1 ", "+1", "1E5", ".5", "5.", "01", "-", "", "1e", "1e+5",
+            "nan", "inf", "1e39")) {
+            assertFailsWith<NumberFormatException>("aceitou '$bad'") { FfsNumber.parse(bad) }
+        }
+        assertEquals(0.5f, FfsNumber.parse("0.5"))
+        assertEquals(-1.5e-7f, FfsNumber.parse("-1.5e-7"))
+        assertEquals((-0f).toRawBits(), FfsNumber.parse("-0").toRawBits())
+    }
 }
