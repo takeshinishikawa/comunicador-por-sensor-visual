@@ -92,67 +92,78 @@ class CameraFeatureSource(
     private fun session(): Flow<FaceFeatures> = conflatedFeatureFlow { sink ->
         sessions.update { it + 1 }
         val sessionConfig = config
+        // active: pipeline ainda aberto (só muda no executor do pipeline). stopping: coleta cancelada (lido na thread
+        // principal antes de ligar a câmera, para não ligar depois do desligamento).
         val active = AtomicBoolean(true)
+        val stopping = AtomicBoolean(false)
         _stats.value = PipelineStats.EMPTY.copy(delegate = sessionConfig.delegate)
         _perf.value = PerfState(sessionConfig, 0, 0f, Float.NaN, Float.NaN)
         val extractor = FaceFeatureExtractor()
         val meter = PerfMeter()
         var resultsSinceSnapshot = 0
         var effectiveConfig = sessionConfig
+        // Só lido/escrito no executor do pipeline (criação, extração, fechamento); o ouvinte de erro só lê números.
         var engineRef: FaceLandmarkerEngine? = null
-        val engine = try {
-            FaceLandmarkerEngine(
-                context = appContext,
-                config = sessionConfig,
-                clock = clock,
-                onResult = { frame, token, inferenceNanos ->
-                    // Thread do MediaPipe: só agenda; o quadro segue "em voo" até a extração terminar.
-                    pipelineExecutor.execute {
-                        if (!active.get()) {
+
+        // FaceLandmarker.createFromOptions carrega o modelo (dezenas a centenas de ms): roda no executor do pipeline,
+        // nunca na thread principal. A coleta anterior já fechou o Landmarker dela antes de esta começar (sessions == 0,
+        // fechamento no mesmo executor serial): no máximo 1 Landmarker vivo.
+        pipelineExecutor.execute {
+            if (stopping.get()) return@execute
+            val engine = try {
+                FaceLandmarkerEngine(
+                    context = appContext,
+                    config = sessionConfig,
+                    clock = clock,
+                    onResult = { frame, token, inferenceNanos ->
+                        // Thread do MediaPipe: só agenda; o quadro segue "em voo" até a extração terminar.
+                        pipelineExecutor.execute {
+                            if (!active.get()) {
+                                engineRef?.release(token)
+                                return@execute
+                            }
+                            val features = extractor.extract(frame)
                             engineRef?.release(token)
-                            return@execute
+                            meter.onResult(clock.nowNanos(), inferenceNanos)
+                            sink.emit(features)
+                            if (++resultsSinceSnapshot >= SNAPSHOT_EVERY) {
+                                resultsSinceSnapshot = 0
+                                _perf.value = meter.snapshot(effectiveConfig)
+                                engineRef?.let { publishStats(it) }
+                            }
                         }
-                        val features = extractor.extract(frame)
-                        engineRef?.release(token)
-                        meter.onResult(clock.nowNanos(), inferenceNanos)
-                        sink.emit(features)
-                        if (++resultsSinceSnapshot >= SNAPSHOT_EVERY) {
-                            resultsSinceSnapshot = 0
-                            _perf.value = meter.snapshot(effectiveConfig)
-                            engineRef?.let { publishStats(it) }
-                        }
-                    }
-                },
-                onError = { code ->
-                    if (code == EventCode.LANDMARKER_ERROR && active.get()) engineRef?.let { publishStats(it) }
-                },
-            )
-        } catch (e: Exception) {
-            sink.fail(EventCode.LANDMARKER_ERROR)
-            null
-        }
-        engineRef = engine
-        if (engine != null) {
+                    },
+                    onError = { code ->
+                        if (code == EventCode.LANDMARKER_ERROR && active.get()) engineRef?.let { publishStats(it) }
+                    },
+                )
+            } catch (e: Exception) {
+                sink.fail(EventCode.LANDMARKER_ERROR)
+                return@execute
+            }
+            engineRef = engine
             effectiveConfig = sessionConfig.copy(delegate = engine.delegate)
             _perf.value = PerfState(effectiveConfig, 0, 0f, Float.NaN, Float.NaN)
             val analyzer = ImageAnalysis.Analyzer { image ->
                 try {
-                    engine.submit(image)
+                    if (active.get()) engine.submit(image)
                 } finally {
                     image.close() // close() imediato: o pixel já foi copiado (ou o quadro foi descartado)
                 }
             }
             mainExecutor.execute {
-                camera.start(sessionConfig, analyzer) { sink.fail(EventCode.CAMERA_ERROR) }
+                if (!stopping.get()) camera.start(sessionConfig, analyzer) { sink.fail(EventCode.CAMERA_ERROR) }
             }
         }
         val stop: () -> Unit = {
+            stopping.set(true)
             mainExecutor.execute {
                 camera.stop()
-                // Depois da última análise em andamento (mesmo executor de 1 tarefa por vez).
+                // Depois da criação e da última análise em andamento (mesmo executor de 1 tarefa por vez).
                 pipelineExecutor.execute {
                     active.set(false)
-                    engine?.close()
+                    engineRef?.close()
+                    engineRef = null
                     sessions.update { it - 1 }
                 }
             }

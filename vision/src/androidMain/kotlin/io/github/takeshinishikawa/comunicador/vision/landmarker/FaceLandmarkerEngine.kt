@@ -32,6 +32,10 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Modelo: asset `face_landmarker.task`, colocado no APK pela tarefa Gradle do app (nunca baixado pelo app).
  * Delegado: CPU por padrão; GPU só se pedido, com *fallback* explícito para CPU se a criação falhar.
+ *
+ * Construir **fora da thread principal** (o construtor chama `createFromOptions`, que carrega o modelo): o
+ * [io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource] constrói no executor do pipeline, depois de fechar
+ * o Landmarker anterior.
  */
 internal class FaceLandmarkerEngine(
     context: Context,
