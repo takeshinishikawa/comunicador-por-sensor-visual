@@ -29,8 +29,9 @@ Câmera frontal + MediaPipe Face Landmarker + extração de características + d
   yaw/pitch/roll**.
 - `perf/PerfMeter`, `source/conflatedFeatureFlow` (common).
 
-**Atenção (app que usar `:vision`):** o AAR do MediaPipe declara `INTERNET` e `ACCESS_NETWORK_STATE`; o manifesto do
-app precisa removê-las com `tools:node="remove"` (feito no `:lab:f0`; `scripts/check-permissions` barra se faltar).
+**Rede:** o AAR do MediaPipe declara `INTERNET` e `ACCESS_NETWORK_STATE`; o manifesto de `:vision`
+(`src/androidMain/AndroidManifest.xml`) as remove com `tools:node="remove"`, e todo app que usar o módulo herda a remoção
+no manifesto mesclado (o `:lab:f0` não repete, para a CI provar a herança; `scripts/check-permissions` barra se faltar).
 
 ## Regras
 - **Quadros e landmarks só em RAM**, nunca gravados; landmarks `internal`; `MPImage`/`ImageProxy`/`NormalizedLandmark` fora da API pública.

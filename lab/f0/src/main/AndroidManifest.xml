@@ -6,9 +6,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- O MediaPipe (tasks-core) declara rede; o modelo vem do APK e o app é offline: removidas do manifesto mesclado. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <!-- INTERNET e ACCESS_NETWORK_STATE (declaradas pelo MediaPipe) são removidas no manifesto de :vision, herdado aqui.
+         Não repetidas de propósito: scripts/check-permissions no manifesto mesclado do lab prova que a remoção herdada
+         funciona para qualquer app que use :vision. -->
 
     <!-- Câmera frontal é obrigatória para o laboratório fazer sentido; não exige câmera traseira. -->
     <uses-feature android:name="android.hardware.camera.front" android:required="true" />
