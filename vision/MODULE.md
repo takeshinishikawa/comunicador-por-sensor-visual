@@ -24,12 +24,16 @@ Câmera frontal + MediaPipe Face Landmarker + extração de características + d
   de intervalo para jitter, crédito máximo de 1 intervalo; média nunca passa do alvo), liberação por prazo
   (1 s), descarte de resultado fora de ordem. `camera/FrontCamera` (android): CameraX, `KEEP_ONLY_LATEST`, RGBA_8888.
 - `landmarks/LandmarkFrame` (common): representação neutra (arrays reaproveitados) + índices nomeados `FaceMesh`.
+  Coordenadas normalizadas pelo quadro de **entrada não girado** (`imageWidth/Height` = bitmap entregue ao MediaPipe) +
+  `rotationDegrees` do quadro.
 - `landmarker/FaceLandmarkerEngine` (android): MediaPipe `LIVE_STREAM`, 1 rosto, rotação por `ImageProcessingOptions`;
   GPU só se pedido, com *fallback* CPU. Modelo `face_landmarker.task` vem como asset do app (tarefa Gradle do app com
   SHA-256; ver `lab/f0/build.gradle.kts`).
-- `features/FaceFeatureExtractor` (common): íris anatômica (sinal independe de espelho/rotação), abertura, pose
-  da matriz, `irisDiameterPx`, flags. Pendentes: `faceLuma` (`NaN`, TODO) e conferir no aparelho os **sinais de
-  yaw/pitch/roll**.
+- `features/FaceFeatureExtractor` (common): íris anatômica (sinal independe da rotação; supõe quadro **não
+  espelhado**, como o `ImageAnalysis` entrega), abertura, pose da matriz (yaw > 0 = direita do usuário, pitch > 0 =
+  cima, roll > 0 = horário do ponto de vista do usuário, roll compensado pela rotação do quadro), `irisDiameterPx`,
+  flags. Pendentes: `faceLuma` (`NaN`, TODO) e **confirmar no aparelho** os sinais da pose (derivados e testados com
+  matrizes sintéticas).
 - `perf/PerfMeter`, `source/conflatedFeatureFlow` (common).
 
 **Rede:** o AAR do MediaPipe declara `INTERNET` e `ACCESS_NETWORK_STATE`; o manifesto de `:vision`
