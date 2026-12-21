@@ -44,7 +44,7 @@ scripts/test/check-permissions-test.sh   # teste do próprio script (fixtures)
 scripts/check-permissions           # manifesto mesclado x lista permitida (debug e release; precisa do SDK)
 ```
 **Com e sem Android SDK.** `settings.gradle.kts` procura o SDK (`ANDROID_HOME`, `ANDROID_SDK_ROOT` ou `sdk.dir` em
-`local.properties`, pasta existente).
+`local.properties`; a pasta precisa ter `platforms/<plataforma>/android.jar`).
 - **Com SDK** (CI, Android Studio): entram todos os módulos; `:core`, `:gaze`, `:g2p` ganham o alvo Android
   (`com.android.kotlin.multiplatform.library`, convenção em `build.gradle.kts` da raiz) além de `jvm()`.
 - **Sem SDK**: entram só os módulos puros (`:core`, `:gaze`, `:g2p`), só com `jvm()`; `:vision`,
