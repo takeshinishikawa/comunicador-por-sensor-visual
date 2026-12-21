@@ -12,6 +12,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            api(libs.kotlinx.coroutines.core) // Flow/CoroutineDispatcher fazem parte das portas
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.io.core)
         }
