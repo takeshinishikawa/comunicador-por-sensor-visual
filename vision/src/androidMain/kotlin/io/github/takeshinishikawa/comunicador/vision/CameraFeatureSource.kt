@@ -25,6 +25,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * [FeatureSource] real (TK-027): câmera frontal (CameraX) → Face Landmarker (MediaPipe) → [FaceFeatures].
@@ -36,13 +41,17 @@ import kotlinx.coroutines.flow.asStateFlow
  * - Falha irrecuperável (sem câmera frontal, câmera ocupada, Landmarker não cria) encerra o fluxo com
  *   `FeatureSourceException` (código, sem texto).
  * - A câmera segue o ciclo de vida de [lifecycleOwner]: em STOPPED não chegam quadros.
+ * - Troca de configuração (TK-039, modo leve do laboratório): mude [config] e colete de novo. Cada coleta lê [config]
+ *   ao começar e **espera a anterior desligar por completo** (câmera desligada e Landmarker fechado) antes de ligar
+ *   câmera e Landmarker de novo: nunca há dois Landmarkers vivos nem dois quadros em voo. A mesma câmera e a mesma
+ *   [previewView] servem às duas configurações.
  *
  * Crie e use na thread principal (a pré-visualização é uma `View`).
  */
 class CameraFeatureSource(
     context: Context,
     private val lifecycleOwner: LifecycleOwner,
-    val config: PipelineConfig = DEFAULT_CONFIG,
+    initialConfig: PipelineConfig = DEFAULT_CONFIG,
     private val clock: Clock = Clock { SystemClock.elapsedRealtimeNanos() },
     private val pipelineDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
 ) : FeatureSource {
@@ -52,7 +61,16 @@ class CameraFeatureSource(
     private val mainExecutor = ContextCompat.getMainExecutor(appContext)
     private val camera = FrontCamera(viewContext, lifecycleOwner, pipelineExecutor)
 
-    private val _perf = MutableStateFlow(PerfState(config, 0, 0f, Float.NaN, Float.NaN))
+    /**
+     * Configuração da próxima coleta (lida ao começar a coletar; mudar durante a coleta só vale na próxima). A resolução
+     * nunca muda sozinha: só quando o chamador troca a configuração e coleta de novo.
+     */
+    @Volatile var config: PipelineConfig = initialConfig
+
+    /** Sessões ligadas ou ainda desligando (0 = câmera desligada e Landmarker fechado). */
+    private val sessions = MutableStateFlow(0)
+
+    private val _perf = MutableStateFlow(PerfState(initialConfig, 0, 0f, Float.NaN, Float.NaN))
 
     /** Desempenho medido (fps, p50/p95 de inferência), atualizado ~2×/s enquanto coleta. */
     val perf: StateFlow<PerfState> = _perf.asStateFlow()
@@ -65,20 +83,35 @@ class CameraFeatureSource(
     /** Pré-visualização da câmera frontal, só para exibir (nunca gravada). */
     val previewView: View get() = camera.previewView
 
-    override val features: Flow<FaceFeatures> = conflatedFeatureFlow { sink ->
+    override val features: Flow<FaceFeatures> = flow {
+        // Espera a coleta anterior terminar de desligar (troca de modo): 1 Landmarker e 1 quadro em voo, no máximo.
+        sessions.first { it == 0 }
+        emitAll(session())
+    }
+
+    private fun session(): Flow<FaceFeatures> = conflatedFeatureFlow { sink ->
+        sessions.update { it + 1 }
+        val sessionConfig = config
+        val active = AtomicBoolean(true)
+        _stats.value = PipelineStats.EMPTY.copy(delegate = sessionConfig.delegate)
+        _perf.value = PerfState(sessionConfig, 0, 0f, Float.NaN, Float.NaN)
         val extractor = FaceFeatureExtractor()
         val meter = PerfMeter()
         var resultsSinceSnapshot = 0
-        var effectiveConfig = config
+        var effectiveConfig = sessionConfig
         var engineRef: FaceLandmarkerEngine? = null
         val engine = try {
             FaceLandmarkerEngine(
                 context = appContext,
-                config = config,
+                config = sessionConfig,
                 clock = clock,
                 onResult = { frame, token, inferenceNanos ->
                     // Thread do MediaPipe: só agenda; o quadro segue "em voo" até a extração terminar.
                     pipelineExecutor.execute {
+                        if (!active.get()) {
+                            engineRef?.release(token)
+                            return@execute
+                        }
                         val features = extractor.extract(frame)
                         engineRef?.release(token)
                         meter.onResult(clock.nowNanos(), inferenceNanos)
@@ -91,7 +124,7 @@ class CameraFeatureSource(
                     }
                 },
                 onError = { code ->
-                    if (code == EventCode.LANDMARKER_ERROR) engineRef?.let { publishStats(it) }
+                    if (code == EventCode.LANDMARKER_ERROR && active.get()) engineRef?.let { publishStats(it) }
                 },
             )
         } catch (e: Exception) {
@@ -100,7 +133,7 @@ class CameraFeatureSource(
         }
         engineRef = engine
         if (engine != null) {
-            effectiveConfig = config.copy(delegate = engine.delegate)
+            effectiveConfig = sessionConfig.copy(delegate = engine.delegate)
             _perf.value = PerfState(effectiveConfig, 0, 0f, Float.NaN, Float.NaN)
             val analyzer = ImageAnalysis.Analyzer { image ->
                 try {
@@ -110,14 +143,18 @@ class CameraFeatureSource(
                 }
             }
             mainExecutor.execute {
-                camera.start(config, analyzer) { sink.fail(EventCode.CAMERA_ERROR) }
+                camera.start(sessionConfig, analyzer) { sink.fail(EventCode.CAMERA_ERROR) }
             }
         }
         val stop: () -> Unit = {
             mainExecutor.execute {
                 camera.stop()
                 // Depois da última análise em andamento (mesmo executor de 1 tarefa por vez).
-                pipelineExecutor.execute { engine?.close() }
+                pipelineExecutor.execute {
+                    active.set(false)
+                    engine?.close()
+                    sessions.update { it - 1 }
+                }
             }
         }
         stop
@@ -149,6 +186,22 @@ class CameraFeatureSource(
             targetFps = 30,
             delegate = InferenceDelegate.CPU,
             cpuThreads = 2,
+            blendshapesEnabled = true,
+        )
+
+        /**
+         * Modo leve do laboratório (TK-039): aproxima um aparelho de entrada num aparelho médio/topo. Pede 320×240 (a
+         * câmera entrega a menor resolução suportada ≥ isso, ou a mais próxima), teto de 15 fps (quadros acima são
+         * descartados antes da inferência), CPU, blendshapes ligados (a direção provisória depende deles).
+         * `cpuThreads = 1` fica registrado, mas o MediaPipe Tasks (Android) não expõe o número de threads: não é
+         * aplicado. Não substitui teste em aparelho de entrada real.
+         */
+        val LITE_CONFIG: PipelineConfig = PipelineConfig(
+            width = 320,
+            height = 240,
+            targetFps = 15,
+            delegate = InferenceDelegate.CPU,
+            cpuThreads = 1,
             blendshapesEnabled = true,
         )
         private const val SNAPSHOT_EVERY: Int = 15

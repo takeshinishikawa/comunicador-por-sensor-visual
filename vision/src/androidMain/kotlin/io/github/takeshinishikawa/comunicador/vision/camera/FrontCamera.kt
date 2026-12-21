@@ -35,6 +35,9 @@ internal class FrontCamera(
     private var preview: Preview? = null
     private var stopped = false
 
+    /** Cada [start] ganha uma geração: um ouvinte de um [start] anterior (troca de modo rápida) não liga nada. */
+    private var generation = 0
+
     /** Pré-visualização (só exibição na tela; nunca gravada). */
     val previewView: View by lazy(LazyThreadSafetyMode.NONE) {
         PreviewView(context).apply {
@@ -47,9 +50,10 @@ internal class FrontCamera(
     /** Liga câmera e análise. [onError] recebe falhas de abertura (sem câmera frontal, câmera ocupada...). */
     fun start(config: PipelineConfig, analyzer: ImageAnalysis.Analyzer, onError: (Throwable) -> Unit) {
         stopped = false
+        val myGeneration = ++generation
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
-            if (stopped) return@addListener
+            if (stopped || myGeneration != generation) return@addListener
             try {
                 val cameraProvider = future.get()
                 if (!cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) {

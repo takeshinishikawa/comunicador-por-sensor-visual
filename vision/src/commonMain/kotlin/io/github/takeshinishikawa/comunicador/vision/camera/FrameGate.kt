@@ -11,8 +11,11 @@ import kotlin.concurrent.atomics.incrementAndFetch
  * Threads: [tryAcquire] só na thread de análise (uma por vez); [release] e [acceptResult] em qualquer thread.
  * Sem alocação por quadro.
  *
- * @param targetFps fps alvo; quadros que chegam antes de 3/4 do intervalo alvo são descartados (a folga evita cortar
- *   pela metade uma câmera que entrega exatamente no fps alvo com jitter).
+ * @param targetFps fps alvo e **teto** (TK-039): cada quadro admitido agenda o próximo para 1 intervalo depois
+ *   (`1000 / targetFps` ms); um quadro é admitido se chega até 1/4 de intervalo antes desse prazo (folga para jitter:
+ *   uma câmera exatamente no fps alvo não é cortada pela metade). O prazo avança 1 intervalo por quadro admitido, então
+ *   a média nunca passa do teto, qualquer que seja o fps da câmera (20, 24, 30, 60...). Depois de um buraco (rosto
+ *   ocupado, câmera lenta) o crédito acumulado é de no máximo 1 intervalo.
  * @param staleAfterMillis se o resultado de um quadro não volta neste prazo, o porteiro libera sozinho (o Landmarker
  *   pode descartar quadros internamente sem chamar o ouvinte); evita travar o fluxo para sempre.
  */
@@ -23,7 +26,8 @@ internal class FrameGate(targetFps: Int, private val staleAfterMillis: Long = DE
         require(staleAfterMillis > 0) { "staleAfterMillis deve ser > 0" }
     }
 
-    private val minIntervalMillis: Long = (1000L * 3 / 4) / targetFps
+    private val intervalMillis: Long = 1000L / targetFps
+    private val toleranceMillis: Long = intervalMillis / 4
 
     /** Carimbo (ms) do quadro em voo, ou [NONE]. */
     private val inFlightToken = AtomicLong(NONE)
@@ -31,6 +35,9 @@ internal class FrameGate(targetFps: Int, private val staleAfterMillis: Long = DE
 
     /** Só a thread de análise escreve. */
     private var lastSubmittedMillis: Long = Long.MIN_VALUE
+
+    /** Prazo (ms) do próximo quadro pelo teto de fps; só a thread de análise escreve. */
+    private var nextDueMillis: Long = Long.MIN_VALUE
 
     private val admittedCount = AtomicLong(0)
     private val droppedBusyCount = AtomicLong(0)
@@ -53,10 +60,16 @@ internal class FrameGate(targetFps: Int, private val staleAfterMillis: Long = DE
             // Resultado nunca veio: libera. Se o ouvinte liberou ao mesmo tempo, tanto faz.
             if (inFlightToken.compareAndSet(current, NONE)) staleReleaseCount.incrementAndFetch()
         }
-        if (lastSubmittedMillis != Long.MIN_VALUE && nowMillis - lastSubmittedMillis < minIntervalMillis) {
+        if (nextDueMillis != Long.MIN_VALUE && nowMillis < nextDueMillis - toleranceMillis) {
             droppedRateCount.incrementAndFetch()
             return NONE
         }
+        val base = if (nextDueMillis == Long.MIN_VALUE || nowMillis - nextDueMillis > intervalMillis) {
+            nowMillis
+        } else {
+            nextDueMillis
+        }
+        nextDueMillis = base + intervalMillis
         val token = if (lastSubmittedMillis == Long.MIN_VALUE || nowMillis > lastSubmittedMillis) {
             nowMillis
         } else {

@@ -8,13 +8,17 @@ Câmera frontal + MediaPipe Face Landmarker + extração de características + d
 ## API pública (L03)
 - `CameraFeatureSource` (androidMain): implementa `FeatureSource`; também `perf: StateFlow<PerfState>` (fps, p50/p95
   de inferência), `stats: StateFlow<PipelineStats>` (em voo, descartes, fora de ordem, erros, tamanho/rotação do quadro)
-  e `previewView: View` (só exibição). `DEFAULT_CONFIG` = 640×480, 30 fps, CPU, blendshapes.
+  e `previewView: View` (só exibição). `DEFAULT_CONFIG` = 640×480, 30 fps, CPU, blendshapes. `LITE_CONFIG` (TK-039,
+  modo leve do lab) = 320×240, teto 15 fps, CPU, blendshapes (`cpuThreads = 1` não aplicado: o MediaPipe Tasks não
+  expõe threads). `var config`: lida ao começar cada coleta; para trocar, mude e colete de novo — a nova coleta espera
+  a anterior desligar câmera e Landmarker por completo.
 - `PipelineStats` (commonMain): só números.
 - `DeviceProbe.read(context)` (androidMain) → `DeviceSpecs` (commonMain) com `provisionalTier` (`DeviceTier`).
 - Previstos: `AdaptiveController`, política térmica, `ThermalMonitor`.
 
 ## Internos (nunca públicos)
-- `camera/FrameGate` (common): 1 quadro em voo, limitador de taxa (folga de 3/4 do intervalo), liberação por prazo
+- `camera/FrameGate` (common): 1 quadro em voo, teto de fps (prazo de `1000/fps` ms por quadro admitido, folga de 1/4
+  de intervalo para jitter, crédito máximo de 1 intervalo; média nunca passa do alvo), liberação por prazo
   (1 s), descarte de resultado fora de ordem. `camera/FrontCamera` (android): CameraX, `KEEP_ONLY_LATEST`, RGBA_8888.
 - `landmarks/LandmarkFrame` (common): representação neutra (arrays reaproveitados) + índices nomeados `FaceMesh`.
 - `landmarker/FaceLandmarkerEngine` (android): MediaPipe `LIVE_STREAM`, 1 rosto, rotação por `ImageProcessingOptions`;

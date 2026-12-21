@@ -101,4 +101,48 @@ class FrameGateTest {
         assertTrue(gate.acceptResult(21))
         assertEquals(2, gate.outOfOrder)
     }
+
+    /** Câmera a [cameraFps] por 10 s, Landmarker instantâneo; devolve quantos quadros o porteiro admitiu. */
+    private fun admittedIn10s(targetFps: Int, cameraFps: Int): Int {
+        val gate = FrameGate(targetFps)
+        var admitted = 0
+        for (i in 0 until cameraFps * 10) {
+            val t = i * 1000L / cameraFps
+            val tok = gate.tryAcquire(t)
+            if (tok != FrameGate.NONE) {
+                admitted++
+                gate.release(tok)
+            }
+        }
+        return admitted
+    }
+
+    @Test
+    fun fpsCeilingDropsFramesAboveTargetWhateverTheCameraRate() {
+        // Modo leve: teto 15 fps (intervalo 66 ms → no máximo ~15,15 quadros/s).
+        for (cameraFps in listOf(20, 24, 30, 60, 120)) {
+            val admitted = admittedIn10s(targetFps = 15, cameraFps = cameraFps)
+            assertTrue(admitted <= 152, "câmera $cameraFps fps: $admitted admitidos em 10 s passa do teto")
+            assertTrue(admitted >= 120, "câmera $cameraFps fps: só $admitted admitidos em 10 s (cortou demais)")
+        }
+    }
+
+    @Test
+    fun fpsCeilingKeepsEveryFrameWhenCameraIsBelowTarget() {
+        assertEquals(100, admittedIn10s(targetFps = 15, cameraFps = 10))
+        assertEquals(150, admittedIn10s(targetFps = 15, cameraFps = 15))
+    }
+
+    @Test
+    fun fpsCeilingAt20FpsCameraKeepsThreeOfFour() {
+        // O limitador antigo (só intervalo mínimo de 3/4) deixava passar os 20 fps; o teto corta 1 de cada 4.
+        val gate = FrameGate(targetFps = 15)
+        val admitted = (0 until 8).count { i ->
+            val tok = gate.tryAcquire(i * 50L)
+            if (tok != FrameGate.NONE) gate.release(tok)
+            tok != FrameGate.NONE
+        }
+        assertEquals(6, admitted)
+        assertEquals(2, gate.droppedRate)
+    }
 }

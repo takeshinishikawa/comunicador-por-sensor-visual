@@ -87,6 +87,7 @@ internal class FaceLandmarkerEngine(
     }
 
     private fun create(context: Context, config: PipelineConfig, delegate: Delegate): FaceLandmarker {
+        // config.cpuThreads não é aplicado: o MediaPipe Tasks (Android) não expõe o número de threads da inferência.
         val base = BaseOptions.builder()
             .setModelAssetPath(MODEL_ASSET)
             .setDelegate(delegate)

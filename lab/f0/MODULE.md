@@ -10,7 +10,21 @@ Hoje (L03, TK-028 recortado): uma tela ao vivo — pede a câmera (explica, trat
 novo" com atalho para as configurações), mostra a pré-visualização frontal e um painel com fps, latência de inferência
 p50/p95, rosto sim/não, contadores do pipeline (em voo, descartes, fora de ordem, erros), íris/abertura/pose, direção
 **provisória sem calibração** e a ficha do aparelho (TK-038). Tela sempre ligada (`keepScreenOn`, sem permissão);
-retrato fixo. Fica para depois: menu de experimentos, `AggregateCsvExporter`, `GRAVADOR_FFS = false`.
+retrato fixo. Interruptor **Modo leve** (TK-039, ver abaixo). Fica para depois: menu de experimentos, `AggregateCsvExporter`, `GRAVADOR_FFS = false`.
+
+## Modo leve (TK-039)
+Interruptor na tela ao vivo: "Modo leve (simula aparelho de entrada — não substitui teste real)". O dono só tem
+aparelhos médios/topo; o modo leve **aproxima** um aparelho de entrada, não o substitui (CPU, RAM, térmica, ISP e
+câmera de um aparelho de entrada real continuam diferentes).
+- Ligado → `CameraFeatureSource.LITE_CONFIG`: análise pedida em 320×240 (a câmera entrega a menor resolução suportada
+  ≥ isso, ou a mais próxima), teto de 15 fps (quadros acima do teto descartados pelo porteiro antes da inferência),
+  delegado CPU, blendshapes ligados (a direção provisória depende deles).
+- `cpuThreads = 1` fica registrado na configuração, mas **não é aplicado**: o MediaPipe Tasks (Android) não expõe o
+  número de threads. A câmera continua entregando no fps dela (o descarte é depois da conversão RGBA do CameraX).
+- O painel mostra o modo, a resolução pedida e a **recebida** (quadro real, antes da rotação), o fps alvo/teto e o
+  delegado efetivo.
+- Trocar o modo cancela a coleta; a nova só liga câmera e Landmarker depois que a anterior desligou por completo
+  (nunca dois Landmarkers nem dois quadros em voo). Desligado = configuração padrão de sempre (640×480, 30 fps, CPU).
 
 ## API pública prevista
 Nenhuma (app final). Telas de painel de medição nos próximos lotes.
@@ -26,5 +40,7 @@ Nenhuma (app final). Telas de painel de medição nos próximos lotes.
 (`noCompress += "task"`) e nunca vai para o git (`.gitignore`). O app nunca baixa nada.
 
 ## Como testar
-`./gradlew :lab:f0:assembleDebug` e `scripts/check-permissions`. A CI publica o APK como artefato `lab-f0-debug-apk`
+`./gradlew :lab:f0:assembleDebug` e `scripts/check-permissions`. No aparelho: abrir o lab, anotar fps e p50/p95 no modo padrão por
+~1 min; ligar o modo leve e conferir no painel `modo LEVE`, `recebido` perto de 320×240, `alvo/teto 15 fps`, fps medido
+≤ 15 e descartes por taxa subindo; desligar e conferir que volta a 640×480/30 fps sem erro nem "em voo" preso em 1. A CI publica o APK como artefato `lab-f0-debug-apk`
 (14 dias).

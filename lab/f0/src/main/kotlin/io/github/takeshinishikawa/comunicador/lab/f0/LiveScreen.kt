@@ -3,9 +3,13 @@ package io.github.takeshinishikawa.comunicador.lab.f0
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,12 +48,17 @@ private data class LiveReading(
  * Tela ao vivo do laboratório: pré-visualização da câmera frontal + painel com fps, latência de inferência p50/p95,
  * rosto sim/não, direção provisória (sem calibração) e a ficha do aparelho. Tela sempre ligada (`keepScreenOn`, sem
  * permissão). Nada é gravado.
+ *
+ * Modo leve (TK-039): interruptor que troca para [CameraFeatureSource.LITE_CONFIG] (320×240, teto 15 fps, CPU) para
+ * aproximar um aparelho de entrada. A troca cancela a coleta; a nova só liga câmera e Landmarker depois que a anterior
+ * desligou por completo (garantido por [CameraFeatureSource]).
  */
 @Composable
 fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     val context = LocalContext.current
     val source = remember { CameraFeatureSource(context, lifecycleOwner) }
     val specs = remember { DeviceProbe.read(context.applicationContext) }
+    var lite by remember { mutableStateOf(false) }
     val estimator = remember { ProvisionalDirectionEstimator() }
     var reading by remember { mutableStateOf(LiveReading()) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -62,7 +71,11 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         onDispose { view.keepScreenOn = false }
     }
 
-    LaunchedEffect(source) {
+    LaunchedEffect(source, lite) {
+        failure = null
+        reading = LiveReading()
+        estimator.reset()
+        source.config = if (lite) CameraFeatureSource.LITE_CONFIG else CameraFeatureSource.DEFAULT_CONFIG
         try {
             source.features.collect { f ->
                 val sample = estimator.update(f)
@@ -86,8 +99,17 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 .background(Color(0xAA000000))
                 .padding(8.dp),
         ) {
+            val cfg = perf.config
+            val received = if (stats.frameWidth > 0) "${stats.frameWidth}×${stats.frameHeight} rot ${stats.rotationDegrees}°" else "—"
+            Mono(
+                "modo ${if (lite) "LEVE" else "padrão"}  |  pedido ${cfg.width}×${cfg.height}  recebido $received",
+                color = if (lite) Color(0xFFFFD54F) else Color.White,
+            )
+            Mono(
+                "alvo/teto ${cfg.targetFps} fps  |  delegado ${cfg.delegate}  |  blendshapes " +
+                    "${if (cfg.blendshapesEnabled) "sim" else "não"}  |  threads: MediaPipe não expõe",
+            )
             Mono("fps ${fmt(perf.measuredFps, 1)}  |  inferência p50 ${fmt(perf.inferenceP50Millis, 1)} ms  p95 ${fmt(perf.inferenceP95Millis, 1)} ms")
-            Mono("delegado ${stats.delegate}  |  quadro ${stats.frameWidth}×${stats.frameHeight} rot ${stats.rotationDegrees}°")
             Mono("em voo ${stats.inFlight}  enviados ${stats.admitted}  descartes ocupado ${stats.droppedBusy} taxa ${stats.droppedRate}")
             Mono("fora de ordem ${stats.outOfOrder}  prazo ${stats.staleReleases}  erros ${stats.errors}  conv. lenta ${stats.bitmapFallbacks}")
             Mono(if (face) "ROSTO: sim" else "ROSTO: não", color = if (face) Color(0xFF7CFC00) else Color(0xFFFF6B6B))
@@ -123,6 +145,15 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 .background(Color(0xAA000000))
                 .padding(8.dp),
         ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = lite, onCheckedChange = { lite = it })
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Modo leve (simula aparelho de entrada — não substitui teste real)",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                )
+            }
             Mono("${specs.manufacturer} ${specs.model}  API ${specs.sdkInt}")
             Mono("RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  lowRam ${specs.isLowRamDevice}  núcleos ${specs.cpuCores}  máx ${specs.maxCpuFreqKhz?.let { it / 1000 } ?: "?"} MHz")
             Mono("SoC ${specs.socManufacturer ?: "?"} ${specs.socModel ?: "?"}  faixa provisória ${specs.provisionalTier}")
