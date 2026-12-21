@@ -7,9 +7,10 @@ package io.github.takeshinishikawa.comunicador.g2p
 class Lexicon private constructor(private val entries: Map<String, String>) {
     val size: Int get() = entries.size
 
-    operator fun get(word: String): String? = entries[word]
+    // Chaves em NFC (acentos compostos), como o texto que sai do TextNormalizer.
+    operator fun get(word: String): String? = entries[TextNormalizer.compose(word)]
 
-    operator fun contains(word: String): Boolean = word in entries
+    operator fun contains(word: String): Boolean = TextNormalizer.compose(word) in entries
 
     companion object {
         val EMPTY: Lexicon = Lexicon(emptyMap())
@@ -18,8 +19,8 @@ class Lexicon private constructor(private val entries: Map<String, String>) {
         val DEFAULT: Lexicon by lazy { parse(G2pData.LEXICON_PT_BR) }
 
         /**
-         * TSV `palavra<TAB>fonemas`; `#` = comentário; linhas vazias ignoradas. Nasais pré-compostas são decompostas
-         * ([PhonemeText.decompose]). Erro de formato ou palavra repetida → [IllegalArgumentException] com a linha.
+         * TSV `palavra<TAB>fonemas`; `#` = comentário; linhas vazias ignoradas. A palavra é recomposta para NFC
+         * ([TextNormalizer.compose]); nos fonemas, nasais pré-compostas são decompostas ([PhonemeText.decompose]). Erro de formato ou palavra repetida → [IllegalArgumentException] com a linha.
          */
         fun parse(tsv: String): Lexicon {
             val map = LinkedHashMap<String, String>()
@@ -28,7 +29,7 @@ class Lexicon private constructor(private val entries: Map<String, String>) {
                 if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
                 val cols = line.split('\t')
                 require(cols.size == 2 && cols[0].isNotBlank() && cols[1].isNotBlank()) { "léxico, linha ${i + 1}: esperado palavra<TAB>fonemas" }
-                val word = cols[0].trim().lowercase()
+                val word = TextNormalizer.compose(cols[0].trim()).lowercase()
                 require(map.put(word, PhonemeText.decompose(cols[1].trim())) == null) { "léxico, linha ${i + 1}: '$word' repetida" }
             }
             return Lexicon(map)
@@ -48,7 +49,8 @@ class G2p(
     private val lexicon: Lexicon = Lexicon.DEFAULT,
     sayAs: Map<String, String> = emptyMap(),
 ) {
-    private val sayAs: Map<String, String> = sayAs.mapKeys { it.key.lowercase() }
+    // Chaves em NFC e minúsculas, como as palavras que saem do TextNormalizer.
+    private val sayAs: Map<String, String> = sayAs.mapKeys { TextNormalizer.compose(it.key).lowercase() }
 
     fun phonemize(text: String): String = phonemize(TextNormalizer.normalize(text))
 
@@ -80,7 +82,7 @@ class G2p(
         return RuleTranscriber.transcribe(w)
     }
 
-    fun word(word: String): String = word(Token.Word(word.lowercase()))
+    fun word(word: String): String = word(Token.Word(TextNormalizer.compose(word).lowercase()))
 
     companion object {
         /** Nome das letras (para soletrar siglas), no inventário Piper. */

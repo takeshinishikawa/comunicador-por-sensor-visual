@@ -53,9 +53,21 @@ class LexiconTest {
     }
 
     @Test
+    fun lexiconAndSayAsKeysAreRecomposedToNfc() {
+        val nfd = "a\u0301gua" // á decomposto (a + acento agudo combinante)
+        val lex = Lexicon.parse("$nfd\tˈaɡwɐ\n")
+        assertEquals(d("ˈaɡwɐ"), lex["água"])
+        assertEquals(d("ˈaɡwɐ"), lex[nfd])
+        assertTrue("água" in lex)
+        val custom = G2p(lexicon = Lexicon.EMPTY, sayAs = mapOf("Jose\u0301" to "jozé"))
+        assertEquals(RuleTranscriber.transcribe("jozé"), custom.phonemize("José"))
+        assertEquals(custom.word("josé"), custom.word("jose\u0301"))
+    }
+
+    @Test
     fun phonemizeJoinsWordsAndKeepsPunctuation() {
         assertEquals(d("olˈa, tˈudʊ bˈẽj̃?"), g2p.phonemize("Olá, tudo bem?"))
-        assertEquals(d("kˈeɾʊ ˈaɡwɐ."), g2p.phonemize("Quero água..."))
+        assertEquals(d("kˈɛɾʊ ˈaɡwɐ."), g2p.phonemize("Quero água...")) // "quero" no léxico (ɛ aberto)
         assertEquals(d("tˈẽɲʊ vˈĩtʃɪ ɪ tɾˈes ˈɐ̃nʊs"), g2p.phonemize("Tenho 23 anos"))
     }
 
