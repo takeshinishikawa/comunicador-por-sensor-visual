@@ -17,10 +17,21 @@ import kotlin.math.sqrt
  * Íris: a geometria é feita em pixels (x·largura, y·altura) e é **anatômica**: o eixo "direita do usuário" de cada olho
  * vai do canto que fica do lado esquerdo do usuário para o que fica do lado direito (olho direito: interno → externo;
  * olho esquerdo: externo → interno), e "para cima" é a normal desse eixo orientada da pálpebra inferior para a superior.
- * Assim o sinal não depende de espelhamento nem de rotação do quadro.
+ * Assim o sinal não depende da rotação do quadro. **Depende de o quadro não ser espelhado**: o modelo rotula olho
+ * direito/esquerdo pela aparência na imagem, e os índices de [FaceMesh] assumem o quadro não espelhado que o
+ * `ImageAnalysis` do CameraX entrega (só a pré-visualização é espelhada). Num quadro espelhado, direito/esquerdo
+ * trocariam e o sinal de x inverteria.
  *
- * Pose: Euler da matriz de transformação facial (coluna-maior). **Sinais de yaw/pitch/roll a confirmar no aparelho**
- * (o laboratório mostra os valores; virar a cabeça para a direita do usuário deve dar yaw > 0).
+ * Pose: Euler ZYX (`R = Rz(roll)·Ry·Rx`) da matriz de transformação facial (coluna-maior). Referencial métrico do
+ * MediaPipe: X para a direita da imagem não espelhada, Y para cima, Z saindo da tela em direção a quem olha; o modelo
+ * canônico olha para +Z e tem o olho direito do usuário em X < 0. Daí, nas convenções de [FaceFeatures]:
+ * - yaw > 0 = cabeça virada para a direita do usuário (o nariz vai para −X) → `yaw = asin(r20)`;
+ * - pitch > 0 = para cima (o nariz vai para +Y) → `pitch = atan2(−r21, r22)`;
+ * - roll > 0 = horário **do ponto de vista do usuário** (inclinada para o ombro direito; horário na pré-visualização
+ *   espelhada) → `roll = atan2(r10, r00)`.
+ * A matriz vem no referencial da câmera do quadro **não girado** (como os landmarks). Girar o quadro só pré-multiplica
+ * `Rz`, que não mexe em yaw/pitch nessa decomposição; o roll é compensado: `roll − rotationDegrees`, em (−180, 180].
+ * Derivação conferida em teste com matrizes sintéticas; **confirmar no aparelho** (cabeça reta → roll ≈ 0).
  *
  * TODO(TK-026): `faceLuma` fica `NaN` (precisa dos pixels da região do rosto; entra com a política de luz) e, por isso,
  * a flag `LOW_LIGHT` nunca é marcada aqui.
@@ -86,9 +97,9 @@ internal class FaceFeatureExtractor(
             val r20 = m[2]
             val r21 = m[6]
             val r22 = m[10]
-            yaw = toDegrees(asin((-r20).coerceIn(-1f, 1f)))
-            pitch = toDegrees(atan2(r21, r22))
-            roll = toDegrees(atan2(r10, r00))
+            yaw = toDegrees(asin(r20.coerceIn(-1f, 1f)))
+            pitch = toDegrees(atan2(-r21, r22))
+            roll = wrapDegrees(toDegrees(atan2(r10, r00)) - frame.rotationDegrees)
             z = abs(m[14])
             if (abs(yaw) > maxYawDegrees || abs(pitch) > maxPitchDegrees) flags += QualityFlags.HEAD_POSE_OUT_OF_RANGE
         }
@@ -192,4 +203,12 @@ internal class FaceFeatureExtractor(
     }
 
     private fun toDegrees(rad: Float): Float = rad * (180f / kotlin.math.PI.toFloat())
+
+    /** Ângulo em (−180, 180]. */
+    private fun wrapDegrees(deg: Float): Float {
+        var d = deg % 360f
+        if (d > 180f) d -= 360f
+        if (d <= -180f) d += 360f
+        return d
+    }
 }

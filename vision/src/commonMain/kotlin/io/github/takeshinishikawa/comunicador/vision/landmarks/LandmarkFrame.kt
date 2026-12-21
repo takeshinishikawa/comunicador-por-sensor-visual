@@ -22,6 +22,12 @@ internal class LandmarkFrame(capacity: Int = FaceMesh.LANDMARK_COUNT_WITH_IRIS) 
     var imageWidth: Int = 0
     var imageHeight: Int = 0
 
+    /**
+     * `rotationDegrees` do quadro (CameraX: giro **horário** que põe o quadro de entrada em pé; 0, 90, 180 ou 270). A
+     * matriz de pose vem no referencial da câmera do quadro não girado; o extrator compensa o roll com este valor.
+     */
+    var rotationDegrees: Int = 0
+
     /** Blendshapes usados, na ordem de [Blendshape]; válidos se [hasBlendshapes]. */
     val blendshapes: FloatArray = FloatArray(Blendshape.entries.size)
     var hasBlendshapes: Boolean = false

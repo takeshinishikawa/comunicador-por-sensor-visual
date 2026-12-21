@@ -218,39 +218,96 @@ class FaceFeatureExtractorTest {
         assertFalse(QualityFlags.BLENDSHAPES_OFF in on.qualityFlags)
     }
 
-    private fun matrixOf(yawDeg: Float = 0f, pitchDeg: Float = 0f, rollDeg: Float = 0f, tz: Float = -50f): FloatArray {
-        // R = Rx(pitch) quando só um ângulo é usado por teste; coluna-maior.
+    /**
+     * Matriz de pose coluna-maior `R = Rz(cameraRotation)·Rz(aboutZ)·Ry(aboutY)·Rx(aboutX)` (ângulos em graus pela regra
+     * da mão direita, nos eixos do referencial métrico do MediaPipe: X à direita da imagem não espelhada, Y para cima,
+     * Z em direção à câmera). [cameraRotation] simula o quadro de entrada não girado: o rosto em pé aparece girado
+     * `rotationDegrees` no sentido anti-horário no quadro de entrada, isto é, `Rz(+rotationDegrees)`.
+     */
+    private fun poseMatrix(
+        aboutX: Float = 0f,
+        aboutY: Float = 0f,
+        aboutZ: Float = 0f,
+        cameraRotation: Int = 0,
+        tz: Float = -50f,
+    ): FloatArray {
+        fun rad(d: Float) = d * PI.toFloat() / 180f
+        fun mul(a: Array<FloatArray>, b: Array<FloatArray>) = Array(3) { r -> FloatArray(3) { c -> (0 until 3).sumOf { k -> (a[r][k] * b[k][c]).toDouble() }.toFloat() } }
+        fun rx(d: Float) = rad(d).let { arrayOf(floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, cos(it), -sin(it)), floatArrayOf(0f, sin(it), cos(it))) }
+        fun ry(d: Float) = rad(d).let { arrayOf(floatArrayOf(cos(it), 0f, sin(it)), floatArrayOf(0f, 1f, 0f), floatArrayOf(-sin(it), 0f, cos(it))) }
+        fun rz(d: Float) = rad(d).let { arrayOf(floatArrayOf(cos(it), -sin(it), 0f), floatArrayOf(sin(it), cos(it), 0f), floatArrayOf(0f, 0f, 1f)) }
+        val r = mul(rz(cameraRotation.toFloat()), mul(rz(aboutZ), mul(ry(aboutY), rx(aboutX))))
         val m = FloatArray(16)
-        fun set(row: Int, col: Int, v: Float) { m[col * 4 + row] = v }
-        val y = yawDeg * PI.toFloat() / 180f
-        val p = pitchDeg * PI.toFloat() / 180f
-        val r = rollDeg * PI.toFloat() / 180f
-        when {
-            yawDeg != 0f -> { set(0, 0, cos(y)); set(0, 2, sin(y)); set(1, 1, 1f); set(2, 0, -sin(y)); set(2, 2, cos(y)) }
-            pitchDeg != 0f -> { set(0, 0, 1f); set(1, 1, cos(p)); set(1, 2, -sin(p)); set(2, 1, sin(p)); set(2, 2, cos(p)) }
-            else -> { set(0, 0, cos(r)); set(0, 1, -sin(r)); set(1, 0, sin(r)); set(1, 1, cos(r)); set(2, 2, 1f) }
-        }
-        set(2, 3, tz)
-        set(3, 3, 1f)
+        for (row in 0 until 3) for (col in 0 until 3) m[col * 4 + row] = r[row][col]
+        m[14] = tz
+        m[15] = 1f
         return m
     }
 
+    private fun withPose(m: FloatArray, rotation: Int = 0) = syntheticFace().apply {
+        hasMatrix = true
+        rotationDegrees = rotation
+        m.copyInto(matrix)
+    }
+
+    /** Nariz (direção +Z do modelo canônico) depois da pose: confere que o teste descreve o movimento físico certo. */
+    private fun nose(m: FloatArray) = floatArrayOf(m[8], m[9], m[10])
+
     @Test
-    fun headPoseFromMatrix() {
-        fun withMatrix(m: FloatArray) = syntheticFace().apply { hasMatrix = true; m.copyInto(matrix) }
-        val yaw = extractor.extract(withMatrix(matrixOf(yawDeg = 20f)))
-        assertNear(20f, yaw.headYaw, 0.01f)
-        assertNear(0f, yaw.headPitch, 0.01f)
-        assertNear(50f, yaw.headZ)
-        assertFalse(QualityFlags.HEAD_POSE_OUT_OF_RANGE in yaw.qualityFlags)
+    fun headTurnedToUsersRightIsPositiveYaw() {
+        // Num quadro não espelhado a direita do usuário fica à esquerda da imagem: o nariz vai para −X.
+        val m = poseMatrix(aboutY = -20f)
+        assertTrue(nose(m)[0] < 0f)
+        val ff = extractor.extract(withPose(m))
+        assertNear(20f, ff.headYaw, 0.01f)
+        assertNear(0f, ff.headPitch, 0.01f)
+        assertNear(0f, ff.headRoll, 0.01f)
+        assertNear(50f, ff.headZ)
+        assertFalse(QualityFlags.HEAD_POSE_OUT_OF_RANGE in ff.qualityFlags)
+        assertNear(-20f, extractor.extract(withPose(poseMatrix(aboutY = 20f))).headYaw, 0.01f)
+    }
 
-        val pitch = extractor.extract(withMatrix(matrixOf(pitchDeg = -10f)))
-        assertNear(-10f, pitch.headPitch, 0.01f)
-        val roll = extractor.extract(withMatrix(matrixOf(rollDeg = 15f)))
-        assertNear(15f, roll.headRoll, 0.01f)
+    @Test
+    fun headUpIsPositivePitch() {
+        // Queixo para cima: o nariz vai para +Y.
+        val m = poseMatrix(aboutX = -10f)
+        assertTrue(nose(m)[1] > 0f)
+        val ff = extractor.extract(withPose(m))
+        assertNear(10f, ff.headPitch, 0.01f)
+        assertNear(0f, ff.headYaw, 0.01f)
+        assertNear(-10f, extractor.extract(withPose(poseMatrix(aboutX = 10f))).headPitch, 0.01f)
+    }
 
-        val turned = extractor.extract(withMatrix(matrixOf(yawDeg = 35f)))
-        assertTrue(QualityFlags.HEAD_POSE_OUT_OF_RANGE in turned.qualityFlags)
+    @Test
+    fun headTiltedToUsersRightShoulderIsPositiveRoll() {
+        // Alto da cabeça (+Y do modelo) vai para −X (lado da imagem onde está o ombro direito do usuário).
+        val m = poseMatrix(aboutZ = 15f)
+        assertTrue(m[4] < 0f) // coluna 1 = eixo Y do modelo; componente X
+        assertNear(15f, extractor.extract(withPose(m)).headRoll, 0.01f)
+    }
+
+    @Test
+    fun rotatedInputCompensatesRollAndKeepsYawPitch() {
+        for (rotation in listOf(0, 90, 180, 270)) {
+            val upright = extractor.extract(withPose(poseMatrix(aboutZ = 15f), 0))
+            val rolled = extractor.extract(withPose(poseMatrix(aboutZ = 15f, cameraRotation = rotation), rotation))
+            assertNear(upright.headRoll, rolled.headRoll, 0.01f)
+            val straight = extractor.extract(withPose(poseMatrix(cameraRotation = rotation), rotation))
+            assertNear(0f, straight.headRoll, 0.01f)
+            val turned = extractor.extract(withPose(poseMatrix(aboutY = -20f, aboutX = -10f, cameraRotation = rotation), rotation))
+            assertNear(20f, turned.headYaw, 0.01f)
+            assertNear(10f, turned.headPitch, 0.01f)
+            assertNear(0f, turned.headRoll, 0.01f)
+        }
+        // Sem compensação (rotação ignorada), o roll de uma cabeça reta num quadro a 270° sairia ±90°.
+        val notCompensated = extractor.extract(withPose(poseMatrix(cameraRotation = 270), 0))
+        assertNear(-90f, notCompensated.headRoll, 0.01f)
+    }
+
+    @Test
+    fun headPoseOutOfRangeIsFlagged() {
+        assertTrue(QualityFlags.HEAD_POSE_OUT_OF_RANGE in extractor.extract(withPose(poseMatrix(aboutY = -35f))).qualityFlags)
+        assertTrue(QualityFlags.HEAD_POSE_OUT_OF_RANGE in extractor.extract(withPose(poseMatrix(aboutX = 25f))).qualityFlags)
     }
 
     @Test

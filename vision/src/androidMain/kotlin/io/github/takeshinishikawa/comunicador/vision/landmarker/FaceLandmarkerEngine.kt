@@ -57,6 +57,7 @@ internal class FaceLandmarkerEngine(
     // system", face_landmarker_graph.cc).
     @Volatile private var inputWidth: Int = 0
     @Volatile private var inputHeight: Int = 0
+    @Volatile private var inFlightRotation: Int = 0
 
     // Só na thread de análise.
     private var bitmap: Bitmap? = null
@@ -126,6 +127,7 @@ internal class FaceLandmarkerEngine(
             val bmp = toBitmap(image)
             inputWidth = bmp.width
             inputHeight = bmp.height
+            inFlightRotation = rotation
             inFlightFrameNanos = nowNanos
             inFlightToken = token
             inFlightSubmitNanos = clock.nowNanos()
@@ -216,6 +218,7 @@ internal class FaceLandmarkerEngine(
             frame.facePresent = true
             frame.imageWidth = inputWidth
             frame.imageHeight = inputHeight
+            frame.rotationDegrees = inFlightRotation
             copyBlendshapes(result)
             copyMatrix(result)
         }
