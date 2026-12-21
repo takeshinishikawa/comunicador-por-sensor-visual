@@ -20,6 +20,13 @@ else
   echo "FALHOU - fixture permitida (código $code): $out"; fails=1
 fi
 
+out="$("$SCRIPT" --manifest "$FIX/AndroidManifest-foreign-dynamic.xml" --module :lab:f0 2>&1)"; code=$?
+if [ "$code" -ne 0 ] && grep -qF "com.example.other.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION não permitida em :lab:f0" <<<"$out"; then
+  echo "ok - DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION com prefixo de outro package falha"
+else
+  echo "FALHOU - DYNAMIC_RECEIVER de outro package (código $code): $out"; fails=1
+fi
+
 out="$("$SCRIPT" --manifest "$FIX/AndroidManifest-ok.xml" --module :sem:lista 2>&1)"; code=$?
 if [ "$code" -ne 0 ] && grep -qF "não tem lista permitida" <<<"$out"; then
   echo "ok - módulo sem lista permitida falha"

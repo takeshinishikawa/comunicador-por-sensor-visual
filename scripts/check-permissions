@@ -34,19 +34,30 @@ self_signature_permissions() {
     | sed -nE 's/.*android:name="([^"]+)".*/\1/p' || true
 }
 
+# package do <manifest> (no manifesto mesclado é o applicationId).
+manifest_package() {
+  tr '\n\r\t' '   ' < "$1" \
+    | grep -oE '<manifest[[:space:]][^>]*>' | head -n 1 \
+    | sed -nE 's/.*[[:space:]]package="([^"]+)".*/\1/p' || true
+}
+
 check_manifest() { # manifesto módulo variante -> 0 ok / 1 violação
   local manifest="$1" module="$2" variant="$3" fail=0 perm
   if ! has_module "$module"; then
     echo "ERRO: $module não tem lista permitida em ${ALLOWLIST#"$ROOT/"}" >&2
     return 1
   fi
-  local allowed self
+  local allowed self pkg
   allowed="$(allowed_for "$module")"
   self="$(self_signature_permissions "$manifest")"
+  pkg="$(manifest_package "$manifest")"
   while IFS= read -r perm; do
     [ -z "$perm" ] && continue
     if grep -qxF "$perm" <<<"$allowed"; then continue; fi
-    if [[ "$perm" == *.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION ]] && grep -qxF "$perm" <<<"$self"; then continue; fi
+    # Exceção do androidx.core: <package>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION, com o package do próprio
+    # manifesto mesclado e declarada nele como signature. Prefixo de outro app não passa.
+    if [ -n "$pkg" ] && [ "$perm" = "$pkg.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" ] \
+       && grep -qxF "$perm" <<<"$self"; then continue; fi
     echo "ERRO: $perm não permitida em $module [$variant]" >&2
     fail=1
   done <<<"$(requested_permissions "$manifest")"
