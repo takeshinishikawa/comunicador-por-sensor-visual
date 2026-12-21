@@ -13,6 +13,7 @@ Registre aqui **toda** dependência que entra em um binário ou arquivo copiado 
 | kotlinx-coroutines-core | 1.11.0 | Apache-2.0 | `:core` (portas: `Flow`, `CoroutineDispatcher`) e dependentes | n/a |
 | AndroidX Compose (BOM) | 2026.12.00 | Apache-2.0 | `:lab:f0` | n/a |
 | AndroidX Activity Compose | 1.13.1 | Apache-2.0 | `:lab:f0` | n/a |
+| AndroidX CameraX (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) | 1.7.0 | Apache-2.0 | `:vision` (androidMain): câmera frontal, análise e pré-visualização | n/a |
 
 ## Arquivos copiados de outros projetos
 
