@@ -3,15 +3,33 @@
 **Tipo:** KMP, só `commonMain` (alvos `jvm()` e Android — este só com SDK, ver AGENTS.md §5) · **Pacote:** `io.github.takeshinishikawa.comunicador.g2p`
 
 ## Responsabilidade
-Grafema→fonema PT-BR: regras + léxico de exceções + "como se fala" + siglas, gerando IDs de fonema do Piper.
+G2P PT-BR próprio para a voz Piper pt_BR (ADR-004): texto → fonemas no estilo IPA do inventário do modelo → IDs.
+Sem espeak-ng e **sem dependências externas** (só `:core`).
 
-## API pública prevista
-- `G2p` (texto → sequência de fonemas/IDs Piper).
-- Leitor do léxico (via `kotlinx-io`).
+## API pública
+- `TextNormalizer.normalize(texto)` → `List<Token>` (`Word(texto, spell)`, `Punct(, . ? ! ; :)`): minúsculas, números
+  0–999 por extenso (maiores: algarismo a algarismo), abreviações (sr., dra., etc.), siglas de 2–4 maiúsculas.
+- `RuleTranscriber.transcribe(palavra)` — regras (tonicidade, nasais, dígrafos, s/z, r forte/fraco, l→[w], t/d→[tʃ dʒ]).
+- `Lexicon` — TSV `palavra<TAB>fonemas`; `Lexicon.DEFAULT` = `g2p/data/lexicon_pt_br.tsv`.
+- `G2p(lexicon, sayAs)` — `phonemize(texto)`: ordem `sayAs` ("como se fala") → léxico → sigla soletrada → regras.
+- `PiperPhonemeIdMap.fromOnnxJson(json)` + `PhonemeIdEncoder(map, log).encode(fonemas)` → `^ _ f1 _ … fn _ $`
+  (`LongArray`); símbolo fora do mapa = `EventCode.G2P_UNKNOWN_PHONEME` no `SafeLog`, nunca exceção.
+
+## Convenções de transcrição (sotaque-alvo: PT-BR geral/Sudeste)
+`ˈ` antes da vogal tônica; nasal = vogal + U+0303 (decomposta, como o Piper); finais átonas `ɐ ɪ ʊ`; `-em` → `ẽj̃`,
+`-am` átono → `ɐ̃ʊ̃`; semivogais `j w`; `ou` → `ow`; `r` forte `x`, `r` fraco/coda `ɾ`; `s` em coda `s`/`z` (sonoriza antes de
+consoante sonora); `ɡ` = U+0261. `e`/`o` tônicos abertos sem acento gráfico só pelo léxico (principal fonte de erro).
+
+## Dados
+- `data/*.tsv` e `testdata/*` viram constantes Kotlin geradas no build (`embedG2pData`/`embedG2pTestData`); commonMain
+  não lê arquivos. Escritos à mão; **proibido** gerar com espeak-ng (GPL) ou copiar dele.
+- `testdata/regression_pt_br.tsv` (~1.200 palavras) + `regression_threshold.txt` (limiar de divergência, %).
+- O mapa de IDs real vem do `.onnx.json` da voz (`:voice` lê o arquivo). `PiperInventoryFixture` (teste) é o mapa
+  esperado, **não conferido** com o arquivo oficial (download bloqueado ao escrever).
 
 ## Regras
-- Depende só de `:core`. Nada de `java.*`.
-- **Não** usar espeak-ng para gerar léxico nem no binário (GPL); só como oráculo fora do repositório.
+- Depende só de `:core` — `G2pDependencyGuardTest` (jvmTest) falha se ganhar outra dependência.
+- A regressão mede regressão, não verdade: o aceite da pronúncia é o teste com ouvintes (TK-060).
 
 ## Como testar
-`./gradlew :g2p:allTests`. Tabela versionada de palavras e frases padrão comparadas por igualdade de fonemas.
+`./gradlew :g2p:allTests` (relatório da regressão: `-Pg2p.report`).

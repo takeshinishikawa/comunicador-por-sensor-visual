@@ -77,6 +77,7 @@ abstract class MainClasspathArgument : CommandLineArgumentProvider {
         listOf("-Dg2p.mainCompileClasspath=" + classpath.files.joinToString("|") { it.invariantSeparatorsPath })
 }
 tasks.named<Test>("jvmTest") {
+    testLogging.showStandardStreams = providers.gradleProperty("g2p.report").isPresent // -Pg2p.report: imprime o relatório da regressão
     jvmArgumentProviders += objects.newInstance<MainClasspathArgument>().apply {
         classpath.from(configurations.named("jvmCompileClasspath"))
     }

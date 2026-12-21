@@ -80,6 +80,12 @@ class RuleTranscriberTest {
         "exceção" to "esesˈɐ̃ʊ̃")
 
     @Test
+    fun hiatusFixesFoundByRegression() = check(
+        "caiu" to "kaˈiw", "saiu" to "saˈiw", "pai" to "pˈaj", "bahia" to "baˈiɐ", "baia" to "bˈajɐ",
+        "vídeo" to "vˈidʒiʊ", "óleo" to "ˈɔliʊ", "áreas" to "ˈaɾiɐs", "passeio" to "pasˈejʊ",
+    )
+
+    @Test
     fun outputStaysInsideModelInventory() {
         val used = "aɐeɛiɪoɔuʊjwpbtdkɡfvszʃʒmnɲlʎɾxˈ\u0303"
         used.forEach { assertTrue("\"$it\":" in PiperInventoryFixture.FABER_MEDIUM_ONNX_JSON, "símbolo $it fora do mapa") }

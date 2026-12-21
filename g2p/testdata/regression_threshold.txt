@@ -1,0 +1,3 @@
+# Limiar versionado da regressão do G2P (TK-058): o teste falha se a divergência passar deste valor (%).
+# Melhorou? Baixe o limiar no mesmo PR. Subiu de propósito? Justifique no PR.
+max_divergence_percent=6.0

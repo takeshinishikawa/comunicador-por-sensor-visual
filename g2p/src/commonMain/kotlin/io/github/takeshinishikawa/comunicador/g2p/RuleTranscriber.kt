@@ -27,6 +27,7 @@ object RuleTranscriber {
     private sealed class Seg
     private class V(val base: Char, val mark: Mark) : Seg() {
         var glide = false
+        var afterH = false // "h" mudo entre vogais impede ditongo ("bahia", "saho")
     }
     private class C(val code: String) : Seg()
 
@@ -78,7 +79,10 @@ object RuleTranscriber {
         while (i < w.length) {
             val c = w[i]
             val v = vowelOf(c)
-            if (v != null) { out += v; i++; continue }
+            if (v != null) {
+                if (i > 0 && w[i - 1] == 'h' && out.lastOrNull() is V) v.afterH = true
+                out += v; i++; continue
+            }
             when (c) {
                 'c' -> when {
                     at(i + 1) == 'h' -> { out += C("ʃ"); i += 2 }
@@ -123,7 +127,7 @@ object RuleTranscriber {
         for (k in 1 until segs.size) {
             val v = segs[k] as? V ?: continue
             val prev = segs[k - 1] as? V ?: continue
-            if (prev.glide || v.mark != Mark.NONE) continue
+            if (prev.glide || v.mark != Mark.NONE || v.afterH) continue
             if (prev.mark == Mark.TILDE && (v.base == 'e' || v.base == 'o')) { v.glide = true; continue }
             if (v.base != 'i' && v.base != 'u') continue
             if (prev.base == v.base) continue // "xiita", "duunviro": hiato
@@ -131,8 +135,17 @@ object RuleTranscriber {
         }
     }
 
-    /** i/u depois de vogal é hiato antes de m/n em coda, nh, ou r/l/z em coda ("ainda", "rainha", "sair", "juiz"). */
+    /**
+     * i/u depois de vogal é hiato antes de m/n em coda, nh, ou r/l/z em coda ("ainda", "rainha", "sair", "juiz"), e
+     * antes de outro i/u final ("caiu", "saiu": o 1º é núcleo, o 2º semivogal).
+     */
     private fun hiatusAfter(segs: List<Seg>, k: Int): Boolean {
+        val nextV = segs.getOrNull(k + 1) as? V
+        if (nextV != null) {
+            val rest = segs.subList(k + 2, segs.size)
+            return nextV.mark == Mark.NONE && (nextV.base == 'i' || nextV.base == 'u') && nextV.base != (segs[k] as V).base &&
+                (rest.isEmpty() || (rest.size == 1 && isCons(rest[0], "s")))
+        }
         val next = segs.getOrNull(k + 1) as? C ?: return false
         val after = segs.getOrNull(k + 2)
         val coda = after == null || after is C
@@ -201,6 +214,10 @@ object RuleTranscriber {
         if (v.base == 'a' && !isStressed && endsWith(segs, k, "m")) return "ɐ\u0303ʊ\u0303"
         val nasal = v.mark == Mark.TILDE || nasalCoda(segs, k) || (isStressed && nasalOnsetAfter(segs, k))
         val final = finalUnstressed(segs, k, stressed, nuclei)
+        // Hiato pós-tônico final ("vídeo", "óleo", "mágoa"): e/o átonos antes da última vogal viram [i]/[u].
+        if (!isStressed && k > stressed && stressed >= 0 && !nasal && (v.base == 'e' || v.base == 'o') &&
+            v.mark == Mark.NONE && segs.getOrNull(k + 1) is V && finalUnstressed(segs, k + 1, stressed, nuclei)
+        ) return if (v.base == 'e') "i" else "u"
         val sym = when (v.base) {
             'a' -> when {
                 nasal -> "ɐ\u0303"
