@@ -18,11 +18,21 @@ Nunca `commonMain`/`androidMain`, nunca `:app` nem `:lab:*` — o escritor `.ffs
   uma linha por quadro separada por vírgula. `write`/`writeToString`/`read`; erro = `FfsFormatException` (versão
   desconhecida, colunas faltando/desconhecidas, campo inválido). `Float` em texto mínimo que volta exato, sem
   `Float.toString` (igual em toda plataforma); `NaN`, `-0`, booleanos `1`/`0`.
+- `SyntheticSeries.generate(SyntheticParams)` → `Sequence<FaceFeatures>`; `writeFfs`/`ffsString` → `.ffs`.
+  Parâmetros: semente, fps, duração, σ por eixo (íris x/y, yaw/pitch/roll), piscadas/min + histograma (`BlinkBin`),
+  deriva/min, sacadas/min (salto ±amplitude em 4 direções), perdas de rosto/min, roteiro de alvos (`TargetStep`),
+  blendshapes on/off. Taxas = eventos por minuto de tempo disponível. PRNG próprio `SplitMix64` e só aritmética
+  IEEE-754 básica (normal por Irwin–Hall, sem `sin`/`ln`): mesma semente = mesma série em qualquer plataforma.
+  Mudou o algoritmo → suba `GENERATOR_VERSION` e justifique a troca de goldens no PR.
 
 ## Regras
 - `commonMain` depende só de `:core` (e `kotlinx-coroutines-core` via `:core`). `kotlinx-coroutines-test` só no
   `commonTest` deste e dos módulos consumidores (traga você mesmo se usar `runTest`).
 - Nada de quadros nem landmarks: só `FaceFeatures`.
+
+## Tolerâncias das estatísticas (SyntheticSeriesTest)
+σ por eixo ±5% (20 min); piscadas e sacadas ±15%, perdas de rosto ±30% (60 min, Poisson); faixa do histograma ±0,07;
+deriva ±3%; média por alvo ±0,005. Folga ≥ 3 erros-padrão; os testes rodam com semente fixa (determinísticos).
 
 ## Como testar
 `./gradlew :core:testing:allTests`.
