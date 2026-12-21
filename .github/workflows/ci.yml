@@ -24,14 +24,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Cache do Gradle + validação do gradle-wrapper.jar.
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Testes JVM e APK do laboratório
-        run: ./gradlew allTests :lab:f0:assembleDebug --stacktrace
-
+      # Rápido e sem Gradle: roda antes para falhar cedo.
       - name: Teste do script de permissões (fixtures)
         run: scripts/test/check-permissions-test.sh
+
+      # Cache do Gradle + validação do gradle-wrapper.jar. Fica na v5 (open source): a v6 (atual) põe o cache num
+      # componente de código fechado cujo uso implica aceitar termos de uso — decisão do dono do repositório.
+      - uses: gradle/actions/setup-gradle@v5
+
+      # O runner tem Android SDK (ANDROID_HOME): entram todos os módulos e o alvo Android dos módulos puros.
+      - name: Testes JVM e APK do laboratório
+        run: ./gradlew allTests :lab:f0:assembleDebug --stacktrace
 
       - name: Permissões do manifesto mesclado (debug e release)
         run: scripts/check-permissions
