@@ -70,7 +70,7 @@ A CI (`.github/workflows/ci.yml`) roda tudo isso em todo PR e push na `main`. Pr
 | ABIs | `arm64-v8a`, `armeabi-v7a` |
 | JDK (CI) / bytecode | 17 / 17 |
 | kotlinx-io / kotlinx-datetime | 0.9.3 / 0.9.0 |
-| Compose BOM / activity-compose | 2026.12.00 / 1.10.1 |
+| Compose BOM / activity-compose | 2026.12.00 / 1.13.1 |
 
 Mudar versão é tarefa própria, com CI verde. Compatibilidade conferida na tabela oficial do Kotlin Multiplatform
 (Kotlin 2.5.0: Gradle 8.14–9.8.1, AGP 8.8.2–9.4.1) e nas notas do AGP 9.4 (Gradle ≥ 9.6.0, JDK 17).
