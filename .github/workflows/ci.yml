@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Cache do Gradle + validação do gradle-wrapper.jar.
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Testes JVM e APK do laboratório
+        run: ./gradlew allTests :lab:f0:assembleDebug --stacktrace
