@@ -5,7 +5,7 @@ plugins {
 }
 
 kotlin {
-    // Módulo puro: só commonMain. jvm() roda os testes; alvos android/iOS entram quando a arquitetura pedir.
+    // Módulo puro: só commonMain. jvm() roda os testes; o alvo Android entra abaixo quando há SDK; iOS/desktop depois.
     jvm {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
@@ -18,4 +18,10 @@ kotlin {
             implementation(libs.kotlin.test)
         }
     }
+}
+
+// Alvo Android só com Android SDK; sem SDK o desenvolvimento local fica na JVM (AGENTS.md §5).
+// namespace/compileSdk/minSdk/jvmTarget vêm da convenção em build.gradle.kts da raiz.
+if (gradle.extra["comunicador.hasAndroidSdk"] == true) {
+    apply(plugin = libs.plugins.android.kotlin.multiplatform.library.get().pluginId)
 }

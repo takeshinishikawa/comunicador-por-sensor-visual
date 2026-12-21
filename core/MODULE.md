@@ -1,6 +1,6 @@
 # `:core`
 
-**Tipo:** KMP, só `commonMain` (alvo `jvm()`; outros alvos quando a arquitetura pedir) · **Pacote:** `io.github.takeshinishikawa.comunicador.core`
+**Tipo:** KMP, só `commonMain` (alvos `jvm()` e Android — este só com SDK, ver AGENTS.md §5) · **Pacote:** `io.github.takeshinishikawa.comunicador.core`
 
 ## Responsabilidade
 Tipos imutáveis do domínio e **contratos (portas)** que os outros módulos implementam ou consomem. Não depende de nenhum módulo.

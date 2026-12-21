@@ -1,6 +1,6 @@
 # `:g2p`
 
-**Tipo:** KMP, só `commonMain` (alvo `jvm()`) · **Pacote:** `io.github.takeshinishikawa.comunicador.g2p`
+**Tipo:** KMP, só `commonMain` (alvos `jvm()` e Android — este só com SDK, ver AGENTS.md §5) · **Pacote:** `io.github.takeshinishikawa.comunicador.g2p`
 
 ## Responsabilidade
 Grafema→fonema PT-BR: regras + léxico de exceções + "como se fala" + siglas, gerando IDs de fonema do Piper.

@@ -1,3 +1,9 @@
+// Raiz usada COM Android SDK (CI e Android Studio). Sem SDK, settings.gradle.kts troca para build.jvm.gradle.kts.
+import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.kotlin.multiplatform.library) apply false
@@ -5,3 +11,23 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform) apply false
 }
 
+// Convenção do alvo Android para módulos KMP com com.android.kotlin.multiplatform.library (ex.: :core, :gaze, :g2p,
+// que aplicam o plugin só quando há SDK). O bloco `kotlin { android { ... } }` do próprio módulo, se existir, prevalece.
+val androidCompileSdk = libs.versions.android.compileSdk.get().toInt()
+val androidMinSdk = libs.versions.android.minSdk.get().toInt()
+subprojects {
+    val modulePath = path
+    pluginManager.withPlugin("com.android.kotlin.multiplatform.library") {
+        extensions.configure<KotlinMultiplatformExtension> {
+            targets.withType<KotlinMultiplatformAndroidLibraryTarget>().configureEach {
+                // :core:testing -> io.github.takeshinishikawa.comunicador.core.testing
+                namespace = "io.github.takeshinishikawa.comunicador" + modulePath.replace(':', '.')
+                compileSdk = androidCompileSdk
+                minSdk = androidMinSdk
+            }
+        }
+        tasks.withType<KotlinJvmCompile>().configureEach {
+            compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+}
