@@ -29,7 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
@@ -71,18 +73,22 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         onDispose { view.keepScreenOn = false }
     }
 
-    LaunchedEffect(source, lite) {
-        failure = null
-        reading = LiveReading()
-        estimator.reset()
-        source.config = if (lite) CameraFeatureSource.LITE_CONFIG else CameraFeatureSource.DEFAULT_CONFIG
-        try {
-            source.features.collect { f ->
-                val sample = estimator.update(f)
-                reading = LiveReading(f, sample.direction, estimator.lastHorizontal, estimator.lastVertical)
+    // Coleta só em STARTED: em STOPPED (app em segundo plano, tela apagada) a coleta é cancelada e a fonte desliga
+    // câmera e Landmarker; ao voltar, uma nova coleta liga tudo de novo.
+    LaunchedEffect(source, lite, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            failure = null
+            reading = LiveReading()
+            estimator.reset()
+            source.config = if (lite) CameraFeatureSource.LITE_CONFIG else CameraFeatureSource.DEFAULT_CONFIG
+            try {
+                source.features.collect { f ->
+                    val sample = estimator.update(f)
+                    reading = LiveReading(f, sample.direction, estimator.lastHorizontal, estimator.lastVertical)
+                }
+            } catch (e: FeatureSourceException) {
+                failure = "Falha: ${e.code.name} (${e.code.code})"
             }
-        } catch (e: FeatureSourceException) {
-            failure = "Falha: ${e.code.name} (${e.code.code})"
         }
     }
 
