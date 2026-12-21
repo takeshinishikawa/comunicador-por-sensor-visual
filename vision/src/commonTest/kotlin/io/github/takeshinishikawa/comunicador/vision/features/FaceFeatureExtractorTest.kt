@@ -28,18 +28,31 @@ class FaceFeatureExtractorTest {
         withIris: Boolean = true,
         w: Int = 640,
         h: Int = 480,
-        rotate90: Boolean = false,
+        rotation: Int = 0,
     ): LandmarkFrame {
         val f = LandmarkFrame()
         f.facePresent = true
         f.tsNanos = 42
         f.count = if (withIris) FaceMesh.LANDMARK_COUNT_WITH_IRIS else FaceMesh.LANDMARK_COUNT
-        // Com rotate90 o quadro fica "deitado": troca dimensões e gira cada ponto.
-        f.imageWidth = if (rotate90) h else w
-        f.imageHeight = if (rotate90) w else h
+        // [w]×[h] e os pontos abaixo são da imagem EM PÉ. [rotation] é o `rotationDegrees` do CameraX (giro horário que
+        // põe o quadro de entrada em pé); os landmarks vêm no quadro de ENTRADA, não girado (como o MediaPipe devolve).
+        // Em pé → entrada = girar no sentido horário (360 − rotation)°; cada 90° horário: (x, y) em W×H → (H − y, x).
+        val quarterTurns = ((360 - rotation) / 90) % 4
+        f.imageWidth = if (quarterTurns % 2 == 1) h else w
+        f.imageHeight = if (quarterTurns % 2 == 1) w else h
         fun put(i: Int, x: Float, y: Float) {
-            val px = if (rotate90) (h - y) else x
-            val py = if (rotate90) x else y
+            var px = x
+            var py = y
+            var curH = h.toFloat()
+            var curW = w.toFloat()
+            repeat(quarterTurns) {
+                val nx = curH - py
+                py = px
+                px = nx
+                val t = curW
+                curW = curH
+                curH = t
+            }
             f.xs[i] = px / f.imageWidth
             f.ys[i] = py / f.imageHeight
         }
@@ -121,11 +134,53 @@ class FaceFeatureExtractorTest {
     @Test
     fun rotatedFrameGivesSameFeatures() {
         val a = extractor.extract(syntheticFace(dx = -5f, dy = -3f))
-        val b = extractor.extract(syntheticFace(dx = -5f, dy = -3f, rotate90 = true))
+        val b = extractor.extract(syntheticFace(dx = -5f, dy = -3f, rotation = 270))
         assertNear(a.irisRightX, b.irisRightX)
         assertNear(a.irisLeftY, b.irisLeftY)
         assertNear(a.openLeft, b.openLeft)
         assertNear(a.irisDiameterPx, b.irisDiameterPx)
+    }
+
+    @Test
+    fun nonSquareInputRotated270UsesUnrotatedInputSize() {
+        // Câmera frontal típica: quadro de entrada 640×480 (deitado), rotationDegrees 270, retrato 480×640 em pé.
+        // Os landmarks vêm normalizados pelo quadro de ENTRADA; a largura/altura têm de ser as do bitmap (640×480).
+        val upright = extractor.extract(syntheticFace(dx = -5f, dy = -3f, w = 480, h = 640))
+        val frame = syntheticFace(dx = -5f, dy = -3f, w = 480, h = 640, rotation = 270)
+        assertEquals(640, frame.imageWidth)
+        assertEquals(480, frame.imageHeight)
+        val rotated = extractor.extract(frame)
+        assertNear(0.4f, rotated.openLeft)
+        assertNear(0.4f, rotated.openRight)
+        assertNear(0.075f, rotated.irisLeftY) // olhar para cima continua y > 0
+        assertNear(0.075f, rotated.irisRightY)
+        assertNear(0.125f, rotated.irisRightX)
+        assertNear(12f, rotated.irisDiameterPx)
+        assertNear(upright.irisLeftY, rotated.irisLeftY)
+        assertNear(upright.irisDiameterPx, rotated.irisDiameterPx)
+        assertFalse(QualityFlags.IRIS_UNRELIABLE in rotated.qualityFlags)
+
+        // Regressão: com largura/altura trocadas pela rotação (480×640), a escala fica anisotrópica e distorce tudo.
+        val swapped = extractor.extract(
+            syntheticFace(dx = -5f, dy = -3f, w = 480, h = 640, rotation = 270).apply {
+                imageWidth = 480
+                imageHeight = 640
+            },
+        )
+        assertTrue(abs(swapped.openLeft - 0.4f) > 0.1f, "abertura com dimensões trocadas: ${swapped.openLeft}")
+        assertTrue(abs(swapped.irisLeftY - 0.075f) > 0.01f, "íris y com dimensões trocadas: ${swapped.irisLeftY}")
+    }
+
+    @Test
+    fun everyRotationGivesSameFeatures() {
+        val a = extractor.extract(syntheticFace(dx = -5f, dy = -3f, w = 480, h = 640))
+        for (rotation in listOf(90, 180, 270)) {
+            val b = extractor.extract(syntheticFace(dx = -5f, dy = -3f, w = 480, h = 640, rotation = rotation))
+            assertNear(a.irisRightX, b.irisRightX)
+            assertNear(a.irisLeftY, b.irisLeftY)
+            assertNear(a.openLeft, b.openLeft)
+            assertNear(a.irisDiameterPx, b.irisDiameterPx)
+        }
     }
 
     @Test

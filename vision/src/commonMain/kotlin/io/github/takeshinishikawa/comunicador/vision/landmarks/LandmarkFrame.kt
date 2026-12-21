@@ -5,7 +5,9 @@ package io.github.takeshinishikawa.comunicador.vision.landmarks
  * `internal`: landmarks nunca saem de `:vision` (AGENTS.md §1). Buffers reaproveitados entre quadros (sem alocação
  * por quadro); vive só em RAM.
  *
- * Coordenadas normalizadas 0…1 relativas a [imageWidth] × [imageHeight] (imagem já em pé, depois da rotação).
+ * Coordenadas normalizadas 0…1 relativas a [imageWidth] × [imageHeight] do quadro de **entrada, não girado** (o
+ * bitmap entregue ao MediaPipe): é nesse sistema que o MediaPipe devolve os landmarks, mesmo quando a rotação vai em
+ * `ImageProcessingOptions`. Nunca trocar largura/altura pela rotação (escala anisotrópica distorceria íris e abertura).
  */
 internal class LandmarkFrame(capacity: Int = FaceMesh.LANDMARK_COUNT_WITH_IRIS) {
     val xs: FloatArray = FloatArray(capacity)

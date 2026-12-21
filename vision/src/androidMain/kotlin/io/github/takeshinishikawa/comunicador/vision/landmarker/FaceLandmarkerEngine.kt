@@ -52,8 +52,11 @@ internal class FaceLandmarkerEngine(
     @Volatile private var inFlightToken: Long = FrameGate.NONE
     @Volatile private var inFlightSubmitNanos: Long = 0L
     @Volatile private var inFlightFrameNanos: Long = 0L
-    @Volatile private var uprightWidth: Int = 0
-    @Volatile private var uprightHeight: Int = 0
+    // Tamanho do quadro de ENTRADA (não girado): o MediaPipe devolve os landmarks nesse sistema, mesmo com rotação em
+    // ImageProcessingOptions ("All returned coordinates are in the unrotated and uncropped input image coordinates
+    // system", face_landmarker_graph.cc).
+    @Volatile private var inputWidth: Int = 0
+    @Volatile private var inputHeight: Int = 0
 
     // Só na thread de análise.
     private var bitmap: Bitmap? = null
@@ -121,13 +124,8 @@ internal class FaceLandmarkerEngine(
         if (token == FrameGate.NONE) return
         try {
             val bmp = toBitmap(image)
-            if (rotation == 90 || rotation == 270) {
-                uprightWidth = bmp.height
-                uprightHeight = bmp.width
-            } else {
-                uprightWidth = bmp.width
-                uprightHeight = bmp.height
-            }
+            inputWidth = bmp.width
+            inputHeight = bmp.height
             inFlightFrameNanos = nowNanos
             inFlightToken = token
             inFlightSubmitNanos = clock.nowNanos()
@@ -216,8 +214,8 @@ internal class FaceLandmarkerEngine(
             frame.count = n
             frame.tsNanos = ts
             frame.facePresent = true
-            frame.imageWidth = uprightWidth
-            frame.imageHeight = uprightHeight
+            frame.imageWidth = inputWidth
+            frame.imageHeight = inputHeight
             copyBlendshapes(result)
             copyMatrix(result)
         }
