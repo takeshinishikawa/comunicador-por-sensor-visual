@@ -17,9 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: "17"
@@ -30,7 +30,7 @@ jobs:
 
       # Cache do Gradle + validação do gradle-wrapper.jar. Fica na v5 (open source): a v6 (atual) põe o cache num
       # componente de código fechado cujo uso implica aceitar termos de uso — decisão do dono do repositório.
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       # O runner tem Android SDK (ANDROID_HOME): entram todos os módulos e o alvo Android dos módulos puros.
       - name: Testes JVM e APK do laboratório
