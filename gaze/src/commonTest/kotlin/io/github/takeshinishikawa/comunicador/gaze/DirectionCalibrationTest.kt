@@ -42,10 +42,11 @@ class DirectionCalibrationTest {
         val vi = cal.irisOnly.vertical
         assertTrue(abs(h.neutral) < 0.01f && abs(h.positive - AMPLITUDE) < 0.01f && abs(h.negative + AMPLITUDE) < 0.01f, "$h")
         assertTrue(abs(vi.neutral - BIAS_Y) < 0.01f && abs(vi.positiveSpan - AMPLITUDE) < 0.015f, "$vi")
-        val vb = assertNotNull(cal.blendshapes).vertical
+        val blend = assertNotNull(cal.blendshapes)
+        val vb = blend.vertical
         // Gerador: blendshape = clamp01(2·olhar). Centro −0,08 → −0,16; cima +0,07 → +0,14; baixo −0,23 → −0,46.
         assertTrue(abs(vb.neutral + 0.16f) < 0.03f && abs(vb.positive - 0.14f) < 0.03f && abs(vb.negative + 0.46f) < 0.03f, "$vb")
-        assertEquals(cal.irisOnly.horizontal, cal.blendshapes?.horizontal)
+        assertEquals(cal.irisOnly.horizontal, blend.horizontal)
     }
 
     @Test
