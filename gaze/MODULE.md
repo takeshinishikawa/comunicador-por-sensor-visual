@@ -24,7 +24,6 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   cada; descarta os primeiros 0,5 s de cada alvo; rejeita sem rosto/olhos fechados; mediana por sinal (as duas
   variantes sobre as mesmas amostras); refaz o alvo com < 8 amostras, até 3 tentativas (depois `FAILED`). Tempo pelos
   `tsNanos`; só agregados em `result`.
-- `ProvisionalDirectionEstimator` — provisório do L03 (sem calibração); sai quando o lab passar a usar o calibrado.
 
 Fora deste recorte: filtros One Euro/EMA e maioria em janela (TK-030), compensação de pose, "melhor olho", modos
 2/3 e só vertical, goldens (TK-032), piscada longa (TK-035).
