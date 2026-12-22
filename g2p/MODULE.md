@@ -12,6 +12,8 @@ Sem espeak-ng e **sem dependências externas** (só `:core`).
 - `RuleTranscriber.transcribe(palavra)` — regras (tonicidade, nasais, dígrafos, s/z, r forte/fraco, l→[w], t/d→[tʃ dʒ]).
 - `Lexicon` — TSV `palavra<TAB>fonemas`; `Lexicon.DEFAULT` = `g2p/data/lexicon_pt_br.tsv`.
 - `G2p(lexicon, sayAs)` — `phonemize(texto)`: ordem `sayAs` ("como se fala") → léxico → sigla soletrada → regras.
+- `PiperVoiceConfig.fromOnnxJson(json)`: `sampleRate`, escalas de inferência (`noise_scale`, `length_scale`, `noise_w`;
+  padrões do Piper se faltarem), `numSpeakers` e o `phonemeIdMap` — usado por `:voice` para montar a entrada do modelo.
 - `PiperPhonemeIdMap.fromOnnxJson(json)` + `PhonemeIdEncoder(map, log).encode(fonemas)` → `^ _ f1 _ … fn _ $`
   (`LongArray`); símbolo fora do mapa = `EventCode.G2P_UNKNOWN_PHONEME` no `SafeLog`, nunca exceção.
 

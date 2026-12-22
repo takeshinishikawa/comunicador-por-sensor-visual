@@ -23,6 +23,10 @@ kotlin {
             implementation(project(":core"))
             implementation(project(":g2p"))
         }
+        // Só aqui entra o ONNX Runtime (AGENTS.md §4).
+        androidMain.dependencies {
+            implementation(libs.onnxruntime.android)
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)

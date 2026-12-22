@@ -15,10 +15,18 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
   medidos desde a chamada (incluem motores que falharam). Eventos: `SPEECH_STARTED`, `SPEECH_COMPLETED`,
   `SPEECH_ENGINE_FALLBACK`, `SPEECH_FAILED` (só códigos e números).
 - `Pcm`: float → PCM 16-bit normalizado pelo pico (como o Piper), duração e RTF.
+- `PiperFrontend(config, g2p)`: texto → G2P → fonemas → frases (`.`, `!`, `?`) → `PiperTensors` (`input` int64
+  `[1, n]` = `^ _ f1 _ … _ $`, `input_lengths` `[1]`, `scales` `[noise_scale, length_scale, noise_w]` do `.onnx.json`)
+  com o `phoneme_id_map` **real** da voz. `SynthesisStats`: 1ª amostra, síntese da 1ª frase, síntese total, áudio, RTF.
 
 **androidMain**
 - `SystemTtsEngine(context)`: `TextToSpeech` PT-BR; 1ª amostra = `onStart` do utterance (aproximação).
   `synthesizeToFile` para o teste de ouvintes. `close()` no fim.
+- `OnnxPiperEngine.load(context, threads)` (**motor A**, TK-049): voz `pt_BR-faber-medium` no ONNX Runtime 1.28.0 (CPU,
+  `threads` intra-op, sem espera ativa). Lê o `.onnx.json` dos assets, copia o `.onnx` (asset sem compressão) uma vez
+  para `noBackupFilesDir/voice/` e cria a sessão **uma vez**; thread de síntese própria. Fala frase a frase (1ª frase
+  inteira, as próximas enquanto toca; 0,2 s entre frases). `lastStats`, `warmUp()`, `synthesize(texto)` (PCM sem
+  tocar, para WAV), `stop()` (para o áudio e interrompe a inferência por `RunOptions.setTerminate`), `close()`.
 - `TextBeepEngine(show)`: texto em destaque (a UI exibe) + bipe; nunca falha.
 - Interno: `PcmPlayer` (`AudioTrack` em modo stream, um por fala; 1ª amostra = cabeça de reprodução > 0, consultada
   a cada 2 ms; a latência de saída do aparelho vem depois e não entra na medida).
@@ -28,7 +36,11 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
 - **Nunca ficar mudo:** motor embutido → voz do sistema → texto + bipe.
 - Texto da fala nunca vai para log, disco ou rede (o teste de ouvintes exporta só frases-padrão).
 - Sem permissão: o manifesto de `:voice` só declara `<queries>` para `TTS_SERVICE` (visibilidade de pacotes).
-- Proibido: espeak-ng, `piper1-gpl`, piper-phonemize com espeak.
+- Proibido: espeak-ng, `piper1-gpl`, piper-phonemize com espeak. Por isso o **motor B (sherpa-onnx, TK-050) ficou
+  fora**: ele fonemiza vozes Piper com espeak-ng (GPL).
+- ONNX Runtime fixado em 1.28.0: da 1.30.0 em diante o AAR traz telemetria e declara `INTERNET`; o manifesto de
+  `:voice` remove permissões de rede e o provedor `ai.onnxruntime.TelemetryInitializer` por garantia.
+- Modelo: a F0 usa a medium oficial (fp32, como publicada); int8 fica para tarefa posterior.
 
 ## Como testar
 `./gradlew :voice:allTests` (cadeia, watchdog e PCM na JVM com motores falsos sobre o `FakeSpeechEngine` de

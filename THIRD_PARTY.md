@@ -14,6 +14,7 @@ Registre aqui **toda** dependência que entra em um binário ou arquivo copiado 
 | AndroidX Compose (BOM) | 2026.12.00 | Apache-2.0 | `:lab:f0` | n/a |
 | AndroidX Activity Compose | 1.13.1 | Apache-2.0 | `:lab:f0` | n/a |
 | AndroidX CameraX (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) | 1.7.0 | Apache-2.0 | `:vision` (androidMain): câmera frontal, análise e pré-visualização | n/a |
+| ONNX Runtime Android (`com.microsoft.onnxruntime:onnxruntime-android`) | 1.28.0 | MIT | `:voice` (androidMain): motor A da voz (Piper/VITS em CPU). A 1.30.0+ traz telemetria e permissões de rede no AAR: não subir sem revisar (o manifesto de `:voice` remove por garantia) | n/a (MIT; texto da licença na tela de créditos do lab) |
 | MediaPipe Tasks Vision (`com.google.mediapipe:tasks-vision`) | 0.10.35 (a 1.x exige minSdk 28) | Apache-2.0 | `:vision` (androidMain): Face Landmarker | conferir no AAR ao fechar a F0 (sem NOTICE conhecido) |
 
 ## Arquivos copiados de outros projetos
@@ -26,7 +27,7 @@ Registre aqui **toda** dependência que entra em um binário ou arquivo copiado 
 
 | Arquivo | Origem | Licença | Atribuição |
 | :--- | :--- | :--- | :--- |
-| Voz `pt_BR-faber-medium` (`.onnx` + `.onnx.json`) — **ainda não versionada**; alvo do G2P em `:g2p` | rhasspy/piper-voices (Hugging Face), `pt/pt_BR/faber/medium` | Repositório de vozes MIT; dataset de fala **CC0** (OHF-Voice, `voice-datasets`); modelo é *fine-tune* da base `hifi_tts_92`, treinada no **Hi-Fi TTS** (OpenSLR SLR109, **CC BY 4.0 — exige atribuição**). **Não** é derivada do `en_US-lessac`. Conferir o MODEL_CARD do arquivo ao embutir | "Voz derivada do Hi-Fi TTS (Bakhturina et al., OpenSLR SLR109), CC BY 4.0" + dataset faber CC0, na tela de créditos e no `NOTICE` quando a voz entrar no binário |
+| Voz `pt_BR-faber-medium` (`.onnx` + `.onnx.json` + `MODEL_CARD`) — **não versionada**: baixada no build do `:lab:f0` (commit fixo, SHA-256 conferido) e embutida no APK como asset (TK-048) | rhasspy/piper-voices (Hugging Face), `pt/pt_BR/faber/medium` | Repositório de vozes MIT; dataset de fala **CC0** (OHF-Voice, `voice-datasets`); modelo é *fine-tune* da base `hifi_tts_92`, treinada no **Hi-Fi TTS** (OpenSLR SLR109, **CC BY 4.0 — exige atribuição**). **Não** é derivada do `en_US-lessac`. MODEL_CARD conferido no build: ver PR do L07 | "Voz derivada do Hi-Fi TTS (Bakhturina et al., OpenSLR SLR109), CC BY 4.0" + dataset faber CC0, na tela de créditos do lab (com o MODEL_CARD) e no `NOTICE` quando a voz entrar no app |
 | Modelo `face_landmarker.task` (MediaPipe Face Landmarker, float16 v1; SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`) — **não versionado**: baixado no build do `:lab:f0` e embutido no APK como asset | Google, `storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task` | Apache-2.0 (model card do MediaPipe Face Mesh V2 / Blendshape V2) | "MediaPipe Face Landmarker, Google (Apache-2.0)" na tela de créditos |
 | `g2p/data/lexicon_pt_br.tsv`, `g2p/testdata/regression_pt_br.tsv` | escritos à mão neste projeto (sem espeak-ng) | MIT (do projeto) | — |
 
