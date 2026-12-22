@@ -62,6 +62,12 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   **Taxa de falsos medida (sintético, gerador v1):** 0 em 10 min (129 piscadas naturais de 100–400 ms, sacadas, perdas
   de rosto; 0 em 60 min/838 piscadas, fora da CI) e 0 em 10 min de estresse com 20% de piscadas lentas (400–800 ms).
   Otimista: a piscada sintética não tem rampa nem tremulação (ver limitações do gerador); a taxa real sai do TK-036/037.
+- `LongBlinkTrial(calibration, seed, Config)` (TK-036) — agregador do teste de piscada do lab: fase **natural**
+  (padrão 10 min; todo evento = falso; histograma de duração dos fechamentos em faixas <100, 100–200, 200–400, 400–700,
+  700–1000, ≥1000 ms; tempo sem rosto) e **pedidos** (`intentionalCount`, descanso aleatório 3–6 s pela semente, janela
+  de 5 s; acerto = gesto começado depois do pedido; reação = pedido → reabertura; evento fora do pedido = falso da fase).
+  `skipNatural()`/`finish()` interrompem sem perder contagens; `summary()` com falsos por 10 min, acertos, perdas e
+  reação média/mín/máx. Só contadores em RAM.
 - **Goldens de direção (TK-032, `commonTest`)**: `DirectionGoldenTest` passa 5 cenários do gerador sintético (semente
   fixa: sustentadas com piscadas, sacadas, perda de rosto, baixo com piscadas, sem blendshapes) pelas duas variantes,
   sem filtro e com One Euro + maioria 5, e compara a saída em trechos `<letra><ms>` com `DirectionGoldens`. Mudou o

@@ -6,7 +6,7 @@
 Bancada da Fase 0: prova técnica no aparelho (fps, p95, RAM, térmica, 1ª sílaba, acerto de direção) usando
 `:vision`, `:gaze`, `:g2p` e `:voice`.
 
-Hoje (L03 + L04 parcial): uma tela ao vivo — pede a câmera (explica, trata negação e "não perguntar de novo" com
+Hoje (L03 + L04): uma tela ao vivo — pede a câmera (explica, trata negação e "não perguntar de novo" com
 atalho para as configurações), mostra a pré-visualização frontal e um painel com fps, latência de inferência p50/p95,
 rosto sim/não, contadores do pipeline (em voo, descartes, fora de ordem, erros), abertura/pose, **orientação e se há
 calibração**, **sinais brutos** (h, v íris, v blend), **sinais calibrados e direção das duas variantes** (blend e só
@@ -78,6 +78,20 @@ médio até acertar (inclui 150 ms de permanência + 0,3 s de confirmação) de 
 teste interrompido), orientação, modo (padrão/leve) e resolução recebida, fps/p50/p95 no fim, ficha do aparelho e
 neutro/extremos da calibração. **Nada é gravado**; ao
 sair da tela o resultado some. Girar, trocar o modo leve ou ir para segundo plano interrompe o teste.
+
+## Teste de piscada (botão Teste de piscada, TK-036)
+`LongBlinkTrial` de `:gaze` sobre o `LongBlinkDetector` (olho fechado relativo ao neutro calibrado da rotação atual;
+sem calibração, limite fixo e aviso na tela). Antes de começar: fase natural **10 min** (ou 2 min de ensaio), piscada
+mínima **700/1.000/1.500 ms** (padrão 1.000, a confirmar na F0) e **10 ou 20 pedidos**.
+1. **Natural:** cronômetro e falsos até agora; a pessoa usa o celular normalmente. Toda piscada longa detectada é falso.
+2. **Pedidos:** ponto cinza no centro (descanso aleatório 3–6 s), depois ponto aceso e "PISQUE LONGO AGORA" por até
+   5 s. Acerto = piscada longa começada depois do pedido; reação = do pedido até reabrir (inclui a piscada mínima).
+**Pular para os pedidos** e **Encerrar** não perdem o que já foi contado; girar, trocar o modo leve ou ir para segundo
+plano encerra e mostra o resumo parcial. Resumo exibido (fotografe ou anote): falsos e **falsos por 10 min** (meta ≤ 1;
+marcado como extrapolado se a fase natural durou menos), tempo sem rosto, histograma agregado das durações,
+acertos/pedidos, perdas, falsos na fase de pedidos, reação média/mín/máx, fechamento médio, cancelados por perda de
+rosto, orientação, modo, resolução recebida, fps/p50/p95 e ficha do aparelho. **Nada é gravado** (sem CSV nesta
+versão).
 
 ## Como testar (calibração)
 Com o celular num suporte, calibrar em retrato, girar para paisagem (o painel mostra a orientação e "calibração NÃO"),

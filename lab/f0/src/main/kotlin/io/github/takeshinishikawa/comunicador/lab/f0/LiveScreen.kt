@@ -1,6 +1,7 @@
 package io.github.takeshinishikawa.comunicador.lab.f0
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
 import io.github.takeshinishikawa.comunicador.gaze.DirectionAccuracyTrial
 import io.github.takeshinishikawa.comunicador.gaze.DirectionSignals
+import io.github.takeshinishikawa.comunicador.gaze.LongBlinkTrial
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
@@ -66,7 +68,7 @@ private data class TrialSummary(
     val aborted: Boolean,
 )
 
-private enum class LabMode { LIVE, CALIBRATING, REVIEW, TRIAL, SUMMARY }
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, TRIAL, SUMMARY, BLINK_SETUP, BLINK, BLINK_SUMMARY }
 
 /** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
@@ -120,6 +122,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     var calibrationStartNanos by remember { mutableStateOf(Long.MIN_VALUE) }
     var trial by remember { mutableStateOf<DirectionAccuracyTrial?>(null) }
     var summary by remember { mutableStateOf<TrialSummary?>(null) }
+    var blinkTrial by remember { mutableStateOf<LongBlinkTrial?>(null) }
+    var blinkResult by remember { mutableStateOf<Pair<LongBlinkTrial.Summary, BlinkTestMeta>?>(null) }
     val blendEstimator = remember(calibration) { CalibratedDirectionEstimator(calibration, SignalVariant.BLENDSHAPES) }
     val irisEstimator = remember(calibration) { CalibratedDirectionEstimator(calibration, SignalVariant.IRIS_ONLY) }
     // A coleta roda num efeito que não recomeça ao calibrar: lê sempre os estimadores da calibração atual.
@@ -189,9 +193,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 fps = perf.measuredFps,
                 p50 = perf.inferenceP50Millis,
                 p95 = perf.inferenceP95Millis,
-                device = "${specs.manufacturer} ${specs.model}  API ${specs.sdkInt}  SoC ${specs.socManufacturer ?: "?"} " +
-                    "${specs.socModel ?: "?"}  RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  " +
-                    "faixa ${specs.provisionalTier}",
+                device = deviceLine(specs),
                 calibration = calibrations[rotation],
                 discarded = t.discarded,
                 aborted = t.aborted,
@@ -199,6 +201,30 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             trial = null
             mode = LabMode.SUMMARY
         }
+    }
+
+    // Teste de piscada (TK-036): ao terminar ou ser interrompido, mostra o resumo do que foi contado.
+    fun finishBlink() {
+        val t = blinkTrial ?: return
+        t.finish()
+        blinkResult = t.summary() to BlinkTestMeta(
+            orientation = orientationLabel(rotation),
+            mode = if (lite) "LEVE" else "padrão",
+            resolution = if (stats.frameWidth > 0) "${stats.frameWidth}×${stats.frameHeight}" else "—",
+            fps = perf.measuredFps,
+            p50 = perf.inferenceP50Millis,
+            p95 = perf.inferenceP95Millis,
+            device = deviceLine(specs),
+            calibrated = calibrations[rotation] != null,
+        )
+        blinkTrial = null
+        mode = LabMode.BLINK_SUMMARY
+    }
+
+    fun onBlinkFrame(f: FaceFeatures) {
+        val t = blinkTrial ?: return
+        t.onFrame(f)
+        if (t.phase == LongBlinkTrial.Phase.DONE) finishBlink()
     }
 
     // Coleta só em STARTED: em STOPPED (segundo plano, tela apagada) a coleta é cancelada e a fonte desliga câmera e
@@ -211,6 +237,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 trial = null
                 mode = LabMode.LIVE
             }
+            if (mode == LabMode.BLINK) finishBlink() // parcial: interrompido por rotação, modo leve ou segundo plano
             failure = null
             reading = LiveReading()
             estimators.first.reset()
@@ -232,6 +259,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     )
                     if (mode == LabMode.CALIBRATING) onCalibrationFrame(f)
                     if (mode == LabMode.TRIAL) onTrialFrame(f.tsNanos, b.direction, i.direction)
+                    if (mode == LabMode.BLINK) onBlinkFrame(f)
                 }
             } catch (e: FeatureSourceException) {
                 failure = "Falha: ${e.code.name} (${e.code.code})"
@@ -265,7 +293,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 modifier = Modifier.background(Color(0xAA000000)).padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     Button(onClick = { startCalibration() }) { Text(if (calibration == null) "Calibrar" else "Recalibrar") }
                     Spacer(Modifier.width(8.dp))
                     Button(
@@ -279,6 +307,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                             mode = LabMode.TRIAL
                         },
                     ) { Text("Teste de acerto") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { notice = null; mode = LabMode.BLINK_SETUP }) { Text("Teste de piscada") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = lite, onCheckedChange = { lite = it })
@@ -363,6 +393,32 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
 
         if (mode == LabMode.SUMMARY) {
             summary?.let { TrialSummaryScreen(it, onBack = { mode = LabMode.LIVE }) }
+        }
+
+        if (mode == LabMode.BLINK_SETUP) {
+            BlinkSetupScreen(
+                calibrated = calibration != null,
+                onStart = { config ->
+                    blinkTrial = LongBlinkTrial(calibration, seed = System.nanoTime(), config = config)
+                    mode = LabMode.BLINK
+                },
+                onCancel = { mode = LabMode.LIVE },
+            )
+        }
+
+        if (mode == LabMode.BLINK) {
+            blinkTrial?.let { t ->
+                BlinkTrialOverlay(
+                    trial = t,
+                    faceOk = reading.features?.facePresent == true,
+                    onSkipNatural = { t.skipNatural() },
+                    onFinish = { finishBlink() },
+                )
+            }
+        }
+
+        if (mode == LabMode.BLINK_SUMMARY) {
+            blinkResult?.let { (s, meta) -> BlinkSummaryScreen(s, meta, onBack = { mode = LabMode.LIVE }) }
         }
     }
 }
@@ -527,6 +583,11 @@ private fun MeasurementPanel(
         failure?.let { Mono(it, color = Color(0xFFFF6B6B)) }
     }
 }
+
+private fun deviceLine(specs: io.github.takeshinishikawa.comunicador.vision.device.DeviceSpecs): String =
+    "${specs.manufacturer} ${specs.model}  API ${specs.sdkInt}  SoC ${specs.socManufacturer ?: "?"} " +
+        "${specs.socModel ?: "?"}  RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  " +
+        "faixa ${specs.provisionalTier}"
 
 private val IRIS_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanIris
 private val BLEND_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanBlendshapes
