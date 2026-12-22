@@ -52,8 +52,14 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   `scoreBlendshapes` a variante de blendshapes não é acompanhada. `results()` = acertos e erros (total, por direção do
   alvo e "lido como") e tempo médio, por variante; só contadores em RAM.
 
+- **Goldens de direção (TK-032, `commonTest`)**: `DirectionGoldenTest` passa 5 cenários do gerador sintético (semente
+  fixa: sustentadas com piscadas, sacadas, perda de rosto, baixo com piscadas, sem blendshapes) pelas duas variantes,
+  sem filtro e com One Euro + maioria 5, e compara a saída em trechos `<letra><ms>` com `DirectionGoldens`. Mudou o
+  estimador, os filtros, a coleta ou o gerador e a saída mudou → o teste quebra e imprime as linhas novas
+  (`GOLDEN nome=valor`); atualize `DirectionGoldens` só com justificativa no PR.
+
 Fora deste recorte: compensação de pose, "melhor olho", modos
-2/3 e só vertical, goldens (TK-032), piscada longa (TK-035).
+2/3 e só vertical, piscada longa (TK-035).
 
 ## Regras
 - Depende só de `:core`. Aritmética pura, sem alocação por amostra no caminho quente.
