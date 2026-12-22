@@ -89,4 +89,105 @@ class DirectionAccuracyTrialTest {
         assertEquals(20, results.single().total)
         assertTrue(results.single().meanTimeToHitMillis.isNaN())
     }
+
+    private fun opposite(d: Direction): Direction = when (d) {
+        Direction.UP -> Direction.DOWN
+        Direction.DOWN -> Direction.UP
+        Direction.LEFT -> Direction.RIGHT
+        else -> Direction.LEFT
+    }
+
+    @Test
+    fun stableWrongDirectionBeforeHitCountsAsError() {
+        val t = DirectionAccuracyTrial(seed = 5L, scoreBlendshapes = true)
+        run(t) { target, since ->
+            if (target == null || since < 0) return@run Direction.CENTER to Direction.CENTER
+            // Blend: nos alvos CIMA lê BAIXO por 400 ms (erro estável) e depois acerta. Íris: errada só por 200 ms
+            // (abaixo da confirmação de 300 ms) em todos os alvos — não é erro.
+            val blend = if (target == Direction.UP && since < 400) Direction.DOWN else target
+            val iris = if (since < 200) opposite(target) else target
+            blend to iris
+        }
+        val (blend, iris) = t.results()
+        assertEquals(20, blend.hits)
+        assertEquals(5, blend.errors)
+        assertEquals(5, blend.errorsByDirection[Direction.UP])
+        assertEquals(0, blend.errorsByDirection[Direction.DOWN])
+        assertEquals(5, blend.errorsTowards[Direction.DOWN])
+        assertEquals(20, iris.hits)
+        assertEquals(0, iris.errors)
+    }
+
+    @Test
+    fun wrongDirectionThatNeverHitsIsBothMissAndError() {
+        val t = DirectionAccuracyTrial(seed = 6L, scoreBlendshapes = false)
+        run(t) { target, _ ->
+            val d = if (target == null) Direction.CENTER else if (target == Direction.UP) Direction.DOWN else target
+            Direction.UNKNOWN to d
+        }
+        val r = t.results().single()
+        assertEquals(15, r.hits)
+        assertEquals(5, r.errors)
+        assertEquals(mapOf(Direction.UP to 0, Direction.DOWN to 5, Direction.LEFT to 0, Direction.RIGHT to 0), r.errorsTowards)
+    }
+
+    @Test
+    fun targetsNeverRepeatBackToBack() {
+        for (seed in 0L until 300L) {
+            val targets = DirectionAccuracyTrial(seed = seed, scoreBlendshapes = true).targets
+            assertTrue(targets.zipWithNext().none { (a, b) -> a == b }, "seed $seed: $targets")
+            DirectionAccuracyTrial.DIRECTIONS.forEach { d -> assertEquals(5, targets.count { it == d }) }
+        }
+    }
+
+    @Test
+    fun targetStartsOnlyAfterStableCenterAtEndOfRest() {
+        val t = DirectionAccuracyTrial(seed = 2L, scoreBlendshapes = true)
+        var ts = 0L
+        fun step(b: Direction, i: Direction) { t.onFrame(ts, b, i); ts += frame }
+        // 2,5 s olhando para baixo (descanso de 2 s já passou): alvo não aparece; a interface pede o centro.
+        while (ts < 2_500_000_000L) step(Direction.DOWN, Direction.CENTER)
+        assertNull(t.currentTarget)
+        assertTrue(t.awaitingCenter)
+        // Centro nas duas variantes: o alvo só aparece depois de ~300 ms estáveis.
+        val centerFrom = ts
+        while (t.currentTarget == null) step(Direction.CENTER, Direction.CENTER)
+        val waited = (ts - frame - centerFrom) / 1_000_000L
+        assertTrue(waited in 300L..400L, "esperou $waited ms")
+        assertEquals(t.targets[0], t.currentTarget)
+        assertEquals(0, t.discarded)
+    }
+
+    @Test
+    fun unstableCenterDiscardsAndRepeatsSameTargetThenAborts() {
+        val t = DirectionAccuracyTrial(seed = 8L, scoreBlendshapes = false)
+        var ts = 0L
+        fun step(i: Direction) { t.onFrame(ts, Direction.UNKNOWN, i); ts += frame }
+        // Primeiro descanso (2 s) + espera máxima (3 s) sem centro → 1 descarte, mesmo alvo depois.
+        while (t.discarded == 0) step(Direction.LEFT)
+        assertTrue(ts in 5_000_000_000L..5_100_000_000L, "descartou em ${ts / 1_000_000} ms")
+        while (t.currentTarget == null) step(Direction.CENTER)
+        assertEquals(t.targets[0], t.currentTarget)
+        assertEquals(0, t.index)
+        // Centro instável para sempre: encerra como abortado depois de 10 descartes.
+        while (t.phase != DirectionAccuracyTrial.Phase.DONE) step(if (t.currentTarget == null) Direction.UP else Direction.CENTER)
+        assertTrue(t.aborted)
+        assertEquals(10, t.discarded)
+        assertTrue(t.results().single().total <= 1)
+    }
+
+    @Test
+    fun blendshapeVariantIgnoredWhenNotScored() {
+        val t = DirectionAccuracyTrial(seed = 4L, scoreBlendshapes = false)
+        // Blend sempre BAIXO: não bloqueia o centro estável nem entra nos resultados.
+        run(t) { target, since ->
+            val d = if (target != null && since >= 400) target else Direction.CENTER
+            Direction.DOWN to d
+        }
+        assertEquals(0, t.discarded)
+        val r = t.results().single()
+        assertEquals(SignalVariant.IRIS_ONLY, r.variant)
+        assertEquals(20, r.hits)
+        assertEquals(0, r.errors)
+    }
 }
