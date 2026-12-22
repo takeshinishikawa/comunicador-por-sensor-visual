@@ -28,8 +28,15 @@ enum class EventCode(val code: Int) {
     THERMAL_STATUS(42),
 
     SPEECH_STARTED(50),
+
+    /** Fala concluída. v1 = ms até a 1ª amostra audível, v2 = ms totais, v3 = motor que falou (`EngineKind.code` de `:voice`). */
     SPEECH_COMPLETED(51),
+
+    /** Nenhum motor da cadeia falou. v1 = último motor tentado (`EngineKind.code`). */
     SPEECH_FAILED(52),
+
+    /** Um motor da cadeia "nunca mudo" falhou e a vez passou ao próximo. v1 = motor (`EngineKind.code`), v2 = 1 falha, 2 watchdog. */
+    SPEECH_ENGINE_FALLBACK(53),
 
     SWITCH_LONG_BLINK(60),
 
