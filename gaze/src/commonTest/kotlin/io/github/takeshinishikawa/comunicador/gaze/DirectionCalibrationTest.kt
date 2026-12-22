@@ -65,7 +65,7 @@ class DirectionCalibrationTest {
         feed(1_600) { FaceFeatures.noFace(it) } // cima sem rosto → refaz
         assertEquals(Direction.UP, c.currentTarget)
         assertEquals(2, c.attempt)
-        feed(1_600) { face(it, open = 0.02f) } // olhos fechados → refaz de novo
+        feed(1_600) { face(it, open = 0.02f, blink = 0.9f) } // olhos fechados → refaz de novo
         assertEquals(3, c.attempt)
         feed(1_600) { FaceFeatures.noFace(it) }
         assertEquals(DirectionCalibrationCollector.State.FAILED, c.state)
@@ -80,5 +80,54 @@ class DirectionCalibrationTest {
         c.onFrame(face(1_000_000_000L))
         assertTrue(abs(c.progress - 0.5f) < 1e-3f)
         assertEquals(Direction.CENTER, c.currentTarget)
+    }
+
+    @Test
+    fun collectorStoresNeutralNoiseOpennessAndBlink() {
+        val cal = assertNotNull(collect(calibrationSeries(seed = 4L, blinksPerMinute = 30.0)).result)
+        // Ruído do gerador: σ = 0,01 por eixo → MAD ≈ 0,0067.
+        val mad = cal.irisOnly.horizontal.neutralMad
+        assertTrue(mad in 0.004f..0.01f, "MAD h $mad")
+        assertTrue(cal.irisOnly.vertical.neutralMad in 0.004f..0.01f)
+        assertTrue(assertNotNull(cal.blendshapes).vertical.neutralMad.isFinite())
+        assertEquals(0.30f, cal.neutralOpenness, 1e-4f)
+        assertEquals(0.05f, cal.neutralBlink, 1e-4f)
+        // Amplitude mínima efetiva sobe com a MAD (3×), mas a amplitude real (0,15) segue utilizável.
+        assertTrue(cal.irisOnly.horizontal.minSpanFor(0.005f) > 0.012f)
+        assertTrue(cal.irisOnly.horizontal.isComplete(cal.irisOnly.horizontal.minSpanFor(0.005f)))
+    }
+
+    @Test
+    fun collectorKeepsDownTargetWithPartiallyClosedLid() {
+        val c = DirectionCalibrationCollector()
+        var ts = 0L
+        fun feed(millis: Long, make: (Long) -> FaceFeatures) {
+            val end = ts + millis * 1_000_000L
+            while (ts < end) {
+                c.onFrame(make(ts))
+                ts += FRAME_NANOS_30FPS
+            }
+        }
+        feed(2_100) { face(it, open = 0.30f, blink = 0.05f) }
+        feed(1_600) { face(it, irisY = 0.1f) }
+        // Olhando para baixo: pálpebra a 0,09 e eyeBlink 0,5 (o limite fixo rejeitaria todos os quadros).
+        feed(1_600) { face(it, irisY = -0.1f, down = 0.6f, open = 0.09f, blink = 0.5f) }
+        assertEquals(Direction.LEFT, c.currentTarget)
+        assertEquals(1, c.attempt)
+        feed(1_600) { face(it, irisX = -0.1f) }
+        feed(1_600) { face(it, irisX = 0.1f) }
+        assertEquals(DirectionCalibrationCollector.State.DONE, c.state)
+        val cal = assertNotNull(c.result)
+        assertEquals(-0.1f, cal.irisOnly.vertical.negative, 1e-4f)
+        assertEquals(0.30f, cal.neutralOpenness, 1e-4f)
+    }
+
+    @Test
+    fun madRaisesMinimumSpan() {
+        val a = AxisCalibration(0f, 0.008f, -0.1f, neutralMad = 0.004f)
+        assertEquals(0.012f, a.minSpanFor(0.005f), 1e-6f)
+        assertEquals(0.005f, AxisCalibration(0f, 0.008f, -0.1f).minSpanFor(0.005f))
+        assertFalse(a.positiveUsable(a.minSpanFor(0.005f)))
+        assertTrue(a.positiveUsable(0.005f))
     }
 }

@@ -11,7 +11,23 @@ import kotlin.math.abs
  * "baixo"). Não depende da convenção de sinal do sinal bruto: se o alvo "direita" mediu menos que o neutro, a direita
  * passa a ser o lado negativo do sinal bruto.
  */
-data class AxisCalibration(val neutral: Float, val positive: Float, val negative: Float) {
+data class AxisCalibration(
+    val neutral: Float,
+    val positive: Float,
+    val negative: Float,
+    /**
+     * Desvio absoluto mediano (MAD) do sinal bruto olhando o centro: o ruído do neutro. `NaN` = desconhecido (só o
+     * mínimo fixo vale, ver [minSpanFor]).
+     */
+    val neutralMad: Float = Float.NaN,
+) {
+    /**
+     * Amplitude mínima efetiva de um lado: `max(base, madFactor × MAD do neutro)`. Um lado menor que o ruído do neutro
+     * não distingue o extremo do centro (o ruído sozinho daria direção falsa). Sem MAD conhecido → [base].
+     */
+    fun minSpanFor(base: Float, madFactor: Float = DEFAULT_MAD_FACTOR): Float =
+        if (neutralMad.isFinite() && neutralMad > 0f) maxOf(base, madFactor * neutralMad) else base
+
     /** Distância do neutro ao extremo positivo, com sinal. */
     val positiveSpan: Float get() = positive - neutral
 
@@ -55,6 +71,11 @@ data class AxisCalibration(val neutral: Float, val positive: Float, val negative
     }
 
     private fun sameSign(a: Float, b: Float): Boolean = (a > 0f && b > 0f) || (a < 0f && b < 0f)
+
+    companion object {
+        /** Fator sobre a MAD do neutro para a amplitude mínima de um lado (≈ 2 desvios-padrão de ruído gaussiano). */
+        const val DEFAULT_MAD_FACTOR: Float = 3f
+    }
 }
 
 /** Calibração de uma [SignalVariant]: os dois eixos. */
@@ -64,8 +85,17 @@ data class VariantCalibration(val horizontal: AxisCalibration, val vertical: Axi
  * Calibração do estimador de direção para **uma orientação da tela** (retrato, paisagem...): o neutro muda com a
  * posição da câmera em relação à tela, então quem guarda escolhe a calibração pela orientação atual.
  * [blendshapes] é `null` quando a coleta não teve blendshapes. O horizontal é o mesmo sinal (íris) nas duas variantes.
+ *
+ * [neutralOpenness] (mediana da abertura média dos dois olhos) e [neutralBlink] (mediana do `eyeBlink` médio) no
+ * centro servem de referência para "olho fechado" relativo ([DirectionSignals.eyesClosed]): olhar para baixo abaixa a
+ * pálpebra e sobe `eyeBlink` sem ser piscada. `NaN` = desconhecido (vale o limite fixo).
  */
-data class DirectionCalibration(val blendshapes: VariantCalibration?, val irisOnly: VariantCalibration) {
+data class DirectionCalibration(
+    val blendshapes: VariantCalibration?,
+    val irisOnly: VariantCalibration,
+    val neutralOpenness: Float = Float.NaN,
+    val neutralBlink: Float = Float.NaN,
+) {
     fun forVariant(variant: SignalVariant): VariantCalibration? = when (variant) {
         SignalVariant.BLENDSHAPES -> blendshapes
         SignalVariant.IRIS_ONLY -> irisOnly

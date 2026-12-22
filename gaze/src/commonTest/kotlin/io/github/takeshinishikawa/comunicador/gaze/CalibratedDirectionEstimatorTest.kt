@@ -153,4 +153,67 @@ class CalibratedDirectionEstimatorTest {
         e.reset()
         assertEquals(Direction.CENTER, e.update(face(3, irisX = 0.02f)).direction)
     }
+
+    @Test
+    fun lookingDownWithPartiallyClosedLidStaysDown() {
+        // Neutro calibrado: abertura 0,30 e eyeBlink 0,05. Olhar para baixo: pálpebra a 0,09 (abaixo do fixo 0,10) e
+        // eyeBlink 0,50 — sem calibrar viraria "olho fechado".
+        val withNeutral = unit.copy(neutralOpenness = 0.30f, neutralBlink = 0.05f)
+        val cfg = CalibratedDirectionEstimator.Config(minDwellMillis = 0)
+        val e = CalibratedDirectionEstimator(withNeutral, SignalVariant.IRIS_ONLY, cfg)
+        val lookingDown = (0 until 10).map { e.update(face(it * FRAME_NANOS_30FPS, irisY = -0.08f, open = 0.09f, blink = 0.5f)) }
+        assertTrue(lookingDown.all { it.direction == Direction.DOWN }, "${lookingDown.map { it.direction }}")
+        assertTrue(!e.lastEyesClosed)
+        // Piscada de verdade continua UNKNOWN.
+        assertEquals(Direction.UNKNOWN, e.update(face(20 * FRAME_NANOS_30FPS, irisY = -0.08f, open = 0.02f, blink = 0.9f)).direction)
+        assertTrue(e.lastEyesClosed)
+        // Sem referência do neutro: limite fixo (0,10) → fechado.
+        val fixed = CalibratedDirectionEstimator(unit, SignalVariant.IRIS_ONLY, cfg)
+        assertEquals(Direction.UNKNOWN, fixed.update(face(0, irisY = -0.08f, open = 0.09f, blink = 0.5f)).direction)
+    }
+
+    @Test
+    fun relativeClosureWithoutBlendshapesUsesOpennessOnly() {
+        val withNeutral = unit.copy(neutralOpenness = 0.30f, neutralBlink = 0.05f)
+        val e = CalibratedDirectionEstimator(withNeutral, SignalVariant.IRIS_ONLY, CalibratedDirectionEstimator.Config(minDwellMillis = 0))
+        assertEquals(Direction.DOWN, e.update(face(0, irisY = -0.08f, open = 0.2f, blend = false)).direction)
+        assertEquals(Direction.UNKNOWN, e.update(face(1, irisY = -0.08f, open = 0.1f, blend = false)).direction)
+    }
+
+    @Test
+    fun noisyNeutralDoesNotProduceFalseUp() {
+        // O "cima" mal saiu do centro (0,008) e o neutro oscila ±0,006 (MAD ≈ 0,004): sem a MAD, o ruído vira CIMA.
+        fun cal(mad: Float) = DirectionCalibration(
+            blendshapes = null,
+            irisOnly = VariantCalibration(
+                AxisCalibration(0f, 0.1f, -0.1f, neutralMad = 0.002f),
+                AxisCalibration(0f, 0.008f, -0.1f, neutralMad = mad),
+            ),
+        )
+        val frames = (0 until 180).map { i ->
+            val drift = 0.006f * kotlin.math.sin(2.0 * kotlin.math.PI * i / 30.0).toFloat()
+            face(i * FRAME_NANOS_30FPS, irisY = drift)
+        }
+        val noMad = CalibratedDirectionEstimator(cal(Float.NaN), SignalVariant.IRIS_ONLY)
+        assertTrue(frames.count { noMad.update(it).direction == Direction.UP } > 0, "controle: sem MAD deveria dar CIMA falso")
+        val withMad = CalibratedDirectionEstimator(cal(0.004f), SignalVariant.IRIS_ONLY)
+        assertEquals(0.012f, withMad.minSpanVertical, 1e-6f)
+        val out = frames.map { withMad.update(it).direction }
+        assertTrue(out.none { it == Direction.UP || it == Direction.DOWN }, "direção falsa com ruído no neutro: $out")
+        assertTrue(!cal(0.004f).irisOnly.vertical.positiveUsable(withMad.minSpanVertical))
+    }
+
+    @Test
+    fun hysteresisReleasesAxisSwitchWhenOtherAxisIsStronger() {
+        val e = CalibratedDirectionEstimator(unit, SignalVariant.IRIS_ONLY, CalibratedDirectionEstimator.Config(minDwellMillis = 0))
+        assertEquals(Direction.RIGHT, e.update(face(0, irisX = 0.06f)).direction)
+        // Vertical abaixo da entrada: segura DIREITA (h 0,4 ≥ saída).
+        assertEquals(Direction.RIGHT, e.update(face(1, irisX = 0.04f, irisY = -0.045f)).direction)
+        // Vertical acima da entrada mas menor que o horizontal: segura.
+        assertEquals(Direction.RIGHT, e.update(face(2, irisX = 0.06f, irisY = -0.055f)).direction)
+        // Vertical acima da entrada e maior que o horizontal: troca direto para BAIXO, sem passar pelo centro.
+        assertEquals(Direction.DOWN, e.update(face(3, irisX = 0.04f, irisY = -0.08f)).direction)
+        // E de volta: horizontal acima da entrada e maior que o vertical.
+        assertEquals(Direction.LEFT, e.update(face(4, irisX = -0.09f, irisY = -0.04f)).direction)
+    }
 }

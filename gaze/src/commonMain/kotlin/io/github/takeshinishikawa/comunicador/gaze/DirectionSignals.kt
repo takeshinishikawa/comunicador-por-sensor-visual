@@ -39,13 +39,42 @@ object DirectionSignals {
     }
 
     /**
-     * Olhos fechados: os dois `eyeBlink` acima de [closedBlink] (com blendshapes) ou as duas aberturas abaixo de
-     * [closedOpenness]. Sem rosto não é "fechado": trate [FaceFeatures.facePresent] antes.
+     * Olhos fechados segundo [closure].
+     *
+     * - **Com referência do neutro calibrado** ([neutralOpenness] e/ou [neutralBlink] finitos): olhar para baixo abaixa
+     *   a pálpebra e sobe `eyeBlink` sem ser piscada, então o critério é relativo ao centro. Com as duas referências e
+     *   os dois sinais: fechado só se as duas aberturas ficarem abaixo de `opennessRatio × neutro` **e** os dois
+     *   `eyeBlink` acima de [EyeClosure.blinkThreshold]. Só com uma delas (sem blendshapes, ou abertura `NaN`), vale a
+     *   que houver.
+     * - **Sem referência** (sem calibração): limites fixos — os dois `eyeBlink` acima de [EyeClosure.fixedBlink] ou as
+     *   duas aberturas abaixo de [EyeClosure.fixedOpenness].
+     *
+     * Sem rosto não é "fechado": trate [FaceFeatures.facePresent] antes.
      */
-    fun eyesClosed(f: FaceFeatures, closedOpenness: Float, closedBlink: Float): Boolean {
-        val byBlink = f.hasBlendshapes && f.eyeBlinkLeft > closedBlink && f.eyeBlinkRight > closedBlink
-        val byOpen = f.openLeft < closedOpenness && f.openRight < closedOpenness
-        return byBlink || byOpen
+    fun eyesClosed(
+        f: FaceFeatures,
+        closure: EyeClosure = EyeClosure(),
+        neutralOpenness: Float = Float.NaN,
+        neutralBlink: Float = Float.NaN,
+    ): Boolean {
+        val hasBlink = f.hasBlendshapes && !f.eyeBlinkLeft.isNaN() && !f.eyeBlinkRight.isNaN()
+        val hasOpen = !f.openLeft.isNaN() && !f.openRight.isNaN()
+        val relOpen = hasOpen && neutralOpenness.isFinite() && neutralOpenness > 0f
+        val relBlink = hasBlink && neutralBlink.isFinite()
+        if (!relOpen && !relBlink) {
+            val byBlink = hasBlink && f.eyeBlinkLeft > closure.fixedBlink && f.eyeBlinkRight > closure.fixedBlink
+            val byOpen = hasOpen && f.openLeft < closure.fixedOpenness && f.openRight < closure.fixedOpenness
+            return byBlink || byOpen
+        }
+        val openLimit = closure.opennessRatio * neutralOpenness
+        val byOpen = relOpen && f.openLeft < openLimit && f.openRight < openLimit
+        val blinkLimit = closure.blinkThreshold(neutralBlink)
+        val byBlink = relBlink && f.eyeBlinkLeft > blinkLimit && f.eyeBlinkRight > blinkLimit
+        return when {
+            relOpen && relBlink -> byOpen && byBlink
+            relOpen -> byOpen
+            else -> byBlink
+        }
     }
 
     internal fun mean(a: Float, b: Float): Float = when {
@@ -54,4 +83,25 @@ object DirectionSignals {
         b.isNaN() -> a
         else -> (a + b) / 2f
     }
+}
+
+/**
+ * Critério de "olho fechado" ([DirectionSignals.eyesClosed]).
+ * - [fixedOpenness]/[fixedBlink]: limites fixos, só sem referência do neutro (antes de calibrar e no alvo central da
+ *   coleta).
+ * - [opennessRatio]: com neutro, abertura abaixo de `opennessRatio × abertura do neutro` conta como fechando.
+ * - [blinkRelative]: com neutro, `eyeBlink` acima de `neutro + blinkRelative × (1 − neutro)` conta como fechando.
+ */
+data class EyeClosure(
+    val fixedOpenness: Float = 0.10f,
+    val fixedBlink: Float = 0.55f,
+    val opennessRatio: Float = 0.5f,
+    val blinkRelative: Float = 0.6f,
+) {
+    init {
+        require(opennessRatio in 0f..1f && blinkRelative in 0f..1f) { "razões devem ficar entre 0 e 1" }
+    }
+
+    /** Limiar de `eyeBlink` relativo ao [neutralBlink] calibrado. */
+    fun blinkThreshold(neutralBlink: Float): Float = neutralBlink + blinkRelative * (1f - neutralBlink)
 }

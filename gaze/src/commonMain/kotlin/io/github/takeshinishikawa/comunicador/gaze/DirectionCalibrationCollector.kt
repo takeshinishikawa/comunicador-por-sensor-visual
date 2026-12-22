@@ -9,6 +9,11 @@ import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
  * duas variantes e, ao fim do alvo, guarda a **mediana** de cada sinal. Rejeita quadros sem rosto ou com olhos
  * fechados; se faltar amostra ([Config.minSamples]) o alvo é refeito (até [Config.maxAttemptsPerTarget] vezes).
  *
+ * No centro também guarda a mediana da abertura e do `eyeBlink` (referência de olho fechado relativo) e a MAD de cada
+ * sinal (ruído do neutro, ver [AxisCalibration.neutralMad]). Do segundo alvo em diante, "olho fechado" é relativo a
+ * esse neutro: olhar para baixo abaixa a pálpebra e não pode virar rejeição (senão o alvo de baixo perde amostras ou
+ * fica só com os quadros menos para baixo).
+ *
  * Só números agregados saem daqui ([result]); as amostras ficam num buffer fixo em RAM, reaproveitado a cada alvo.
  * O tempo é o `tsNanos` dos quadros: quem usa só repassa cada [FaceFeatures] a [onFrame]. Uma thread por vez.
  */
@@ -19,8 +24,8 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         val settleMillis: Long = 500L,
         val minSamples: Int = 8,
         val maxAttemptsPerTarget: Int = 3,
-        val closedOpenness: Float = 0.10f,
-        val closedBlink: Float = 0.55f,
+        /** Critério de olho fechado (fixo no centro; relativo ao centro nos demais alvos). */
+        val closure: EyeClosure = EyeClosure(),
         /** Capacidade do buffer por alvo (amostras acima disso são ignoradas). */
         val capacity: Int = 512,
     ) {
@@ -60,6 +65,10 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
     private val hs = FloatArray(config.capacity)
     private val vis = FloatArray(config.capacity)
     private val vbs = FloatArray(config.capacity)
+    private val opens = FloatArray(config.capacity)
+    private val blinks = FloatArray(config.capacity)
+    private var nOpen = 0
+    private var nBlink = 0
     private var nH = 0
     private var nVi = 0
     private var nVb = 0
@@ -69,6 +78,13 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
     private val medH = FloatArray(5) { Float.NaN }
     private val medVi = FloatArray(5) { Float.NaN }
     private val medVb = FloatArray(5) { Float.NaN }
+
+    // Referências do centro: abertura e eyeBlink (medianas) e MAD de cada sinal.
+    private var neutralOpenness = Float.NaN
+    private var neutralBlink = Float.NaN
+    private var madH = Float.NaN
+    private var madVi = Float.NaN
+    private var madVb = Float.NaN
 
     fun onFrame(f: FaceFeatures) {
         if (state != State.RUNNING) return
@@ -82,7 +98,7 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
             return
         }
         if (elapsed < config.settleMillis) return
-        if (!f.facePresent || DirectionSignals.eyesClosed(f, config.closedOpenness, config.closedBlink)) return
+        if (!f.facePresent || DirectionSignals.eyesClosed(f, config.closure, neutralOpenness, neutralBlink)) return
         val h = DirectionSignals.horizontal(f)
         val vi = DirectionSignals.verticalIris(f)
         val vb = DirectionSignals.verticalBlendshapes(f)
@@ -90,6 +106,14 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         if (nH < config.capacity) hs[nH++] = h
         if (nVi < config.capacity) vis[nVi++] = vi
         if (!vb.isNaN() && nVb < config.capacity) vbs[nVb++] = vb
+        if (targetIndex == 0) {
+            val open = DirectionSignals.mean(f.openLeft, f.openRight)
+            if (!open.isNaN() && nOpen < config.capacity) opens[nOpen++] = open
+            if (f.hasBlendshapes) {
+                val blink = DirectionSignals.mean(f.eyeBlinkLeft, f.eyeBlinkRight)
+                if (!blink.isNaN() && nBlink < config.capacity) blinks[nBlink++] = blink
+            }
+        }
     }
 
     private fun finishStep() {
@@ -106,6 +130,13 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         medVi[targetIndex] = median(vis, nVi)
         // Blendshapes só contam se cobriram a maioria das amostras do alvo.
         medVb[targetIndex] = if (nVb >= config.minSamples && nVb * 2 >= nH) median(vbs, nVb) else Float.NaN
+        if (targetIndex == 0) {
+            madH = mad(hs, nH, medH[0])
+            madVi = mad(vis, nVi, medVi[0])
+            madVb = if (medVb[0].isNaN()) Float.NaN else mad(vbs, nVb, medVb[0])
+            neutralOpenness = if (nOpen >= config.minSamples) median(opens, nOpen) else Float.NaN
+            neutralBlink = if (nBlink >= config.minSamples) median(blinks, nBlink) else Float.NaN
+        }
         if (targetIndex == targets.lastIndex) {
             result = build()
             state = State.DONE
@@ -121,6 +152,8 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         nH = 0
         nVi = 0
         nVb = 0
+        nOpen = 0
+        nBlink = 0
         progress = 0f
         stepStartNanos = Long.MIN_VALUE
     }
@@ -131,15 +164,33 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         val down = targets.indexOf(Direction.DOWN)
         val left = targets.indexOf(Direction.LEFT)
         val right = targets.indexOf(Direction.RIGHT)
-        val horizontal = AxisCalibration(neutral = medH[c], positive = medH[right], negative = medH[left])
-        val iris = VariantCalibration(horizontal, AxisCalibration(medVi[c], positive = medVi[up], negative = medVi[down]))
+        val horizontal = AxisCalibration(neutral = medH[c], positive = medH[right], negative = medH[left], neutralMad = madH)
+        val iris = VariantCalibration(
+            horizontal,
+            AxisCalibration(medVi[c], positive = medVi[up], negative = medVi[down], neutralMad = madVi),
+        )
         val blendOk = listOf(c, up, down).none { medVb[it].isNaN() }
         val blend = if (blendOk) {
-            VariantCalibration(horizontal, AxisCalibration(medVb[c], positive = medVb[up], negative = medVb[down]))
+            VariantCalibration(
+                horizontal,
+                AxisCalibration(medVb[c], positive = medVb[up], negative = medVb[down], neutralMad = madVb),
+            )
         } else {
             null
         }
-        return DirectionCalibration(blendshapes = blend, irisOnly = iris)
+        return DirectionCalibration(
+            blendshapes = blend,
+            irisOnly = iris,
+            neutralOpenness = neutralOpenness,
+            neutralBlink = if (blend != null) neutralBlink else Float.NaN,
+        )
+    }
+
+    /** Desvio absoluto mediano em torno de [center] (usa um buffer temporário só no fim do alvo central). */
+    private fun mad(values: FloatArray, n: Int, center: Float): Float {
+        if (n == 0 || center.isNaN()) return Float.NaN
+        val dev = FloatArray(n) { kotlin.math.abs(values[it] - center) }
+        return median(dev, n)
     }
 
     private fun median(values: FloatArray, n: Int): Float {
