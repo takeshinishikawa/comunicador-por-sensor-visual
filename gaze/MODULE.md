@@ -27,6 +27,14 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   Amplitude mínima por lado `max(0,005 íris | 0,03 blend, 3 × MAD do neutro)` (`minSpanHorizontal`/`minSpanVertical`);
   olho fechado relativo ao neutro (`lastEyesClosed`). Sem rosto, olhos fechados, sinal ausente ou sem calibração da variante → `UNKNOWN`. Expõe sinais brutos e
   normalizados (`lastRaw*`, `lastNormalized*`) para o laboratório.
+- **Filtros (TK-030)**, sem alocação por amostra, aritmética básica (iguais em toda plataforma):
+  `OneEuroFilter(Params(minCutoffHz = 1, beta = 0,5, dCutoffHz = 1))` por tempo (`tsNanos`); `RampedEma(Params(alpha =
+  0,3))` por amostra, com rampa (média simples até o peso chegar a `alpha`); `MajorityWindow(size, minVotes = size/2+1)`
+  para `Direction` (troca só com maioria; `UNKNOWN` zera e sai na hora). `NaN` zera os filtros de sinal. Padrões =
+  valores de partida para o sinal normalizado (±1 no extremo), a ajustar na F0.
+- `CalibratedDirectionEstimator.Config.signalFilter` (`SignalFilter.NONE` padrão, `ONE_EURO`, `EMA`) filtra os sinais
+  normalizados antes do limiar; `majorityWindow` (0 = desligada) aplica maioria à direção depois da permanência mínima.
+  Sem rosto/olho fechado/sinal ausente zeram os filtros.
 - `DirectionCalibrationCollector(Config)` — coleta guiada: centro 2 s, depois cima, baixo, esquerda e direita 1,5 s
   cada; descarta os primeiros 0,5 s de cada alvo; rejeita sem rosto/olhos fechados; mediana por sinal (as duas
   variantes sobre as mesmas amostras); no centro guarda também MAD de cada sinal e medianas de abertura/`eyeBlink`, e
@@ -44,7 +52,7 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   `scoreBlendshapes` a variante de blendshapes não é acompanhada. `results()` = acertos e erros (total, por direção do
   alvo e "lido como") e tempo médio, por variante; só contadores em RAM.
 
-Fora deste recorte: filtros One Euro/EMA e maioria em janela (TK-030), compensação de pose, "melhor olho", modos
+Fora deste recorte: compensação de pose, "melhor olho", modos
 2/3 e só vertical, goldens (TK-032), piscada longa (TK-035).
 
 ## Regras

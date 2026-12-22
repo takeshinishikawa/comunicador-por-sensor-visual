@@ -23,7 +23,12 @@ import kotlin.math.abs
  * - Sem calibração da variante → sempre [Direction.UNKNOWN] (sinais brutos continuam em [lastRawHorizontal] e
  *   [lastRawVertical]).
  *
- * Fora deste recorte: filtros One Euro/EMA (TK-030), compensação de pose, modos 2/3 e só vertical, goldens (TK-032).
+ * - **Filtros opcionais (TK-030), desligados por padrão:** [Config.signalFilter] suaviza os sinais **normalizados**
+ *   (One Euro por tempo ou EMA com rampa por amostra) antes do limiar; [Config.majorityWindow] > 0 aplica maioria em
+ *   janela à direção de saída, depois da permanência mínima. Sem rosto, olho fechado ou sinal ausente zeram os dois.
+ *   Com filtro, [lastNormalizedHorizontal]/[lastNormalizedVertical] mostram o valor filtrado (o que decide).
+ *
+ * Fora deste recorte: compensação de pose, modos 2/3 e só vertical.
  * Uma thread por vez; sem alocação além do [GazeSample] devolvido.
  */
 class CalibratedDirectionEstimator(
@@ -45,12 +50,19 @@ class CalibratedDirectionEstimator(
         val madFactor: Float = AxisCalibration.DEFAULT_MAD_FACTOR,
         /** Critério de olho fechado (relativo ao neutro calibrado; fixo sem referência). */
         val closure: EyeClosure = EyeClosure(),
+        /** Filtro dos sinais normalizados (TK-030); [SignalFilter.NONE] = comportamento sem filtro. */
+        val signalFilter: SignalFilter = SignalFilter.NONE,
+        val oneEuro: OneEuroFilter.Params = OneEuroFilter.Params(),
+        val ema: RampedEma.Params = RampedEma.Params(),
+        /** Tamanho da janela de maioria na direção de saída (quadros); 0 = desligada. */
+        val majorityWindow: Int = 0,
     ) {
         init {
             require(enter > 0f && exit in 0f..enter) { "exit deve ficar entre 0 e enter (> 0)" }
             require(minDwellMillis >= 0) { "minDwellMillis negativo" }
             require(minSpanIris > 0f && minSpanBlendshapes > 0f) { "amplitude mínima deve ser > 0" }
             require(madFactor >= 0f) { "madFactor negativo" }
+            require(majorityWindow >= 0) { "majorityWindow negativo" }
         }
     }
 
@@ -68,6 +80,11 @@ class CalibratedDirectionEstimator(
     private val minSpanH = minSpanHorizontal
     private val minSpanV = minSpanVertical
     private val dwellNanos = config.minDwellMillis * 1_000_000L
+    private val euroH = OneEuroFilter(config.oneEuro)
+    private val euroV = OneEuroFilter(config.oneEuro)
+    private val emaH = RampedEma(config.ema)
+    private val emaV = RampedEma(config.ema)
+    private val majority: MajorityWindow? = if (config.majorityWindow > 0) MajorityWindow(config.majorityWindow) else null
 
     /** `true` se há calibração para a [variant]. */
     val isCalibrated: Boolean get() = cal != null
@@ -94,6 +111,7 @@ class CalibratedDirectionEstimator(
         lastNormalizedHorizontal = Float.NaN
         lastNormalizedVertical = Float.NaN
         lastEyesClosed = false
+        resetFilters()
     }
 
     fun update(f: FaceFeatures): GazeSample {
@@ -110,12 +128,21 @@ class CalibratedDirectionEstimator(
         val closed = DirectionSignals.eyesClosed(f, config.closure, neutralOpenness, neutralBlink)
         lastEyesClosed = closed
         val c = cal ?: return unknown(f)
-        val hn = c.horizontal.normalize(h, minSpanH)
-        val vn = c.vertical.normalize(v, minSpanV)
+        val hRaw = c.horizontal.normalize(h, minSpanH)
+        val vRaw = c.vertical.normalize(v, minSpanV)
+        lastNormalizedHorizontal = hRaw
+        lastNormalizedVertical = vRaw
+        if (closed) return unknown(f)
+        if (hRaw.isNaN() || vRaw.isNaN()) return unknown(f)
+        val hn: Float
+        val vn: Float
+        when (config.signalFilter) {
+            SignalFilter.NONE -> { hn = hRaw; vn = vRaw }
+            SignalFilter.ONE_EURO -> { hn = euroH.filter(hRaw, f.tsNanos); vn = euroV.filter(vRaw, f.tsNanos) }
+            SignalFilter.EMA -> { hn = emaH.filter(hRaw); vn = emaV.filter(vRaw) }
+        }
         lastNormalizedHorizontal = hn
         lastNormalizedVertical = vn
-        if (closed) return unknown(f)
-        if (hn.isNaN() || vn.isNaN()) return unknown(f)
 
         // Histerese: fica na direção atual enquanto o eixo dela seguir ≥ saída, a menos que o outro eixo passe da
         // entrada e fique maior (aí a troca de eixo é liberada).
@@ -151,16 +178,26 @@ class CalibratedDirectionEstimator(
         } else {
             magnitude.coerceIn(0f, 1f)
         }
-        return GazeSample(f.tsNanos, current, confidence, f.qualityFlags)
+        val out = majority?.update(current) ?: current
+        return GazeSample(f.tsNanos, out, confidence, f.qualityFlags)
     }
 
     /** `true` se o último quadro foi lido como olho fechado (para o painel do laboratório). */
     var lastEyesClosed: Boolean = false
         private set
 
+    private fun resetFilters() {
+        euroH.reset()
+        euroV.reset()
+        emaH.reset()
+        emaV.reset()
+        majority?.reset()
+    }
+
     private fun unknown(f: FaceFeatures): GazeSample {
         current = Direction.CENTER
         pending = Direction.CENTER
+        resetFilters()
         if (!f.facePresent) {
             lastNormalizedHorizontal = Float.NaN
             lastNormalizedVertical = Float.NaN
@@ -174,3 +211,6 @@ class CalibratedDirectionEstimator(
             if (variant == SignalVariant.BLENDSHAPES) config.minSpanBlendshapes else config.minSpanIris
     }
 }
+
+/** Filtro dos sinais normalizados do [CalibratedDirectionEstimator] (TK-030). */
+enum class SignalFilter { NONE, ONE_EURO, EMA }
