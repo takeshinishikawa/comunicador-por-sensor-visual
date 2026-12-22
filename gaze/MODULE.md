@@ -52,6 +52,16 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   `scoreBlendshapes` a variante de blendshapes não é acompanhada. `results()` = acertos e erros (total, por direção do
   alvo e "lido como") e tempo médio, por variante; só contadores em RAM.
 
+- `LongBlinkDetector(calibration | neutralOpenness, neutralBlink, Config)` (TK-035) — olhos fechados (mesmo critério
+  relativo ao neutro de `eyesClosed`; fixo sem calibração) por ≥ `minHoldMillis` (500–3.000, **padrão 1.000 ms, a
+  confirmar na F0**) emitem `SwitchEvent(LONG_BLINK, holdMillis)` **ao reabrir**. Sem rosto no meio cancela; fechamento
+  > `maxHoldMillis` (5 s) é descanso e é ignorado; gesto que começa < `refractoryMillis` (1 s) depois do último evento é
+  ignorado; `gapToleranceMillis` (reabertura curta tratada como ruído) vem **desligada** (0): com 100 ms emendou duas
+  piscadas lentas seguidas em 3 falsos/10 min na série de estresse. Contadores para o lab: `closuresEnded`,
+  `lastClosureMillis`, `cancelledByFaceLoss`, `ignoredRefractory`, `ignoredTooLong`, `isClosed`, `currentHoldMillis`.
+  **Taxa de falsos medida (sintético, gerador v1):** 0 em 10 min (129 piscadas naturais de 100–400 ms, sacadas, perdas
+  de rosto; 0 em 60 min/838 piscadas, fora da CI) e 0 em 10 min de estresse com 20% de piscadas lentas (400–800 ms).
+  Otimista: a piscada sintética não tem rampa nem tremulação (ver limitações do gerador); a taxa real sai do TK-036/037.
 - **Goldens de direção (TK-032, `commonTest`)**: `DirectionGoldenTest` passa 5 cenários do gerador sintético (semente
   fixa: sustentadas com piscadas, sacadas, perda de rosto, baixo com piscadas, sem blendshapes) pelas duas variantes,
   sem filtro e com One Euro + maioria 5, e compara a saída em trechos `<letra><ms>` com `DirectionGoldens`. Mudou o
@@ -59,7 +69,7 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   (`GOLDEN nome=valor`); atualize `DirectionGoldens` só com justificativa no PR.
 
 Fora deste recorte: compensação de pose, "melhor olho", modos
-2/3 e só vertical, piscada longa (TK-035).
+2/3 e só vertical.
 
 ## Regras
 - Depende só de `:core`. Aritmética pura, sem alocação por amostra no caminho quente.
