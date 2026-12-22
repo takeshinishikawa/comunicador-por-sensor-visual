@@ -23,6 +23,8 @@ Câmera frontal + MediaPipe Face Landmarker + extração de características + d
 - `camera/FrameGate` (common): 1 quadro em voo, teto de fps (prazo de `1000/fps` ms por quadro admitido, folga de 1/4
   de intervalo para jitter, crédito máximo de 1 intervalo; média nunca passa do alvo), liberação por prazo
   (1 s), descarte de resultado fora de ordem. `camera/FrontCamera` (android): CameraX, `KEEP_ONLY_LATEST`, RGBA_8888.
+  `setTargetRotation` explícito (análise e pré-visualização) com a rotação do display ao ligar, atualizado por
+  `DisplayListener` enquanto ligada (inclui 90° ↔ 270°): o `rotationDegrees` do quadro acompanha retrato e paisagem.
 - `landmarks/LandmarkFrame` (common): representação neutra (arrays reaproveitados) + índices nomeados `FaceMesh`.
   Coordenadas normalizadas pelo quadro de **entrada não girado** (`imageWidth/Height` = bitmap entregue ao MediaPipe) +
   `rotationDegrees` do quadro.

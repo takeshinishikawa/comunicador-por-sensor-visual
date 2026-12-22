@@ -1,7 +1,12 @@
 package io.github.takeshinishikawa.comunicador.vision.camera
 
 import android.content.Context
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Size
+import android.view.Display
+import android.view.Surface
 import android.view.View
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
@@ -27,6 +32,10 @@ import java.util.concurrent.Executor
  * Nada é gravado: o analisador recebe o quadro, converte em RAM e fecha na hora. A resolução só muda ao chamar
  * [start] de novo com outro [PipelineConfig] (nunca sozinha durante a sessão).
  *
+ * Rotação: `setTargetRotation` explícito com a rotação do display atual em [start] (análise e pré-visualização), e
+ * atualizado por `DisplayListener` enquanto ligada (pega também 90° ↔ 270°, que não recria a Activity). Assim a
+ * rotação do quadro analisado (`rotationDegrees`) acompanha a tela em retrato e paisagem.
+ *
  * Threads: [start], [stop] e [previewView] só na thread principal; o analisador roda em [analysisExecutor].
  */
 internal class FrontCamera(
@@ -40,6 +49,8 @@ internal class FrontCamera(
     private var stateSource: CameraInfo? = null
     private var stateObserver: Observer<CameraState>? = null
     private var stopped = false
+    private val displayManager: DisplayManager? = context.getSystemService(DisplayManager::class.java)
+    private var displayListener: DisplayManager.DisplayListener? = null
 
     /** Cada [start] ganha uma geração: um ouvinte de um [start] anterior (troca de modo rápida) não liga nada. */
     private var generation = 0
@@ -84,8 +95,10 @@ internal class FrontCamera(
                         ),
                     )
                     .build()
+                val rotation = currentDisplayRotation()
                 val imageAnalysis = ImageAnalysis.Builder()
                     .setResolutionSelector(selector)
+                    .setTargetRotation(rotation)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .build()
@@ -96,6 +109,7 @@ internal class FrontCamera(
                             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                             .build(),
                     )
+                    .setTargetRotation(rotation)
                     .build()
                 previewUseCase.setSurfaceProvider((previewView as PreviewView).surfaceProvider)
 
@@ -114,6 +128,7 @@ internal class FrontCamera(
                 provider = cameraProvider
                 analysis = imageAnalysis
                 preview = previewUseCase
+                listenToDisplayRotation()
             } catch (e: Exception) {
                 onError(e)
             }
@@ -124,6 +139,7 @@ internal class FrontCamera(
     fun stop() {
         stopped = true
         removeStateObserver()
+        removeDisplayListener()
         analysis?.clearAnalyzer()
         val p = provider
         val a = analysis
@@ -134,6 +150,35 @@ internal class FrontCamera(
         provider = null
         analysis = null
         preview = null
+    }
+
+    /** Rotação do display da pré-visualização (ou do display padrão, se ainda não anexada), em `Surface.ROTATION_*`. */
+    private fun currentDisplayRotation(): Int =
+        previewView.display?.rotation
+            ?: displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+            ?: Surface.ROTATION_0
+
+    private fun listenToDisplayRotation() {
+        removeDisplayListener()
+        val manager = displayManager ?: return
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                val ownId = previewView.display?.displayId ?: Display.DEFAULT_DISPLAY
+                if (displayId != ownId) return
+                val rotation = currentDisplayRotation()
+                analysis?.setTargetRotation(rotation)
+                preview?.setTargetRotation(rotation)
+            }
+        }
+        manager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        displayListener = listener
+    }
+
+    private fun removeDisplayListener() {
+        displayListener?.let { displayManager?.unregisterDisplayListener(it) }
+        displayListener = null
     }
 
     private fun removeStateObserver() {

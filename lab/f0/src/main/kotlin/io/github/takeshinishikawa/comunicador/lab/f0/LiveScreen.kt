@@ -1,14 +1,18 @@
 package io.github.takeshinishikawa.comunicador.lab.f0
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,34 +40,90 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
-import io.github.takeshinishikawa.comunicador.gaze.ProvisionalDirectionEstimator
+import io.github.takeshinishikawa.comunicador.gaze.AxisCalibration
+import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
+import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
+import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
+import io.github.takeshinishikawa.comunicador.gaze.DirectionAccuracyTrial
+import io.github.takeshinishikawa.comunicador.gaze.DirectionSignals
+import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceProbe
 
+/** Resumo do teste de acerto, só exibido (nada é gravado). */
+private data class TrialSummary(
+    val results: List<DirectionAccuracyTrial.VariantResult>,
+    val orientation: String,
+    val mode: String,
+    val resolution: String,
+    val fps: Float,
+    val p50: Float,
+    val p95: Float,
+    val device: String,
+    val calibration: DirectionCalibration?,
+    val discarded: Int,
+    val aborted: Boolean,
+)
+
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, TRIAL, SUMMARY }
+
+/** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
     val features: FaceFeatures? = null,
-    val direction: Direction = Direction.UNKNOWN,
-    val horizontal: Float = Float.NaN,
-    val vertical: Float = Float.NaN,
+    val rawH: Float = Float.NaN,
+    val rawVIris: Float = Float.NaN,
+    val rawVBlend: Float = Float.NaN,
+    val blend: VariantReading = VariantReading(),
+    val iris: VariantReading = VariantReading(),
+    /** Olho fechado pelo critério do estimador (relativo ao neutro calibrado; fixo sem calibração). */
+    val closed: Boolean = false,
 )
+
+private data class VariantReading(
+    val h: Float = Float.NaN,
+    val v: Float = Float.NaN,
+    val direction: Direction = Direction.UNKNOWN,
+)
+
+/** Espera antes de começar a colher o centro (o olhar sai do botão e chega ao ponto). */
+private const val CALIBRATION_LEAD_IN_NANOS = 1_000_000_000L
 
 /**
  * Tela ao vivo do laboratório: pré-visualização da câmera frontal + painel com fps, latência de inferência p50/p95,
- * rosto sim/não, direção provisória (sem calibração) e a ficha do aparelho. Tela sempre ligada (`keepScreenOn`, sem
- * permissão). Nada é gravado.
+ * rosto sim/não, sinais brutos e calibrados por eixo, direção calibrada das duas variantes e a ficha do aparelho.
+ * Tela sempre ligada (`keepScreenOn`, sem permissão). Só as medianas da calibração são gravadas ([CalibrationStore]).
  *
- * Modo leve (TK-039): interruptor que troca para [CameraFeatureSource.LITE_CONFIG] (320×240, teto 15 fps, CPU) para
- * aproximar um aparelho de entrada. A troca cancela a coleta; a nova só liga câmera e Landmarker depois que a anterior
- * desligou por completo (garantido por [CameraFeatureSource]).
+ * Orientação: retrato e paisagem liberados. A rotação vem de [rememberDisplayRotation]; mudar a rotação cancela a
+ * coleta e a nova só liga câmera e Landmarker depois que a anterior desligou por completo (garantido por
+ * [CameraFeatureSource]); os casos de uso da câmera são recriados com a rotação nova. A Activity não é recriada
+ * (`configChanges` no manifesto), então a fonte e o Landmarker nunca ficam duplicados. A calibração é escolhida pela
+ * rotação atual.
+ *
+ * Modo leve (TK-039): interruptor que troca para [CameraFeatureSource.LITE_CONFIG] (320×240, teto 15 fps, CPU).
  */
 @Composable
 fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     val context = LocalContext.current
     val source = remember { CameraFeatureSource(context, lifecycleOwner) }
     val specs = remember { DeviceProbe.read(context.applicationContext) }
+    val store = remember { CalibrationStore(context) }
+    var calibrations by remember { mutableStateOf(store.loadAll()) }
+    val rotation by rememberDisplayRotation()
+    val calibration = calibrations[rotation]
     var lite by remember { mutableStateOf(false) }
-    val estimator = remember { ProvisionalDirectionEstimator() }
+    var mode by remember { mutableStateOf(LabMode.LIVE) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var collector by remember { mutableStateOf<DirectionCalibrationCollector?>(null) }
+    // Calibração incompleta (algum lado FRACO) aguardando decisão: recalibrar, usar mesmo assim ou descartar.
+    var pending by remember { mutableStateOf<Pair<Int, DirectionCalibration>?>(null) }
+    var calibrationStartNanos by remember { mutableStateOf(Long.MIN_VALUE) }
+    var trial by remember { mutableStateOf<DirectionAccuracyTrial?>(null) }
+    var summary by remember { mutableStateOf<TrialSummary?>(null) }
+    val blendEstimator = remember(calibration) { CalibratedDirectionEstimator(calibration, SignalVariant.BLENDSHAPES) }
+    val irisEstimator = remember(calibration) { CalibratedDirectionEstimator(calibration, SignalVariant.IRIS_ONLY) }
+    // A coleta roda num efeito que não recomeça ao calibrar: lê sempre os estimadores da calibração atual.
+    val estimators by rememberUpdatedState(blendEstimator to irisEstimator)
     var reading by remember { mutableStateOf(LiveReading()) }
     var failure by remember { mutableStateOf<String?>(null) }
     val perf by source.perf.collectAsState()
@@ -75,18 +136,102 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         onDispose { view.keepScreenOn = false }
     }
 
-    // Coleta só em STARTED: em STOPPED (app em segundo plano, tela apagada) a coleta é cancelada e a fonte desliga
-    // câmera e Landmarker; ao voltar, uma nova coleta liga tudo de novo.
-    LaunchedEffect(source, lite, lifecycleOwner) {
+    fun startCalibration() {
+        notice = null
+        pending = null
+        calibrationStartNanos = Long.MIN_VALUE
+        collector = DirectionCalibrationCollector()
+        mode = LabMode.CALIBRATING
+    }
+
+    fun saveCalibration(r: Int, result: DirectionCalibration, note: String) {
+        store.save(r, result)
+        calibrations = calibrations + (r to result)
+        notice = note
+    }
+
+    fun onCalibrationFrame(f: FaceFeatures) {
+        val c = collector ?: return
+        if (calibrationStartNanos == Long.MIN_VALUE) calibrationStartNanos = f.tsNanos
+        if (f.tsNanos - calibrationStartNanos < CALIBRATION_LEAD_IN_NANOS) return
+        c.onFrame(f)
+        when (c.state) {
+            DirectionCalibrationCollector.State.DONE -> {
+                val result = c.result ?: return
+                collector = null
+                if (weakSides(result).isEmpty()) {
+                    saveCalibration(rotation, result, "Calibração salva para ${orientationLabel(rotation)}.")
+                    mode = LabMode.LIVE
+                } else {
+                    pending = rotation to result
+                    mode = LabMode.REVIEW
+                }
+            }
+            DirectionCalibrationCollector.State.FAILED -> {
+                notice = "Calibração falhou no alvo ${directionLabel(c.currentTargetOrLast())}: faltaram amostras " +
+                    "(rosto fora ou olhos fechados). Tente de novo."
+                collector = null
+                mode = LabMode.LIVE
+            }
+            DirectionCalibrationCollector.State.RUNNING -> Unit
+        }
+    }
+
+    fun onTrialFrame(tsNanos: Long, blend: Direction, iris: Direction) {
+        val t = trial ?: return
+        t.onFrame(tsNanos, blend, iris)
+        if (t.phase == DirectionAccuracyTrial.Phase.DONE) {
+            summary = TrialSummary(
+                results = t.results(),
+                orientation = orientationLabel(rotation),
+                mode = if (lite) "LEVE" else "padrão",
+                resolution = if (stats.frameWidth > 0) "${stats.frameWidth}×${stats.frameHeight}" else "—",
+                fps = perf.measuredFps,
+                p50 = perf.inferenceP50Millis,
+                p95 = perf.inferenceP95Millis,
+                device = "${specs.manufacturer} ${specs.model}  API ${specs.sdkInt}  SoC ${specs.socManufacturer ?: "?"} " +
+                    "${specs.socModel ?: "?"}  RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  " +
+                    "faixa ${specs.provisionalTier}",
+                calibration = calibrations[rotation],
+                discarded = t.discarded,
+                aborted = t.aborted,
+            )
+            trial = null
+            mode = LabMode.SUMMARY
+        }
+    }
+
+    // Coleta só em STARTED: em STOPPED (segundo plano, tela apagada) a coleta é cancelada e a fonte desliga câmera e
+    // Landmarker; ao voltar, uma nova coleta liga tudo de novo. Também recomeça ao trocar o modo leve ou a rotação.
+    LaunchedEffect(source, lite, rotation, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (mode == LabMode.CALIBRATING || mode == LabMode.TRIAL) {
+                notice = "Interrompido (rotação, modo leve ou app em segundo plano). Refaça."
+                collector = null
+                trial = null
+                mode = LabMode.LIVE
+            }
             failure = null
             reading = LiveReading()
-            estimator.reset()
+            estimators.first.reset()
+            estimators.second.reset()
             source.config = if (lite) CameraFeatureSource.LITE_CONFIG else CameraFeatureSource.DEFAULT_CONFIG
             try {
                 source.features.collect { f ->
-                    val sample = estimator.update(f)
-                    reading = LiveReading(f, sample.direction, estimator.lastHorizontal, estimator.lastVertical)
+                    val (blendEstimator, irisEstimator) = estimators
+                    val b = blendEstimator.update(f)
+                    val i = irisEstimator.update(f)
+                    reading = LiveReading(
+                        features = f,
+                        rawH = if (f.facePresent) DirectionSignals.horizontal(f) else Float.NaN,
+                        rawVIris = if (f.facePresent) DirectionSignals.verticalIris(f) else Float.NaN,
+                        rawVBlend = if (f.facePresent) DirectionSignals.verticalBlendshapes(f) else Float.NaN,
+                        blend = VariantReading(blendEstimator.lastNormalizedHorizontal, blendEstimator.lastNormalizedVertical, b.direction),
+                        iris = VariantReading(irisEstimator.lastNormalizedHorizontal, irisEstimator.lastNormalizedVertical, i.direction),
+                        closed = irisEstimator.lastEyesClosed,
+                    )
+                    if (mode == LabMode.CALIBRATING) onCalibrationFrame(f)
+                    if (mode == LabMode.TRIAL) onTrialFrame(f.tsNanos, b.direction, i.direction)
                 }
             } catch (e: FeatureSourceException) {
                 failure = "Falha: ${e.code.name} (${e.code.code})"
@@ -97,80 +242,350 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { source.previewView }, modifier = Modifier.fillMaxSize())
 
-        val f = reading.features
-        val face = f?.facePresent == true
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .safeDrawingPadding()
-                .padding(8.dp)
-                .background(Color(0xAA000000))
-                .padding(8.dp),
-        ) {
-            val cfg = perf.config
-            val received = if (stats.frameWidth > 0) "${stats.frameWidth}×${stats.frameHeight} rot ${stats.rotationDegrees}°" else "—"
-            Mono(
-                "modo ${if (lite) "LEVE" else "padrão"}  |  pedido ${cfg.width}×${cfg.height}  recebido $received",
-                color = if (lite) Color(0xFFFFD54F) else Color.White,
-            )
-            Mono(
-                "alvo/teto ${cfg.targetFps} fps  |  delegado ${cfg.delegate}  |  blendshapes " +
-                    "${if (cfg.blendshapesEnabled) "sim" else "não"}  |  threads: MediaPipe não expõe",
-            )
-            Mono("fps ${fmt(perf.measuredFps, 1)}  |  inferência p50 ${fmt(perf.inferenceP50Millis, 1)} ms  p95 ${fmt(perf.inferenceP95Millis, 1)} ms")
-            Mono("em voo ${stats.inFlight}  enviados ${stats.admitted}  descartes ocupado ${stats.droppedBusy} taxa ${stats.droppedRate}")
-            Mono("fora de ordem ${stats.outOfOrder}  prazo ${stats.staleReleases}  erros ${stats.errors}  conv. lenta ${stats.bitmapFallbacks}")
-            Mono(
-                "câmera: ${cameraLabel(cameraStatus)}",
-                color = if (cameraStatus.isError) Color(0xFFFF6B6B) else Color.White,
-            )
-            Mono(if (face) "ROSTO: sim" else "ROSTO: não", color = if (face) Color(0xFF7CFC00) else Color(0xFFFF6B6B))
-            if (f != null && face) {
-                Mono("íris x E ${fmt(f.irisLeftX)} D ${fmt(f.irisRightX)}  y E ${fmt(f.irisLeftY)} D ${fmt(f.irisRightY)}")
-                Mono("abertura E ${fmt(f.openLeft)} D ${fmt(f.openRight)}  íris ${fmt(f.irisDiameterPx, 1)} px")
-                Mono("cabeça yaw ${fmt(f.headYaw, 0)}° pitch ${fmt(f.headPitch, 0)}° roll ${fmt(f.headRoll, 0)}° z ${fmt(f.headZ, 0)} cm")
-                Mono("sinal h ${fmt(reading.horizontal)}  v ${fmt(reading.vertical)}  flags ${f.qualityFlags.bits}")
-            }
-            failure?.let { Mono(it, color = Color(0xFFFF6B6B)) }
-        }
-
-        Text(
-            text = directionLabel(reading.direction),
-            color = Color.White,
-            fontSize = 44.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .background(Color(0x88000000))
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-        Mono(
-            "direção PROVISÓRIA, sem calibração: cabeça parada e de frente",
-            modifier = Modifier.align(Alignment.Center).padding(top = 120.dp),
-        )
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .safeDrawingPadding()
-                .padding(8.dp)
-                .background(Color(0xAA000000))
-                .padding(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = lite, onCheckedChange = { lite = it })
-                Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
+            Box(modifier = Modifier.weight(1f)) {
+                MeasurementPanel(
+                    lite = lite, perf = perf, stats = stats, cameraStatus = cameraStatus, reading = reading,
+                    rotation = rotation, calibration = calibration, failure = failure, notice = notice,
+                    modifier = Modifier.align(Alignment.TopStart).verticalScroll(rememberScrollState()),
+                )
+                val primary = primaryReading(reading, calibration)
                 Text(
-                    text = "Modo leve (simula aparelho de entrada — não substitui teste real)",
+                    text = if (calibration == null) "SEM CALIBRAÇÃO" else directionLabel(primary.direction),
                     color = Color.White,
-                    fontSize = 14.sp,
+                    fontSize = if (calibration == null) 22.sp else 40.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .background(Color(0x88000000))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
-            Mono("${specs.manufacturer} ${specs.model}  API ${specs.sdkInt}")
-            Mono("RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  lowRam ${specs.isLowRamDevice}  núcleos ${specs.cpuCores}  máx ${specs.maxCpuFreqKhz?.let { it / 1000 } ?: "?"} MHz")
-            Mono("SoC ${specs.socManufacturer ?: "?"} ${specs.socModel ?: "?"}  faixa provisória ${specs.provisionalTier}")
+            Column(
+                modifier = Modifier.background(Color(0xAA000000)).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { startCalibration() }) { Text(if (calibration == null) "Calibrar" else "Recalibrar") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        enabled = calibration != null,
+                        onClick = {
+                            notice = null
+                            trial = DirectionAccuracyTrial(
+                                seed = System.nanoTime(),
+                                scoreBlendshapes = calibration?.blendshapes != null,
+                            )
+                            mode = LabMode.TRIAL
+                        },
+                    ) { Text("Teste de acerto") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = lite, onCheckedChange = { lite = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Modo leve (simula aparelho de entrada — não substitui teste real)",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                    )
+                }
+                Mono("${specs.manufacturer} ${specs.model}  API ${specs.sdkInt}")
+                Mono("RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  lowRam ${specs.isLowRamDevice}  núcleos ${specs.cpuCores}  máx ${specs.maxCpuFreqKhz?.let { it / 1000 } ?: "?"} MHz")
+                Mono("SoC ${specs.socManufacturer ?: "?"} ${specs.socModel ?: "?"}  faixa provisória ${specs.provisionalTier}")
+            }
+        }
+
+        if (mode == LabMode.CALIBRATING) {
+            val c = collector
+            val waiting = calibrationStartNanos == Long.MIN_VALUE ||
+                (reading.features?.tsNanos ?: Long.MIN_VALUE) - calibrationStartNanos < CALIBRATION_LEAD_IN_NANOS
+            TargetOverlay(target = c?.currentTarget ?: Direction.CENTER, dim = waiting) {
+                Column(modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) {
+                    Mono("Calibração — ${orientationLabel(rotation)}. Cabeça parada; olhe para o ponto.", color = Color(0xFFBBBBBB))
+                    if (c != null) {
+                        Mono(
+                            "alvo ${c.targetIndex + 1}/${c.targets.size} ${directionLabel(c.currentTarget)}  " +
+                                "tentativa ${c.attempt}  ${(c.progress * 100).toInt()}%" +
+                                if (reading.features?.facePresent == true) "" else "  SEM ROSTO",
+                            color = Color(0xFFBBBBBB),
+                        )
+                    }
+                }
+                Button(
+                    onClick = { collector = null; mode = LabMode.LIVE; notice = "Calibração cancelada." },
+                    modifier = Modifier.align(Alignment.BottomStart),
+                ) { Text("Cancelar") }
+            }
+        }
+
+        if (mode == LabMode.TRIAL) {
+            val t = trial
+            val target = t?.currentTarget
+            TargetOverlay(target = target ?: Direction.CENTER, dim = target == null) {
+                if (t != null) {
+                    Column(modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) {
+                        Mono(
+                            "Teste de acerto — ${orientationLabel(rotation)}  alvo ${t.index + 1}/${t.targets.size}" +
+                                (if (t.discarded > 0) "  descartes ${t.discarded}" else "") +
+                                if (reading.features?.facePresent == true) "" else "  SEM ROSTO",
+                            color = Color(0xFFBBBBBB),
+                        )
+                        if (t.awaitingCenter) Mono("Olhe o ponto do centro (o alvo só aparece com CENTRO estável).", color = Color(0xFFFFD54F))
+                    }
+                }
+                Button(
+                    onClick = { trial = null; mode = LabMode.LIVE; notice = "Teste cancelado." },
+                    modifier = Modifier.align(Alignment.BottomStart),
+                ) { Text("Cancelar") }
+            }
+        }
+
+        if (mode == LabMode.REVIEW) {
+            pending?.let { (r, result) ->
+                IncompleteCalibrationScreen(
+                    rotation = r,
+                    weak = weakSides(result),
+                    calibration = result,
+                    onRecalibrate = { startCalibration() },
+                    onUseAnyway = {
+                        saveCalibration(r, result, "Calibração INCOMPLETA salva para ${orientationLabel(r)} (lados FRACO não serão reconhecidos).")
+                        pending = null
+                        mode = LabMode.LIVE
+                    },
+                    onDiscard = {
+                        pending = null
+                        notice = "Calibração descartada."
+                        mode = LabMode.LIVE
+                    },
+                )
+            }
+        }
+
+        if (mode == LabMode.SUMMARY) {
+            summary?.let { TrialSummaryScreen(it, onBack = { mode = LabMode.LIVE }) }
         }
     }
+}
+
+@Composable
+private fun IncompleteCalibrationScreen(
+    rotation: Int,
+    weak: List<String>,
+    calibration: DirectionCalibration,
+    onRecalibrate: () -> Unit,
+    onUseAnyway: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        Column(
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Big("Calibração incompleta — ${orientationLabel(rotation)}", bold = true)
+            Big("Lado(s) FRACO: ${weak.joinToString(", ")}")
+            Big(
+                "O movimento medido nesse lado ficou abaixo do mínimo (ou do ruído do centro): essa direção não será " +
+                    "reconhecida e o teste de acerto ficaria distorcido. Recalibre com a cabeça parada, levando o olhar " +
+                    "até o ponto de cada lado.",
+            )
+            Mono("h      ${axisLabel(calibration.irisOnly.horizontal, IRIS_MIN_SPAN)}")
+            Mono("v íris ${axisLabel(calibration.irisOnly.vertical, IRIS_MIN_SPAN)}")
+            calibration.blendshapes?.let { Mono("v blend ${axisLabel(it.vertical, BLEND_MIN_SPAN)}") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = onRecalibrate) { Text("Recalibrar") }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = onUseAnyway) { Text("Usar mesmo assim") }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = onDiscard) { Text("Descartar") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrialSummaryScreen(s: TrialSummary, onBack: () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        Column(
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Big("Teste de acerto — resultado")
+            Big("orientação ${s.orientation}  |  modo ${s.mode} (${s.resolution})")
+            Big("fps ${fmt(s.fps, 1)}  p50 ${fmt(s.p50, 1)} ms  p95 ${fmt(s.p95, 1)} ms")
+            if (s.aborted) {
+                Big("TESTE INTERROMPIDO: centro instável (${s.discarded} descartes). Resultado parcial — recalibre.", bold = true)
+            } else if (s.discarded > 0) {
+                Big("alvos descartados e repetidos (centro instável): ${s.discarded}")
+            }
+            for (r in s.results) {
+                val name = if (r.variant == SignalVariant.BLENDSHAPES) "BLENDSHAPES" else "SÓ ÍRIS"
+                Big("")
+                Big("$name: ${r.hits}/${r.total} = ${pct(r.hitRate)}", bold = true)
+                Big(
+                    DirectionAccuracyTrial.DIRECTIONS.joinToString("  ") { d ->
+                        "${directionLabel(d)} ${r.hitsByDirection[d] ?: 0}/${r.totalByDirection[d] ?: 0}"
+                    },
+                )
+                Big(
+                    "erros ${r.errors}: " + DirectionAccuracyTrial.DIRECTIONS.joinToString("  ") { d ->
+                        "${directionLabel(d)} ${r.errorsByDirection[d] ?: 0}"
+                    },
+                )
+                if (r.errors > 0) {
+                    Big(
+                        "lido como: " + DirectionAccuracyTrial.DIRECTIONS.filter { (r.errorsTowards[it] ?: 0) > 0 }
+                            .joinToString("  ") { d -> "${directionLabel(d)} ${r.errorsTowards[d]}" },
+                    )
+                }
+                Big(
+                    "tempo médio até acertar ${if (r.meanTimeToHitMillis.isNaN()) "—" else "${r.meanTimeToHitMillis.toInt()} ms"} " +
+                        "(inclui ${DWELL_MILLIS} ms de permanência + ${TRIAL_HOLD_MILLIS} ms de confirmação)",
+                )
+            }
+            if (s.results.none { it.variant == SignalVariant.BLENDSHAPES }) Big("(sem calibração com blendshapes: só íris)")
+            Big("")
+            Mono(s.device)
+            s.calibration?.let { c ->
+                Mono("calib. h      ${axisLabel(c.irisOnly.horizontal, IRIS_MIN_SPAN)}")
+                Mono("calib. v íris ${axisLabel(c.irisOnly.vertical, IRIS_MIN_SPAN)}")
+                c.blendshapes?.let { Mono("calib. v blend ${axisLabel(it.vertical, BLEND_MIN_SPAN)}") }
+            }
+            Mono(
+                "Acerto = direção calibrada estável (0,3 s) igual ao alvo em até 3 s. Erro = direção errada estável " +
+                    "(0,3 s) antes do acerto (por direção do alvo). Alvo só começa com CENTRO estável. Nada foi gravado: " +
+                    "fotografe ou anote.",
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = onBack) { Text("Voltar") }
+        }
+    }
+}
+
+private fun pct(rate: Double): String = if (rate.isNaN()) "—" else "${(rate * 100).toInt()}%"
+
+@Composable
+private fun Big(text: String, bold: Boolean = false) {
+    Text(
+        text = text,
+        color = Color.White,
+        fontSize = 16.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+    )
+}
+
+@Composable
+private fun MeasurementPanel(
+    lite: Boolean,
+    perf: io.github.takeshinishikawa.comunicador.core.model.PerfState,
+    stats: io.github.takeshinishikawa.comunicador.vision.PipelineStats,
+    cameraStatus: CameraStatus,
+    reading: LiveReading,
+    rotation: Int,
+    calibration: DirectionCalibration?,
+    failure: String?,
+    notice: String?,
+    modifier: Modifier = Modifier,
+) {
+    val f = reading.features
+    val face = f?.facePresent == true
+    Column(modifier = modifier.background(Color(0xAA000000)).padding(8.dp)) {
+        val cfg = perf.config
+        val received = if (stats.frameWidth > 0) "${stats.frameWidth}×${stats.frameHeight} rot ${stats.rotationDegrees}°" else "—"
+        Mono(
+            "modo ${if (lite) "LEVE" else "padrão"}  |  pedido ${cfg.width}×${cfg.height}  recebido $received",
+            color = if (lite) Color(0xFFFFD54F) else Color.White,
+        )
+        Mono("alvo/teto ${cfg.targetFps} fps  |  delegado ${cfg.delegate}  |  blendshapes ${if (cfg.blendshapesEnabled) "sim" else "não"}")
+        Mono("fps ${fmt(perf.measuredFps, 1)}  |  inferência p50 ${fmt(perf.inferenceP50Millis, 1)} ms  p95 ${fmt(perf.inferenceP95Millis, 1)} ms")
+        Mono("em voo ${stats.inFlight}  enviados ${stats.admitted}  descartes ocupado ${stats.droppedBusy} taxa ${stats.droppedRate}")
+        Mono("fora de ordem ${stats.outOfOrder}  prazo ${stats.staleReleases}  erros ${stats.errors}  conv. lenta ${stats.bitmapFallbacks}")
+        Mono("câmera: ${cameraLabel(cameraStatus)}", color = if (cameraStatus.isError) Color(0xFFFF6B6B) else Color.White)
+        Mono(
+            "orientação ${orientationLabel(rotation)}  |  calibração ${calibrationLabel(calibration)}",
+            color = if (calibration == null) Color(0xFFFFD54F) else Color.White,
+        )
+        Mono(if (face) "ROSTO: sim" else "ROSTO: não", color = if (face) Color(0xFF7CFC00) else Color(0xFFFF6B6B))
+        if (f != null && face) {
+            Mono("abertura E ${fmt(f.openLeft)} D ${fmt(f.openRight)}  íris ${fmt(f.irisDiameterPx, 1)} px  flags ${f.qualityFlags.bits}")
+            Mono("cabeça yaw ${fmt(f.headYaw, 0)}° pitch ${fmt(f.headPitch, 0)}° roll ${fmt(f.headRoll, 0)}° z ${fmt(f.headZ, 0)} cm")
+            Mono("bruto   h ${fmt(reading.rawH, 3)}  v íris ${fmt(reading.rawVIris, 3)}  v blend ${fmt(reading.rawVBlend, 3)}")
+            Mono(
+                "piscada E ${fmt(f.eyeBlinkLeft)} D ${fmt(f.eyeBlinkRight)}  olho fechado ${if (reading.closed) "SIM" else "não"}  " +
+                    closureLabel(calibration),
+                color = if (reading.closed) Color(0xFFFFD54F) else Color.White,
+            )
+        }
+        if (calibration != null) {
+            Mono("calib. blend  h ${fmt(reading.blend.h)}  v ${fmt(reading.blend.v)}  → ${directionLabel(reading.blend.direction)}")
+            Mono("calib. íris   h ${fmt(reading.iris.h)}  v ${fmt(reading.iris.v)}  → ${directionLabel(reading.iris.direction)}")
+            Mono("h      ${axisLabel(calibration.irisOnly.horizontal, IRIS_MIN_SPAN)}")
+            Mono("v íris ${axisLabel(calibration.irisOnly.vertical, IRIS_MIN_SPAN)}")
+            calibration.blendshapes?.let { Mono("v blend ${axisLabel(it.vertical, BLEND_MIN_SPAN)}") }
+        }
+        notice?.let { Mono(it, color = Color(0xFF80D8FF)) }
+        failure?.let { Mono(it, color = Color(0xFFFF6B6B)) }
+    }
+}
+
+private val IRIS_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanIris
+private val BLEND_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanBlendshapes
+private val DWELL_MILLIS = CalibratedDirectionEstimator.Config().minDwellMillis
+private val TRIAL_HOLD_MILLIS = DirectionAccuracyTrial.Config().holdMillis
+private val CLOSURE = CalibratedDirectionEstimator.Config().closure
+
+/**
+ * Lados da calibração que não serão reconhecidos (amplitude abaixo do mínimo efetivo, que considera a MAD do neutro).
+ * Vazio = calibração completa.
+ */
+private fun weakSides(c: DirectionCalibration): List<String> = buildList {
+    val h = c.irisOnly.horizontal
+    val hMin = h.minSpanFor(IRIS_MIN_SPAN)
+    if (!h.negativeUsable(hMin)) add("ESQUERDA")
+    if (!h.positiveUsable(hMin)) add("DIREITA")
+    fun vertical(a: AxisCalibration, base: Float, name: String) {
+        val m = a.minSpanFor(base)
+        if (!a.positiveUsable(m)) add("CIMA ($name)")
+        if (!a.negativeUsable(m)) add("BAIXO ($name)")
+    }
+    vertical(c.irisOnly.vertical, IRIS_MIN_SPAN, "íris")
+    c.blendshapes?.let { vertical(it.vertical, BLEND_MIN_SPAN, "blend") }
+}
+
+/** Referência do critério de olho fechado (relativo ao neutro calibrado ou limite fixo). */
+private fun closureLabel(c: DirectionCalibration?): String {
+    val open = c?.neutralOpenness ?: Float.NaN
+    val blink = c?.neutralBlink ?: Float.NaN
+    if (!open.isFinite() && !blink.isFinite()) {
+        return "(fixo: abertura < ${fmt(CLOSURE.fixedOpenness)} ou piscada > ${fmt(CLOSURE.fixedBlink)})"
+    }
+    val parts = buildList {
+        if (open.isFinite()) add("abertura < ${fmt(CLOSURE.opennessRatio * open)}")
+        if (blink.isFinite()) add("piscada > ${fmt(CLOSURE.blinkThreshold(blink))}")
+    }
+    return "(relativo: ${parts.joinToString(" e ")})"
+}
+
+/** Variante principal: blendshapes quando calibrados e presentes no quadro; senão só íris. */
+private fun primaryReading(r: LiveReading, calibration: DirectionCalibration?): VariantReading =
+    if (calibration?.blendshapes != null && r.features?.hasBlendshapes == true) r.blend else r.iris
+
+private fun DirectionCalibrationCollector.currentTargetOrLast(): Direction = targets[targetIndex]
+
+private fun calibrationLabel(c: DirectionCalibration?): String = when {
+    c == null -> "NÃO (toque Calibrar)"
+    c.blendshapes != null -> "sim (blend + íris)"
+    else -> "sim (só íris)"
+}
+
+/** Neutro e extremos de um eixo; avisa lado com amplitude pequena demais (mínimo efetivo, com a MAD do neutro). */
+private fun axisLabel(a: AxisCalibration, baseMinSpan: Float): String {
+    val minSpan = a.minSpanFor(baseMinSpan)
+    val warn = buildString {
+        if (!a.negativeUsable(minSpan)) append("  − FRACO")
+        if (!a.positiveUsable(minSpan)) append("  + FRACO")
+    }
+    return "neutro ${fmt(a.neutral, 3)} (MAD ${fmt(a.neutralMad, 4)})  −${fmt(a.negative, 3)}  +${fmt(a.positive, 3)}$warn"
 }
 
 private fun cameraLabel(s: CameraStatus): String = when (s) {
@@ -185,7 +600,7 @@ private fun cameraLabel(s: CameraStatus): String = when (s) {
     CameraStatus.ERROR -> "ERRO (o sistema tenta reabrir)"
 }
 
-private fun directionLabel(d: Direction): String = when (d) {
+internal fun directionLabel(d: Direction): String = when (d) {
     Direction.CENTER -> "CENTRO"
     Direction.LEFT -> "ESQUERDA"
     Direction.RIGHT -> "DIREITA"
@@ -194,9 +609,9 @@ private fun directionLabel(d: Direction): String = when (d) {
     Direction.UNKNOWN -> "—"
 }
 
-private fun fmt(v: Float, decimals: Int = 2): String = if (v.isNaN()) "—" else "%.${decimals}f".format(v)
+internal fun fmt(v: Float, decimals: Int = 2): String = if (v.isNaN()) "—" else "%.${decimals}f".format(v)
 
 @Composable
-private fun Mono(text: String, modifier: Modifier = Modifier, color: Color = Color.White) {
-    Text(text = text, color = color, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = modifier)
+internal fun Mono(text: String, modifier: Modifier = Modifier, color: Color = Color.White) {
+    Text(text = text, color = color, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = modifier)
 }

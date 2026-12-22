@@ -5,13 +5,47 @@
 ## Responsabilidade
 Transformar `FaceFeatures` em direção do olhar e posição na grade: estimadores, filtros (One Euro/EMA), deriva, piscada longa, calibração/validação e qualidade do sinal com histerese.
 
-## API pública (L03)
-- `ProvisionalDirectionEstimator` — **provisório** até o L04: direção sem calibração por limiar + histerese
-  (horizontal pela íris anatômica; vertical por `eyeLookUp − eyeLookDown`, ou íris sem blendshapes). Só para o lab.
+## API pública (L04, recorte)
+- `SignalVariant { BLENDSHAPES, IRIS_ONLY }` e `DirectionSignals` — sinais brutos sem calibração: horizontal = média da
+  íris x nas duas variantes; vertical = `(eyeLookUp L+R − eyeLookDown L+R)/2` (BLENDSHAPES) ou média da íris y
+  (IRIS_ONLY). `eyesClosed(f, EyeClosure, neutralOpenness, neutralBlink)`: com o neutro calibrado, fechado só se as
+  duas aberturas < `0,5 × abertura do neutro` **e** os dois `eyeBlink` > `neutro + 0,6 × (1 − neutro)` (só o critério
+  disponível, se faltar blendshape/abertura) — olhar para baixo abaixa a pálpebra e sobe `eyeBlink` sem ser piscada;
+  sem neutro, limites fixos (abertura < 0,10 ou `eyeBlink` > 0,55).
+- `AxisCalibration(neutral, positive, negative, neutralMad)` — medianas no centro e nos dois extremos do eixo (positive
+  = alvo à direita/em cima) e MAD do sinal no centro (ruído do neutro). `minSpanFor(base)` = `max(base, 3 × MAD)`
+  (só `base` sem MAD): lado menor que o ruído do neutro não conta. `normalize` = `(bruto − neutro)` dividido pela amplitude **do lado** correspondente: 0 no neutro,
+  ±1 no extremo. Independe da convenção de sinal do bruto. Lado com amplitude < mínimo (ou do mesmo lado do outro e
+  menor) é inutilizável → 0.
+- `VariantCalibration(horizontal, vertical)` e `DirectionCalibration(blendshapes?, irisOnly, neutralOpenness,
+  neutralBlink)` — as duas últimas são medianas da abertura e do `eyeBlink` no centro (referência de olho fechado). Uma calibração **por
+  orientação da tela** (quem guarda escolhe pela orientação; o neutro muda com a posição da câmera). `blendshapes` nulo
+  se a coleta não teve blendshapes.
+- `CalibratedDirectionEstimator(calibration, variant, Config)` — sinal normalizado, limiar de entrada 0,5 e saída 0,3
+  (frações do extremo), eixo de maior módulo vence; a histerese libera a troca de eixo quando o outro eixo passa da
+  entrada e fica maior que o atual; permanência mínima de 150 ms para qualquer troca (inclusive voltar ao centro).
+  Amplitude mínima por lado `max(0,005 íris | 0,03 blend, 3 × MAD do neutro)` (`minSpanHorizontal`/`minSpanVertical`);
+  olho fechado relativo ao neutro (`lastEyesClosed`). Sem rosto, olhos fechados, sinal ausente ou sem calibração da variante → `UNKNOWN`. Expõe sinais brutos e
+  normalizados (`lastRaw*`, `lastNormalized*`) para o laboratório.
+- `DirectionCalibrationCollector(Config)` — coleta guiada: centro 2 s, depois cima, baixo, esquerda e direita 1,5 s
+  cada; descarta os primeiros 0,5 s de cada alvo; rejeita sem rosto/olhos fechados; mediana por sinal (as duas
+  variantes sobre as mesmas amostras); no centro guarda também MAD de cada sinal e medianas de abertura/`eyeBlink`, e
+  dos alvos seguintes em diante "olho fechado" é relativo a esse neutro (o alvo de baixo não perde amostras por causa
+  da pálpebra); refaz o alvo com < 8 amostras, até 3 tentativas (depois `FAILED`). Tempo pelos
+  `tsNanos`; só agregados em `result`.
+- `DirectionAccuracyTrial(seed, scoreBlendshapes, Config)` — teste de acerto (TK-033 simplificado): 5 alvos de cada
+  direção embaralhados **sem o mesmo alvo duas vezes seguidas**, descanso no centro antes de cada um (2 s o primeiro,
+  1 s os demais), até 3 s por alvo. O alvo só aparece depois do descanso **e** de CENTRO estável por 0,3 s (todas as
+  variantes pontuadas); sem isso em 3 s extras, o alvo é descartado e repetido (`discarded`); com 10 descartes o teste
+  termina como `aborted` (resultado parcial). Acerto = direção calibrada igual ao alvo por 0,3 s sem interrupção; tempo
+  até acertar inclui esses 0,3 s e a permanência de 150 ms do estimador. **Erro** = antes do acerto, direção errada
+  (não centro) estável por 0,3 s — no máximo um por alvo e variante, guardando para onde foi lido. As duas variantes
+  são pontuadas sobre os mesmos quadros e o alvo só avança quando todas acertaram ou deu o tempo; sem
+  `scoreBlendshapes` a variante de blendshapes não é acompanhada. `results()` = acertos e erros (total, por direção do
+  alvo e "lido como") e tempo médio, por variante; só contadores em RAM.
 
-## API pública prevista
-- Estimadores de direção e de grade que consomem `FaceFeatures` e emitem `GazeSample`/`Direction`.
-- Calibração (`CalibrationModel`) e indicador de qualidade do sinal.
+Fora deste recorte: filtros One Euro/EMA e maioria em janela (TK-030), compensação de pose, "melhor olho", modos
+2/3 e só vertical, goldens (TK-032), piscada longa (TK-035).
 
 ## Regras
 - Depende só de `:core`. Aritmética pura, sem alocação por amostra no caminho quente.

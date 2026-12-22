@@ -21,7 +21,9 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:screenOrientation="portrait">
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
+            <!-- Retrato e paisagem liberados (teste de orientação de uso). configChanges: a rotação não recria a Activity;
+                 a tela ao vivo recria só a sessão da câmera, de forma controlada (nunca dois Landmarkers). -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -6,11 +6,35 @@
 Bancada da Fase 0: prova técnica no aparelho (fps, p95, RAM, térmica, 1ª sílaba, acerto de direção) usando
 `:vision`, `:gaze`, `:g2p` e `:voice`.
 
-Hoje (L03, TK-028 recortado): uma tela ao vivo — pede a câmera (explica, trata negação e "não perguntar de
-novo" com atalho para as configurações), mostra a pré-visualização frontal e um painel com fps, latência de inferência
-p50/p95, rosto sim/não, contadores do pipeline (em voo, descartes, fora de ordem, erros), íris/abertura/pose, direção
-**provisória sem calibração** e a ficha do aparelho (TK-038). Tela sempre ligada (`keepScreenOn`, sem permissão);
-retrato fixo. Interruptor **Modo leve** (TK-039, ver abaixo). Fica para depois: menu de experimentos, `AggregateCsvExporter`, `GRAVADOR_FFS = false`.
+Hoje (L03 + L04 parcial): uma tela ao vivo — pede a câmera (explica, trata negação e "não perguntar de novo" com
+atalho para as configurações), mostra a pré-visualização frontal e um painel com fps, latência de inferência p50/p95,
+rosto sim/não, contadores do pipeline (em voo, descartes, fora de ordem, erros), abertura/pose, **orientação e se há
+calibração**, **sinais brutos** (h, v íris, v blend), **sinais calibrados e direção das duas variantes** (blend e só
+íris), **`eyeBlink` dos dois olhos e se o quadro conta como olho fechado** (com o limiar usado: relativo ao neutro
+calibrado ou fixo), neutro (com MAD)/extremos de cada eixo (com aviso `FRACO` em lado de amplitude abaixo do mínimo
+efetivo, que considera o ruído do neutro) e a ficha do aparelho (TK-038).
+A direção grande (canto superior direito) é a da variante principal: blendshapes quando calibrados, senão só íris.
+Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (TK-039, ver abaixo). Fica para depois:
+menu de experimentos, `AggregateCsvExporter`, `GRAVADOR_FFS = false`.
+
+## Orientação (retrato e paisagem)
+Sem `screenOrientation`: gira com o aparelho (rotação automática ligada). `configChanges` no manifesto: girar **não
+recria a Activity**; a tela lê a rotação por `DisplayListener` (pega também 90° ↔ 270°, que não muda a configuração),
+cancela a coleta e abre uma nova, que só liga câmera e Landmarker depois que a anterior desligou por completo (mesma
+garantia da troca de modo leve); os casos de uso da câmera são recriados com a rotação nova, com `setTargetRotation`
+explícito pela rotação do display (e atualizado por `DisplayListener` em `:vision` enquanto a câmera está ligada). Girar durante a
+calibração a interrompe (refaça).
+
+## Calibração de direção (botão Calibrar/Recalibrar)
+Fundo preto, cabeça parada: 1 s para achar o ponto (cinza), depois `DirectionCalibrationCollector` de `:gaze` — centro
+2 s, cima, baixo, esquerda e direita 1,5 s cada (ponto junto à borda da área segura), descarta 0,5 s de cada alvo,
+mediana dos sinais das duas variantes, rejeita sem rosto/olhos fechados (relativo ao centro do 2º alvo em diante) e
+refaz o alvo se faltar amostra (até 3 tentativas). **Calibração incompleta** (algum lado `FRACO`: esquerda, direita,
+cima ou baixo de uma variante) não é salva direto: a tela avisa quais lados e oferece **Recalibrar**, **Usar mesmo
+assim** ou **Descartar**. Guardada **por rotação** (0°, 90°, 180°, 270°) em `SharedPreferences` (`CalibrationStore`,
+versão 2): só agregados — medianas, MAD do neutro por eixo e abertura/`eyeBlink` do centro (até 14 números por
+rotação), nunca séries nem quadros; `allowBackup=false`. Calibrações da versão anterior são ignoradas (recalibre). A
+mesma calibração vale para os modos padrão e leve.
 
 ## Modo leve (TK-039)
 Interruptor na tela ao vivo: "Modo leve (simula aparelho de entrada — não substitui teste real)". O dono só tem
@@ -42,6 +66,23 @@ Nenhuma (app final). Telas de painel de medição nos próximos lotes.
 `face_landmarker.task` (MediaPipe, float16 v1, Apache-2.0) é baixado **no build** pela tarefa
 `downloadFaceLandmarkerModel` (URL versionada + SHA-256 conferido), entra como asset gerado sem compressão
 (`noCompress += "task"`) e nunca vai para o git (`.gitignore`). O app nunca baixa nada.
+
+## Teste de acerto (botão Teste de acerto, só com calibração na rotação atual)
+`DirectionAccuracyTrial` de `:gaze`: 20 alvos (5 de cada direção, ordem embaralhada sem repetir o mesmo seguido),
+ponto cinza no centro para descansar antes de cada alvo; o alvo só aparece com CENTRO estável por 0,3 s (a tela pede
+"olhe o ponto do centro"; sem centro em 3 s o alvo é descartado e repetido, 10 descartes interrompem o teste), alvo
+branco/vermelho por até 3 s. Acerto = direção calibrada estável (0,3 s) igual ao alvo; erro = direção errada estável
+(0,3 s) antes do acerto; as duas variantes (blendshapes e só íris) são pontuadas nos mesmos quadros. Ao fim, uma tela
+de resultado para fotografar ou anotar: % total e por direção, **erros por direção do alvo e "lido como"** e tempo
+médio até acertar (inclui 150 ms de permanência + 0,3 s de confirmação) de cada variante, descartes (ou aviso de
+teste interrompido), orientação, modo (padrão/leve) e resolução recebida, fps/p50/p95 no fim, ficha do aparelho e
+neutro/extremos da calibração. **Nada é gravado**; ao
+sair da tela o resultado some. Girar, trocar o modo leve ou ir para segundo plano interrompe o teste.
+
+## Como testar (calibração)
+Com o celular num suporte, calibrar em retrato, girar para paisagem (o painel mostra a orientação e "calibração NÃO"),
+calibrar de novo, voltar para retrato: a calibração de retrato volta sozinha. Olhar o centro deve dar CENTRO nas duas.
+Depois, o teste de acerto em cada orientação (roteiro completo no PR do L04).
 
 ## Como testar
 `./gradlew :lab:f0:assembleDebug` e `scripts/check-permissions`. No aparelho: abrir o lab, anotar fps e p50/p95 no modo padrão por
