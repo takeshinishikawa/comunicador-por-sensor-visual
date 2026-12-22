@@ -61,9 +61,18 @@ Nenhuma (app final). Telas de painel de medição nos próximos lotes.
 `downloadFaceLandmarkerModel` (URL versionada + SHA-256 conferido), entra como asset gerado sem compressão
 (`noCompress += "task"`) e nunca vai para o git (`.gitignore`). O app nunca baixa nada.
 
+## Teste de acerto (botão Teste de acerto, só com calibração na rotação atual)
+`DirectionAccuracyTrial` de `:gaze`: 20 alvos (5 de cada direção, ordem embaralhada), ponto cinza no centro para
+descansar antes de cada alvo, alvo branco/vermelho por até 3 s. Acerto = direção calibrada estável (0,3 s) igual ao
+alvo; as duas variantes (blendshapes e só íris) são pontuadas nos mesmos quadros. Ao fim, uma tela de resultado para
+fotografar ou anotar: % total e por direção e tempo médio até acertar de cada variante, orientação, modo (padrão/leve)
+e resolução recebida, fps/p50/p95 no fim, ficha do aparelho e neutro/extremos da calibração. **Nada é gravado**; ao
+sair da tela o resultado some. Girar, trocar o modo leve ou ir para segundo plano interrompe o teste.
+
 ## Como testar (calibração)
 Com o celular num suporte, calibrar em retrato, girar para paisagem (o painel mostra a orientação e "calibração NÃO"),
 calibrar de novo, voltar para retrato: a calibração de retrato volta sozinha. Olhar o centro deve dar CENTRO nas duas.
+Depois, o teste de acerto em cada orientação (roteiro completo no PR do L04).
 
 ## Como testar
 `./gradlew :lab:f0:assembleDebug` e `scripts/check-permissions`. No aparelho: abrir o lab, anotar fps e p50/p95 no modo padrão por

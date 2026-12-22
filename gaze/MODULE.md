@@ -24,6 +24,11 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   cada; descarta os primeiros 0,5 s de cada alvo; rejeita sem rosto/olhos fechados; mediana por sinal (as duas
   variantes sobre as mesmas amostras); refaz o alvo com < 8 amostras, até 3 tentativas (depois `FAILED`). Tempo pelos
   `tsNanos`; só agregados em `result`.
+- `DirectionAccuracyTrial(seed, scoreBlendshapes, Config)` — teste de acerto (TK-033 simplificado): 5 alvos de cada
+  direção embaralhados, descanso no centro antes de cada um (2 s o primeiro, 1 s os demais), até 3 s por alvo. Acerto =
+  direção calibrada igual ao alvo por 0,3 s sem interrupção; tempo até acertar inclui esses 0,3 s. As duas variantes
+  são pontuadas sobre os mesmos quadros e o alvo só avança quando todas acertaram ou deu o tempo. `results()` = acertos
+  total e por direção e tempo médio, por variante; só contadores em RAM.
 
 Fora deste recorte: filtros One Euro/EMA e maioria em janela (TK-030), compensação de pose, "melhor olho", modos
 2/3 e só vertical, goldens (TK-032), piscada longa (TK-035).
