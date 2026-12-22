@@ -75,9 +75,15 @@ branco/vermelho por até 3 s. Acerto = direção calibrada estável (0,3 s) igua
 (0,3 s) antes do acerto; as duas variantes (blendshapes e só íris) são pontuadas nos mesmos quadros. Ao fim, uma tela
 de resultado para fotografar ou anotar: % total e por direção, **erros por direção do alvo e "lido como"** e tempo
 médio até acertar (inclui 150 ms de permanência + 0,3 s de confirmação) de cada variante, descartes (ou aviso de
-teste interrompido), orientação, modo (padrão/leve) e resolução recebida, fps/p50/p95 no fim, ficha do aparelho e
+teste interrompido), orientação, modo (padrão/leve) e resolução pedida/recebida, fps/p50/p95 no fim, ficha do aparelho e
 neutro/extremos da calibração. **Nada é gravado**; ao
 sair da tela o resultado some. Girar, trocar o modo leve ou ir para segundo plano interrompe o teste.
+
+## Resolução dos testes (TK-042)
+Seletor **Resolução 640×480 / 480×360** na tela ao vivo (só no modo padrão; o modo leve usa 320×240). Trocar recomeça
+a coleta (nunca muda durante um teste: os testes são interrompidos por troca, como na rotação). Os resumos do teste de
+acerto e do teste de piscada mostram **pedido e recebido**, com aviso quando a câmera entregou outra resolução (a
+câmera escolhe a suportada mais próxima; 480×360 pode não existir e virar 640×480 — confira no resumo).
 
 ## Teste de piscada (botão Teste de piscada, TK-036)
 `LongBlinkTrial` de `:gaze` sobre o `LongBlinkDetector` (olho fechado relativo ao neutro calibrado da rotação atual;
@@ -90,7 +96,7 @@ mínima **700/1.000/1.500 ms** (padrão 1.000, a confirmar na F0) e **10 ou 20 p
 plano encerra e mostra o resumo parcial. Resumo exibido (fotografe ou anote): falsos e **falsos por 10 min** (meta ≤ 1;
 marcado como extrapolado se a fase natural durou menos), tempo sem rosto, histograma agregado das durações,
 acertos/pedidos, perdas, falsos na fase de pedidos, reação média/mín/máx, fechamento médio, cancelados por perda de
-rosto, orientação, modo, resolução recebida, fps/p50/p95 e ficha do aparelho. **Nada é gravado** (sem CSV nesta
+rosto, orientação, modo, resolução pedida/recebida, fps/p50/p95 e ficha do aparelho. **Nada é gravado** (sem CSV nesta
 versão).
 
 ## Como testar (calibração)

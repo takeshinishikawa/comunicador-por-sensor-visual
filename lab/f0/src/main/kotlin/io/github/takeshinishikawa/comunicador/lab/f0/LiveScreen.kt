@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -114,6 +115,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     val rotation by rememberDisplayRotation()
     val calibration = calibrations[rotation]
     var lite by remember { mutableStateOf(false) }
+    var resolution by remember { mutableStateOf(LabResolution.VGA) }
     var mode by remember { mutableStateOf(LabMode.LIVE) }
     var notice by remember { mutableStateOf<String?>(null) }
     var collector by remember { mutableStateOf<DirectionCalibrationCollector?>(null) }
@@ -189,7 +191,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 results = t.results(),
                 orientation = orientationLabel(rotation),
                 mode = if (lite) "LEVE" else "padrão",
-                resolution = if (stats.frameWidth > 0) "${stats.frameWidth}×${stats.frameHeight}" else "—",
+                resolution = resolutionLine(pipelineConfigFor(lite, resolution), stats.frameWidth, stats.frameHeight),
                 fps = perf.measuredFps,
                 p50 = perf.inferenceP50Millis,
                 p95 = perf.inferenceP95Millis,
@@ -210,7 +212,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         blinkResult = t.summary() to BlinkTestMeta(
             orientation = orientationLabel(rotation),
             mode = if (lite) "LEVE" else "padrão",
-            resolution = if (stats.frameWidth > 0) "${stats.frameWidth}×${stats.frameHeight}" else "—",
+            resolution = resolutionLine(pipelineConfigFor(lite, resolution), stats.frameWidth, stats.frameHeight),
             fps = perf.measuredFps,
             p50 = perf.inferenceP50Millis,
             p95 = perf.inferenceP95Millis,
@@ -229,7 +231,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
 
     // Coleta só em STARTED: em STOPPED (segundo plano, tela apagada) a coleta é cancelada e a fonte desliga câmera e
     // Landmarker; ao voltar, uma nova coleta liga tudo de novo. Também recomeça ao trocar o modo leve ou a rotação.
-    LaunchedEffect(source, lite, rotation, lifecycleOwner) {
+    LaunchedEffect(source, lite, resolution, rotation, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (mode == LabMode.CALIBRATING || mode == LabMode.TRIAL) {
                 notice = "Interrompido (rotação, modo leve ou app em segundo plano). Refaça."
@@ -242,7 +244,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             reading = LiveReading()
             estimators.first.reset()
             estimators.second.reset()
-            source.config = if (lite) CameraFeatureSource.LITE_CONFIG else CameraFeatureSource.DEFAULT_CONFIG
+            source.config = pipelineConfigFor(lite, resolution)
             try {
                 source.features.collect { f ->
                     val (blendEstimator, irisEstimator) = estimators
@@ -318,6 +320,20 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         color = Color.White,
                         fontSize = 13.sp,
                     )
+                }
+                // Resolução dos testes (TK-042): só no modo padrão e fora de teste (troca recomeça a coleta).
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Resolução", color = Color.White, fontSize = 13.sp)
+                    LabResolution.entries.forEach { r ->
+                        Spacer(Modifier.width(8.dp))
+                        val enabled = !lite && mode == LabMode.LIVE
+                        if (r == resolution) {
+                            Button(enabled = enabled, onClick = {}) { Text(r.label) }
+                        } else {
+                            OutlinedButton(enabled = enabled, onClick = { resolution = r }) { Text(r.label) }
+                        }
+                    }
+                    if (lite) Text("  (modo leve: 320×240)", color = Color(0xFFFFD54F), fontSize = 12.sp)
                 }
                 Mono("${specs.manufacturer} ${specs.model}  API ${specs.sdkInt}")
                 Mono("RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  lowRam ${specs.isLowRamDevice}  núcleos ${specs.cpuCores}  máx ${specs.maxCpuFreqKhz?.let { it / 1000 } ?: "?"} MHz")
