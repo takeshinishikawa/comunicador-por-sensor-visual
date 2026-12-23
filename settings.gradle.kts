@@ -48,6 +48,8 @@ include(":core")
 include(":core:testing")
 include(":gaze")
 include(":g2p")
+// Ferramenta JVM de desenvolvimento (fora do APK): replay de .ffs (TK-067).
+include(":tools:replay")
 if (hasAndroidSdk) {
     include(":vision")
     include(":voice")
@@ -55,5 +57,5 @@ if (hasAndroidSdk) {
 } else {
     // Raiz sem o Android Gradle Plugin (build.gradle.kts declara AGP com `apply false`).
     rootProject.buildFileName = "build.jvm.gradle.kts"
-    logger.lifecycle("Android SDK não encontrado: só módulos puros (:core, :core:testing, :gaze, :g2p), sem alvo Android.")
+    logger.lifecycle("Android SDK não encontrado: só módulos puros (:core, :core:testing, :gaze, :g2p) e :tools:replay, sem alvo Android.")
 }
