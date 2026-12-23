@@ -18,8 +18,10 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
   `SPEECH_ENGINE_FALLBACK`, `SPEECH_FAILED` (só códigos e números).
 - `SystemVoicePolicy.choose(vozes)` (L07b) → `SystemVoiceChoice` (`Offline(voz)`, `OnlyNetworkOrNotInstalled`,
   `NoPortuguese`) sobre `SystemVoiceInfo` (nome, idioma/país como o motor informa — `pt`/`por`, `BR`/`BRA` —, precisa de
-  rede, não instalada, qualidade, latência). Só aceita **pt-BR** (ou `pt` sem país) **instalada e sem rede**; pt-PT
-  fica fora. Desempate: pt-BR antes de `pt`, maior qualidade, menor latência, nome.
+  rede, não instalada, qualidade, latência, "apelido", recurso de rede). Só aceita **pt-BR** (ou `pt` sem país)
+  **instalada, sem rede e não "apelido"** (Google `pt-BR-language`/`legacySetLanguageVoice`: o motor decide a voz real);
+  pt-PT fica fora. Desempate: pt-BR antes de `pt`, sem recurso de rede (`networkTimeoutMs`) antes de com, maior
+  qualidade, menor latência, nome. `isUsable` é reconferido antes de cada fala.
 - `speechChainOrder(systemOffline, embeddedAvailable)` → ordem da cadeia: **voz do sistema offline → embutida → texto +
   bipe**; sem voz do sistema offline ela **sai** (embutida → texto + bipe). `orderEngines(ordem, motores)` monta a lista.
 - `EmbeddedVoice` / `EmbeddedVoices` (L07b): `FABER_FP32` (padrão, como publicada), `FABER_INT8`, `CADU_INT8`,
