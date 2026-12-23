@@ -315,8 +315,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         val primary = if (blendEstimator.isCalibrated && f.hasBlendshapes) b.direction else i.direction
                         latencyProbe.onFrame(f.tsNanos, collectNanos, SystemClock.elapsedRealtimeNanos() - collectNanos, primary)
                     }
-                    // No benchmark a tela não mostra o painel: sem recompor a cada quadro (menos ruído na medida).
-                    if (mode != LabMode.BENCH) reading = LiveReading(
+                    // No benchmark e na latência o painel fica coberto: sem recompor a cada quadro (menos ruído na
+                    // medida; na latência, a recomposição atrasaria a coleta e o desenho do marcador).
+                    if (mode != LabMode.BENCH && mode != LabMode.LATENCY) reading = LiveReading(
                         features = f,
                         rawH = if (f.facePresent) DirectionSignals.horizontal(f) else Float.NaN,
                         rawHBlend = if (f.facePresent) DirectionSignals.horizontalBlendshapes(f) else Float.NaN,
