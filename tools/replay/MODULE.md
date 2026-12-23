@@ -28,7 +28,7 @@ FIM quadros=570 eventos=20
 
 ## Regras
 - Pode depender de `:core:testing` em main (leitor `.ffs`): a guarda `gradle/core-testing-guard.gradle.kts` libera só
-  `:tools:*` e proíbe qualquer outro módulo de depender de `:tools:*`.
+  `:tools:*`, proíbe qualquer outro módulo de depender de `:tools:*` e proíbe `:tools:*` de aplicar plugin Android.
 - Séries só sintéticas (gerador de `:core:testing`); séries reais só com a exceção de laboratório (PREMISSA-8, não
   aprovada). Nada é gravado: só imprime eventos.
 - O passo de replay na CI entra na TK-068.

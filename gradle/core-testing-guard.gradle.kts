@@ -11,8 +11,25 @@ val toolsPrefix = ":tools:"
 fun isTestConfiguration(name: String): Boolean =
     name.startsWith("test") || Regex("Tests?(?![a-z])").containsMatchIn(name)
 
+// A exceção de :tools:* vale por nome: para um módulo :tools:* não virar APK/AAR com o leitor .ffs e o gerador dentro,
+// nenhum deles pode aplicar plugin Android.
+val androidPluginIds = listOf(
+    "com.android.application",
+    "com.android.library",
+    "com.android.kotlin.multiplatform.library",
+    "com.android.dynamic-feature",
+    "com.android.test",
+)
+
 allprojects {
     val owner = path
+    if (owner.startsWith(toolsPrefix)) {
+        androidPluginIds.forEach { id ->
+            pluginManager.withPlugin(id) {
+                throw GradleException("$owner: ferramentas (:tools:*) não podem aplicar o plugin Android '$id'. Ver tools/replay/MODULE.md.")
+            }
+        }
+    }
     configurations.configureEach {
         val configurationName = name
         if (owner == guardedPath || isTestConfiguration(configurationName)) return@configureEach
