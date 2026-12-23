@@ -130,4 +130,30 @@ class SyntheticSeriesTest {
         assertTrue(f.all { !it.hasBlendshapes && it.eyeLookUpLeft.isNaN() && it.eyeBlinkRight.isNaN() })
         assertTrue(f.all { io.github.takeshinishikawa.comunicador.core.model.QualityFlags.BLENDSHAPES_OFF in it.qualityFlags })
     }
+
+    @Test
+    fun blinkRampAndLidDropAreOptionalAndDefaultSeriesIsUnchanged() {
+        val base = SyntheticParams(seed = 5L, durationMillis = 60_000, blinkHistogram = listOf(BlinkBin(300, 400, 1.0)))
+        // Opções desligadas explicitamente = mesma série (mesmos sorteios e valores).
+        assertEquals(
+            SyntheticSeries.ffsString(base),
+            SyntheticSeries.ffsString(base.copy(blinkRampMillis = 0, lidDownOpenFactor = 1f, lidDownBlink = Float.NaN)),
+        )
+        // Rampa: aparecem aberturas intermediárias; ainda há quadros totalmente fechados nas piscadas de 300–400 ms.
+        val ramped = SyntheticSeries.generate(base.copy(blinkRampMillis = 80)).toList()
+        assertTrue(ramped.any { it.openLeft > 0.03f && it.openLeft < 0.29f }, "rampa sem quadros intermediários")
+        assertTrue(ramped.any { it.openLeft == 0.02f })
+        assertTrue(ramped.all { it.eyeBlinkLeft in 0.05f..0.9f })
+        // Pálpebra para baixo: olhar no extremo de baixo dá abertura × fator e eyeBlink no valor pedido; centro não muda.
+        val lid = SyntheticParams(
+            seed = 6L, durationMillis = 2_000, blinksPerMinute = 0.0, irisSigmaY = 0f,
+            targets = listOf(TargetStep(0f, 0f, 1_000), TargetStep(0f, -0.15f, 1_000)),
+            lidDownOpenFactor = 0.5f, lidDownBlink = 0.6f,
+        )
+        val frames = SyntheticSeries.generate(lid).toList()
+        assertEquals(0.30f, frames.first().openLeft, 1e-6f)
+        assertEquals(0.05f, frames.first().eyeBlinkLeft, 1e-6f)
+        assertEquals(0.15f, frames.last().openLeft, 1e-6f)
+        assertEquals(0.6f, frames.last().eyeBlinkLeft, 1e-6f)
+    }
 }

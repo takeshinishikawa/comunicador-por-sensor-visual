@@ -216,4 +216,75 @@ class CalibratedDirectionEstimatorTest {
         // E de volta: horizontal acima da entrada e maior que o vertical.
         assertEquals(Direction.LEFT, e.update(face(4, irisX = -0.09f, irisY = -0.04f)).direction)
     }
+
+    /** Blendshapes com neutro em 0 (up = down = 0,1) e extremos ±0,3; neutro de olho 0,30/0,05. */
+    private val blendUnit = DirectionCalibration(
+        blendshapes = VariantCalibration(AxisCalibration(0f, 0.1f, -0.1f), AxisCalibration(0f, 0.3f, -0.3f)),
+        irisOnly = VariantCalibration(AxisCalibration(0f, 0.1f, -0.1f), AxisCalibration(0f, 0.1f, -0.1f)),
+        neutralOpenness = 0.30f,
+        neutralBlink = 0.05f,
+    )
+
+    /**
+     * Centro 1 s, piscada de [closedFrames] quadros, 1 quadro com a pálpebra ainda baixando (abertura 0,16 — acima do
+     * limite de fechado 0,15 — e `eyeLookDown` 0,4: vertical normalizado −1) e centro 1 s. Devolve (direções, vertical
+     * normalizado) por quadro e o índice do quadro de pálpebra parcial.
+     */
+    private fun blinkThenPartialLid(e: CalibratedDirectionEstimator, closedFrames: Int, irisX: Float = 0f): Triple<List<Direction>, List<Float>, Int> {
+        val frames = mutableListOf<FaceFeatures>()
+        var i = 0
+        repeat(30) { frames += face(i++ * FRAME_NANOS_30FPS, irisX = irisX) }
+        repeat(closedFrames) { frames += face(i++ * FRAME_NANOS_30FPS, irisX = irisX, open = 0.02f, blink = 0.9f) }
+        val partial = frames.size
+        frames += face(i++ * FRAME_NANOS_30FPS, irisX = irisX, down = 0.4f, open = 0.16f, blink = 0.5f)
+        repeat(30) { frames += face(i++ * FRAME_NANOS_30FPS, irisX = irisX) }
+        val dirs = mutableListOf<Direction>()
+        val vert = mutableListOf<Float>()
+        for (f in frames) {
+            dirs += e.update(f).direction
+            vert += e.lastNormalizedVertical
+        }
+        return Triple(dirs, vert, partial)
+    }
+
+    @Test
+    fun blinkFreezesFiltersSoPartialLidIsNotSeedNorPushesDown() {
+        val cfg = CalibratedDirectionEstimator.Config(signalFilter = SignalFilter.ONE_EURO, majorityWindow = 5)
+        val e = CalibratedDirectionEstimator(blendUnit, SignalVariant.BLENDSHAPES, cfg)
+        val (dirs, vert, partial) = blinkThenPartialLid(e, closedFrames = 6) // 200 ms
+        assertTrue(dirs.subList(30, partial).all { it == Direction.UNKNOWN }, "olho fechado continua UNKNOWN")
+        assertTrue(!e.lastEyesClosed)
+        assertTrue(vert[partial] > -cfg.enter, "pálpebra parcial suavizada pelo estado congelado (${vert[partial]})")
+        assertTrue(vert.drop(partial).all { it > -cfg.enter }, "nada depois da piscada passa do limiar de BAIXO: ${vert.drop(partial)}")
+        assertTrue(dirs.drop(partial).none { it == Direction.DOWN }, "${dirs.drop(partial)}")
+
+        // Controle (comportamento anterior: zerar na piscada): o quadro parcial vira semente e lê −1 (BAIXO cheio).
+        val zeroing = CalibratedDirectionEstimator(blendUnit, SignalVariant.BLENDSHAPES, cfg.copy(filterFreezeMaxMillis = 0))
+        val (_, vertZero, p0) = blinkThenPartialLid(zeroing, closedFrames = 6)
+        assertEquals(-1f, vertZero[p0], 1e-4f)
+    }
+
+    @Test
+    fun longClosureOrFaceLossStillResets() {
+        val cfg = CalibratedDirectionEstimator.Config(signalFilter = SignalFilter.ONE_EURO, majorityWindow = 5)
+        // 12 quadros = 400 ms > 300 ms: o estado antigo já não vale, o quadro seguinte recomeça o filtro.
+        val e = CalibratedDirectionEstimator(blendUnit, SignalVariant.BLENDSHAPES, cfg)
+        val (_, vert, partial) = blinkThenPartialLid(e, closedFrames = 12)
+        assertEquals(-1f, vert[partial], 1e-4f)
+        // Sem rosto zera na hora.
+        val r = CalibratedDirectionEstimator(blendUnit, SignalVariant.BLENDSHAPES, cfg.copy(minDwellMillis = 0))
+        repeat(10) { r.update(face(it * FRAME_NANOS_30FPS, irisX = 0.08f)) }
+        assertEquals(Direction.UNKNOWN, r.update(FaceFeatures.noFace(10 * FRAME_NANOS_30FPS)).direction)
+        assertEquals(Direction.CENTER, r.update(face(11 * FRAME_NANOS_30FPS)).direction)
+    }
+
+    @Test
+    fun directionSurvivesShortBlinkWithoutNewDwell() {
+        // Olhando para a DIREITA: piscada de 200 ms dá UNKNOWN, e ao reabrir volta DIREITA no 1º quadro (direção
+        // congelada, sem esperar nova permanência de 150 ms).
+        val e = CalibratedDirectionEstimator(blendUnit, SignalVariant.IRIS_ONLY)
+        val (dirs, _, partial) = blinkThenPartialLid(e, closedFrames = 6, irisX = 0.08f)
+        assertEquals(Direction.RIGHT, dirs[29])
+        assertEquals(Direction.RIGHT, dirs[partial + 1])
+    }
 }

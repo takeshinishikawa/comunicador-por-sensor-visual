@@ -6,7 +6,7 @@
 Bancada da Fase 0: prova técnica no aparelho (fps, p95, RAM, térmica, 1ª sílaba, acerto de direção) usando
 `:vision`, `:gaze`, `:g2p` e `:voice`.
 
-Hoje (L03 + L04 parcial): uma tela ao vivo — pede a câmera (explica, trata negação e "não perguntar de novo" com
+Hoje (L03 + L04): uma tela ao vivo — pede a câmera (explica, trata negação e "não perguntar de novo" com
 atalho para as configurações), mostra a pré-visualização frontal e um painel com fps, latência de inferência p50/p95,
 rosto sim/não, contadores do pipeline (em voo, descartes, fora de ordem, erros), abertura/pose, **orientação e se há
 calibração**, **sinais brutos** (h, v íris, v blend), **sinais calibrados e direção das duas variantes** (blend e só
@@ -32,7 +32,8 @@ mediana dos sinais das duas variantes, rejeita sem rosto/olhos fechados (relativ
 refaz o alvo se faltar amostra (até 3 tentativas). **Calibração incompleta** (algum lado `FRACO`: esquerda, direita,
 cima ou baixo de uma variante) não é salva direto: a tela avisa quais lados e oferece **Recalibrar**, **Usar mesmo
 assim** ou **Descartar**. Guardada **por rotação** (0°, 90°, 180°, 270°) em `SharedPreferences` (`CalibrationStore`,
-versão 2): só agregados — medianas, MAD do neutro por eixo e abertura/`eyeBlink` do centro (até 14 números por
+versão 2): só agregados — medianas, MAD do neutro por eixo e abertura/`eyeBlink` do centro e do alvo de baixo (piso da
+piscada longa; opcional, calibração salva antes carrega sem ele) (até 16 números por
 rotação), nunca séries nem quadros; `allowBackup=false`. Calibrações da versão anterior são ignoradas (recalibre). A
 mesma calibração vale para os modos padrão e leve.
 
@@ -75,9 +76,34 @@ branco/vermelho por até 3 s. Acerto = direção calibrada estável (0,3 s) igua
 (0,3 s) antes do acerto; as duas variantes (blendshapes e só íris) são pontuadas nos mesmos quadros. Ao fim, uma tela
 de resultado para fotografar ou anotar: % total e por direção, **erros por direção do alvo e "lido como"** e tempo
 médio até acertar (inclui 150 ms de permanência + 0,3 s de confirmação) de cada variante, descartes (ou aviso de
-teste interrompido), orientação, modo (padrão/leve) e resolução recebida, fps/p50/p95 no fim, ficha do aparelho e
+teste interrompido), orientação, modo (padrão/leve) e resolução pedida/recebida, fps/p50/p95 no fim, ficha do aparelho e
 neutro/extremos da calibração. **Nada é gravado**; ao
 sair da tela o resultado some. Girar, trocar o modo leve ou ir para segundo plano interrompe o teste.
+
+## Resolução dos testes (TK-042)
+Seletor **Resolução 640×480 / 480×360** na tela ao vivo (só no modo padrão; o modo leve usa 320×240). Trocar recomeça
+a coleta (nunca muda durante um teste: os testes são interrompidos por troca, como na rotação). Os resumos do teste de
+acerto e do teste de piscada mostram **pedido e recebido**, com aviso quando a câmera entregou outra resolução (a
+câmera escolhe a suportada mais próxima; 480×360 pode não existir e virar 640×480 — confira no resumo).
+
+## Teste de piscada (botão Teste de piscada, TK-036)
+`LongBlinkTrial` de `:gaze` sobre o `LongBlinkDetector` (olho fechado relativo ao neutro e ao BAIXO calibrados da
+rotação atual; sem calibração, limite fixo e aviso na tela). Antes de começar: fase natural **10 min** (ou 2 min de ensaio), piscada
+mínima **700/1.000/1.500 ms** (padrão 1.000, a confirmar na F0) e **10 ou 20 pedidos**.
+1. **Natural:** cronômetro e falsos até agora; a pessoa segue com os olhos um ponto que alterna entre os alvos
+   (`NATURAL_SCHEDULE`, ciclo de 16 s com **BAIXO sustentado de 2 s, 3 s e 1,5 s**, o cenário em que a pálpebra cai).
+   Toda piscada longa detectada é falso; os falsos com o ponto embaixo são contados à parte.
+2. **Pedidos:** ponto cinza no centro (descanso aleatório 3–6 s), depois ponto aceso e "PISQUE LONGO AGORA" por até
+   5 s. Acerto = piscada longa começada depois do pedido; reação = do pedido até reabrir (inclui a piscada mínima).
+**Pular para os pedidos** e **Encerrar** não perdem o que já foi contado; girar, trocar o modo leve ou ir para segundo
+plano encerra e mostra o resumo parcial. Resumo exibido (fotografe ou anote): tempo natural, sem rosto e **efetivo**
+(natural − sem rosto); falsos e **falsos por 10 min efetivos** da sessão (marcado como extrapolado se < 10 min); tempo
+e falsos com o ponto embaixo; **acumulado** das sessões com mesma orientação, modo, resolução, piscada mínima e
+calibração desde que o app abriu (só em RAM): a meta (≤ 1 por 10 min) **só fica verde com ≥ 30 min efetivos
+somados**; antes disso aparece "AMOSTRA INSUFICIENTE" (amarelo); vermelho se ≥ 30 min e acima da meta; histograma agregado das durações,
+acertos/pedidos, perdas, falsos na fase de pedidos, reação média/mín/máx, fechamento médio, cancelados por perda de
+rosto, orientação, modo, resolução pedida/recebida, fps/p50/p95 e ficha do aparelho. **Nada é gravado** (sem CSV nesta
+versão).
 
 ## Como testar (calibração)
 Com o celular num suporte, calibrar em retrato, girar para paisagem (o painel mostra a orientação e "calibração NÃO"),
