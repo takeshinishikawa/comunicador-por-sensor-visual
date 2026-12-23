@@ -1,0 +1,34 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+}
+
+// Ferramenta de desenvolvimento (fora de qualquer binário do app, ADR-006/ADR-008): só JVM, sem alvo Android.
+// Pode depender de :core:testing em main (leitor .ffs); a guarda (gradle/core-testing-guard.gradle.kts) libera só
+// projetos :tools:* e proíbe qualquer outro módulo de depender de :tools:*.
+kotlin {
+    jvm {
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    }
+
+    sourceSets {
+        jvmMain.dependencies {
+            implementation(project(":core"))
+            implementation(project(":core:testing"))
+            implementation(project(":gaze"))
+        }
+        jvmTest.dependencies {
+            implementation(libs.kotlin.test)
+        }
+    }
+}
+
+// ./gradlew :tools:replay:run --args="caminho/arquivo.ffs"
+tasks.register<JavaExec>("run") {
+    group = "application"
+    description = "Replay de um .ffs: calibração de direção, direção (duas variantes) e piscada longa."
+    val main = kotlin.jvm().compilations.getByName("main")
+    classpath(main.output.allOutputs, main.runtimeDependencyFiles)
+    mainClass.set("io.github.takeshinishikawa.comunicador.tools.replay.ReplayKt")
+}

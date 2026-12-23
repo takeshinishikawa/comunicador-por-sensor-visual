@@ -129,6 +129,41 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   estimador, os filtros, a coleta ou o gerador e a saída mudou → o teste quebra e imprime as linhas novas
   (`GOLDEN nome=valor`); atualize `DirectionGoldens` só com justificativa no PR.
 
+## API pública (L08, grade — só replay/testes; tela no lab é a TK-064)
+- `GridTarget(xFrac, yFrac)` (frações da tela, origem no canto superior esquerdo) e `GridLayouts.fivePoints()`/
+  `ninePoints()` (centro primeiro; cantos/3×3 a 10% da borda). `GridSignals` = índices fixos dos sinais brutos (íris
+  h/v, `eyeLook*` h/v, de `DirectionSignals`); `indicesFor(IRIS_ONLY)` = íris, `indicesFor(BLENDSHAPES)` = íris +
+  `eyeLook*` (mesmas amostras).
+- `GridCalibrationCollector(targets, Config, neutralOpenness?, neutralBlink?)` (TK-061) — um alvo por vez
+  (`pointMillis` 1,5 s), descarta os primeiros `settleMillis` (300 ms), rejeita sem rosto, olho fechado (relativo ao
+  neutro: o do 1º alvo/centro ou o recebido, para a coleta de 1 ponto da deriva) e baixa confiança (`rejectFlags`:
+  íris instável/olho encoberto; íris ausente), guarda a **mediana** de cada sinal por alvo (`GridPointSample`;
+  blendshape só se cobriu a maioria das amostras). Alvo com < 8 amostras é refeito, até 3 tentativas (depois
+  `FAILED`). Contadores `rejectedNoFace`/`rejectedEyesClosed`/`rejectedLowConfidence`; só agregados.
+- `ScreenGeometry(widthPx, heightPx, xdpi, ydpi)` (dpi → cm). `GridRegression.fit(samples, screen, variant)`/
+  `fitBoth(...)` (TK-062) → `CalibrationModel` por variante, em `GridCalibration(blendshapes?, irisOnly, neutro)`:
+  **ridge** dos sinais padronizados para (x, y) em cm; 1º grau sempre, 2º grau (quadrados + produtos) só com ≥ 9
+  pontos e só se o **LOO** médio cair ≥ 10%; **λ fixo** (0,01 no 1º grau, 0,1 no 2º; penalidade `λ·n·‖β‖²` em termos
+  padronizados, intercepto livre) — não escolhido por LOO, que com 5 pontos sobreajustaria a escolha. Erro estimado =
+  erro médio do LOO do grau escolhido (`looMeanErrorCm`, `looMaxErrorCm`, `looMeanErrorByDegree`); com 5 pontos o LOO
+  de um canto é extrapolação (pessimista); o LOO mede contra o **alvo**, então inclui o erro de fixação de cada ponto da
+  calibração (nos testes σ 0,35 cm por eixo ≈ 0,44 cm de média), e o erro 3×4 dos testes abaixo mede contra onde o olho
+  olhou — os dois números não se comparam (LOO 1,18 × 0,4 cm não é só extrapolação). `predict(FaceFeatures | GridPointSample)` → `ScreenPoint` (cm, sem limitar à
+  tela; `errorCm` = LOO); `null` sem rosto/sinal. Sem alocação além do `ScreenPoint`; uma thread por modelo.
+  **Números sintéticos** (`GridRegressionTest`, linhas `GRADE` no log; erro por alvo contra onde o olho de fato olhou,
+  mediana das previsões, 12 centros 3×4, calibração com erro de fixação σ 0,35 cm por ponto): ~0,4 cm nas duas
+  variantes (por quadro, sem filtro, ~1,4 cm); com a hipótese da pálpebra do retrato (íris vertical com 40% do ganho e
+  mais tremor na metade de baixo) íris sobe a 0,7 (9 pontos, 2º grau) – 0,9 cm (5 pontos) e `eyeLook*` fica em ~0,5 cm. Sanidade, não evidência: o gerador faz `eyeLook* = 2 × íris`
+  com o mesmo ruído, então só o aparelho (TK-064/065) diz qual variante é melhor.
+- `DriftCorrection.correct(model | calibration, sample)` (TK-063) — 1 ponto colhido de novo (ex.: centro, por um
+  `GridCalibrationCollector` de 1 alvo com o neutro da calibração) → `withOffset`: `deslocamento += alvo − previsão`.
+  Só translação. `DriftCorrectionTest` (linhas `DERIVA`, 20 sementes, deriva de ~1,3 × 1,1 cm): corrigir sempre
+  melhora em relação a não corrigir; com o ponto bem medido (sem erro de fixação, 3 s) a razão média corrigido/original
+  fica em 0,9–1,05 (**DoD ≤ 1,2 × vale na média, não por semente**: 15–35% das sementes passam de 1,2, pior ~1,5); com
+  o erro de fixação realista no ponto (σ 0,35 cm, 1,5 s) o erro absoluto vai de ~0,4–0,5 para ~0,65 cm (abaixo de meia
+  célula 3×4), razão média 1,35–1,57. **Risco para o portão:** o erro de um único olhar vira viés da grade inteira;
+  a TK-064 deve medir isso no aparelho (e considerar 2–3 fixações no ponto de deriva) antes de fixar o critério.
+
 Fora deste recorte: compensação de pose, "melhor olho", modos
 2/3 e só vertical.
 
