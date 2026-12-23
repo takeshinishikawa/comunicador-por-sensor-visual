@@ -147,6 +147,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     val benchControl = remember(source) {
         object : BenchCameraControl {
             override fun use(config: PipelineConfig?) {
+                // Depois de sair do benchmark (cancelado), o `finally` do medidor não desliga mais a câmera.
+                if (mode != LabMode.BENCH) return
                 if (config == null) {
                     cameraOff = true
                 } else {
