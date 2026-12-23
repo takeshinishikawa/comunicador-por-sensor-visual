@@ -1,5 +1,6 @@
 package io.github.takeshinishikawa.comunicador.lab.f0
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.PipelineConfig
@@ -58,7 +61,7 @@ import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceProbe
 
-private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, BENCH }
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, BENCH, LONG_SETUP, LONG }
 
 /** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
@@ -156,6 +159,38 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             override fun stats() = source.stats.value
         }
     }
+    // Sessão longa (TK-041): uma linha por minuto, gravada em lote; marcador detecta fechamento.
+    var longRun by remember { mutableStateOf<LongSessionRun?>(null) }
+    var longNotice by remember {
+        mutableStateOf(LongSessionFiles.recoverAbandoned(context) { longSessionEventLine(it, specs) })
+    }
+    fun sessionConfigLabel(): String {
+        val c = pipelineConfigFor(lite, resolution)
+        return "${if (lite) "LEVE " else ""}${c.delegate} ${c.width}x${c.height} ${c.targetFps}fps " +
+            if (c.blendshapesEnabled) "blend" else "sem-blend"
+    }
+    LaunchedEffect(longRun) {
+        val run = longRun ?: return@LaunchedEffect
+        source.pipelineWindow(reset = true)
+        var next = run.startElapsedMillis + 60_000L
+        while (true) {
+            delay((next - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            next += 60_000L
+            val w = source.pipelineWindow(reset = true)
+            run.tick(
+                w = w,
+                stats = source.stats.value,
+                foreground = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                orientation = orientationLabel(rotation),
+            )
+        }
+    }
+    // Tela destruída ou recriada com a sessão aberta: grava o que há e marca o evento (o marcador não fica aberto).
+    DisposableEffect(longRun) {
+        val run = longRun
+        onDispose { run?.abortNow("interrompida: tela fechada ou recriada sem Encerrar") }
+    }
+
     fun exitBench() {
         benchConfig = null
         cameraOff = false
@@ -266,6 +301,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             try {
                 source.features.collect { f ->
                     collectionProbe.onFrame()
+                    longRun?.onFrame(f.tsNanos)
                     val (blendEstimator, irisEstimator) = estimators
                     val b = blendEstimator.update(f)
                     val i = irisEstimator.update(f)
@@ -339,6 +375,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Button(onClick = { notice = null; mode = LabMode.BLINK_SETUP }) { Text("Teste de piscada") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { notice = null; mode = LabMode.BENCH }) { Text("Benchmark") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { notice = null; mode = LabMode.LONG_SETUP }) { Text("Sessão longa") }
                 }
                 Text(
                     text = "Versão ${BuildConfig.VERSION_NAME}",
@@ -442,6 +480,32 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
 
         if (mode == LabMode.BENCH) {
             BenchmarkScreen(benchControl, specs, onExit = { exitBench() })
+        }
+
+        if (mode == LabMode.LONG_SETUP) {
+            LongSessionSetupScreen(
+                configLabel = sessionConfigLabel(),
+                notice = longNotice,
+                onStart = {
+                    longNotice = null
+                    longRun = LongSessionRun(context, specs, sessionConfigLabel())
+                    mode = LabMode.LONG
+                },
+                onExit = { mode = LabMode.LIVE },
+            )
+        }
+
+        if (mode == LabMode.LONG) {
+            longRun?.let { run ->
+                LongSessionRunningScreen(run, sessionConfigLabel(), onFinish = {
+                    scope.launch {
+                        run.finish()
+                        longNotice = "Sessão salva: ${run.file.name}, ${run.minutes} min."
+                        longRun = null
+                        mode = LabMode.LONG_SETUP
+                    }
+                })
+            }
         }
 
         if (mode == LabMode.GUIDED) {

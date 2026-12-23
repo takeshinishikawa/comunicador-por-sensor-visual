@@ -15,7 +15,7 @@ calibrado ou fixo), neutro (com MAD)/extremos de cada eixo (com aviso `FRACO` em
 efetivo, que considera o ruído do neutro) e a ficha do aparelho (TK-038).
 A direção grande (canto superior direito) é a da variante principal: blendshapes quando calibrados, senão só íris.
 Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (TK-039, ver abaixo). Botão
-**Benchmark** (TK-039). Fica para depois: menu de experimentos, `GRAVADOR_FFS = false`.
+**Benchmark** (TK-039) e **Sessão longa** (TK-041). Fica para depois: menu de experimentos, `GRAVADOR_FFS = false`.
 
 ## Teste guiado retrato × paisagem (botão **Teste guiado**, L04) — o roteiro principal da F0
 Tudo por **voz** (`SpeechOrchestrator` de `:voice`: Piper embutido → TTS do sistema → texto + bipe; qual das duas vozes
@@ -141,6 +141,23 @@ pré-visualização continua. Resultado em tela (fotografe) e **Exportar CSV** p
 (`FileProvider`, sem permissão nova; arquivo em `cache/export/`, só agregados). O CSV repete em cada linha a ficha do
 aparelho (modelo, SoC, RAM, Android, versão do app) para juntar CSVs de aparelhos diferentes. Separador vírgula, ponto
 decimal.
+
+## Sessão longa (botão Sessão longa, TK-041)
+Mesma câmera/configuração da tela ao vivo (escolha modo e resolução antes). **Uma linha por minuto** até **Encerrar e
+salvar** (meta da F0: 4 h): janela real, 1º plano sim/não, resultados, **fps sustentado**, rosto %, inferência p50/p95,
+p95 de câmera e conversão, **entrega p95** (quadro chegou ao app → coletado pela tela: etapas + fila), **temperatura e
+nível da bateria** e se carrega (`ACTION_BATTERY_CHANGED` fixo, sem receptor), **status térmico** atual e **máximo do
+minuto** (`addThermalStatusListener`, API 29+), **headroom** (`getThermalHeadroom(10)`, API 30+, 1×/min), PSS,
+configuração, resolução recebida, orientação, evento e a ficha do aparelho. Em 2º plano a câmera para e as linhas seguem
+com `primeiro_plano = 0` (fps 0): o registro mostra a interrupção.
+
+**Escrita em lote a cada 5 min** (o registro não pode aquecer o aparelho) em `files/sessoes_longas/sessao_<data>.csv`
+(armazenamento interno; `allowBackup=false`; guarda as 10 últimas). Só números. **Marcador** em `SharedPreferences`
+(`lab_long_session`), aberto ao começar e fechado ao encerrar: aberto na próxima abertura do lab = a sessão terminou sem
+encerrar; o lab avisa (com o motivo de `getHistoricalProcessExitReasons`, API 30+: falha, ANR, memória baixa, forçar
+parada…) e acrescenta uma linha de **evento** ao arquivo. Até 5 min finais se perdem nesse caso. Tela destruída ou
+recriada com a sessão aberta grava na hora e marca o evento. **Exportar última** pela folha de compartilhamento.
+Voltar (gesto) não encerra. Tela ligada pelo `keepScreenOn` da tela ao vivo.
 
 ## Spike de voz (TK-051, ícone "Lab F0 · Voz")
 Activity própria (`VoiceActivity`, segunda entrada no launcher; não mexe na tela ao vivo). Ao abrir, carrega a voz
