@@ -140,6 +140,18 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   íris instável/olho encoberto; íris ausente), guarda a **mediana** de cada sinal por alvo (`GridPointSample`;
   blendshape só se cobriu a maioria das amostras). Alvo com < 8 amostras é refeito, até 3 tentativas (depois
   `FAILED`). Contadores `rejectedNoFace`/`rejectedEyesClosed`/`rejectedLowConfidence`; só agregados.
+- `ScreenGeometry(widthPx, heightPx, xdpi, ydpi)` (dpi → cm). `GridRegression.fit(samples, screen, variant)`/
+  `fitBoth(...)` (TK-062) → `CalibrationModel` por variante, em `GridCalibration(blendshapes?, irisOnly, neutro)`:
+  **ridge** dos sinais padronizados para (x, y) em cm; 1º grau sempre, 2º grau (quadrados + produtos) só com ≥ 9
+  pontos e só se o **LOO** médio cair ≥ 10%; **λ fixo** (0,01 no 1º grau, 0,1 no 2º; penalidade `λ·n·‖β‖²` em termos
+  padronizados, intercepto livre) — não escolhido por LOO, que com 5 pontos sobreajustaria a escolha. Erro estimado =
+  erro médio do LOO do grau escolhido (`looMeanErrorCm`, `looMaxErrorCm`, `looMeanErrorByDegree`); com 5 pontos o LOO
+  de um canto é extrapolação (pessimista). `predict(FaceFeatures | GridPointSample)` → `ScreenPoint` (cm, sem limitar à
+  tela; `errorCm` = LOO); `null` sem rosto/sinal. Sem alocação além do `ScreenPoint`; uma thread por modelo.
+  **Números sintéticos** (`GridRegressionTest`, linhas `GRADE` no log): ~0,7 cm por alvo nos 12 centros 3×4 nas duas
+  variantes; com a hipótese da pálpebra do retrato (íris vertical com 40% do ganho e mais tremor na metade de baixo)
+  íris sobe a ~0,8–1,1 cm e `eyeLook*` fica em ~0,7 cm. Sanidade, não evidência: o gerador faz `eyeLook* = 2 × íris`
+  com o mesmo ruído, então só o aparelho (TK-064/065) diz qual variante é melhor.
 
 Fora deste recorte: compensação de pose, "melhor olho", modos
 2/3 e só vertical.
