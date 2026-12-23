@@ -3,6 +3,7 @@ package io.github.takeshinishikawa.comunicador.voice
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class PcmTest {
     @Test
@@ -55,4 +56,52 @@ class PcmTest {
         assertEquals(1, le16(44))
         assertEquals(-2, le16(46).toShort().toInt())
     }
+
+    private fun tone(amplitude: Int, n: Int, silenceBefore: Int = 0) =
+        ShortArray(silenceBefore + n) { i -> if (i < silenceBefore) 0 else (if (i % 2 == 0) amplitude else -amplitude).toShort() }
+
+    @Test
+    fun wavRoundTripsAndRejectsOtherFormats() {
+        val pcm = shortArrayOf(0, 1000, -1000, 32767)
+        val parsed = Pcm.parseWav(Pcm.wav(pcm, 16_000))!!
+        assertContentEquals(pcm, parsed.pcm)
+        assertEquals(16_000, parsed.sampleRate)
+        val stereo = Pcm.wav(pcm, 16_000).copyOf().also { it[22] = 2 } // canais = 2
+        assertEquals(null, Pcm.parseWav(stereo))
+        assertEquals(null, Pcm.parseWav(ByteArray(10)))
+    }
+
+    @Test
+    fun activeRmsIgnoresSilence() {
+        val loud = tone(1000, 2_000)
+        val loudWithSilence = tone(1000, 2_000, silenceBefore = 19_200) // múltiplo do quadro de 20 ms
+        assertEquals(1000.0, Pcm.activeRms(loud, 16_000), 1.0)
+        assertEquals(1000.0, Pcm.activeRms(loudWithSilence, 16_000), 1.0)
+        assertEquals(0.0, Pcm.activeRms(ShortArray(1000), 16_000))
+    }
+
+    @Test
+    fun equalizeBringsSamplesToSameRmsWithoutClipping() {
+        val quiet = Pcm.WavPcm(tone(500, 4_000), 16_000)
+        val loud = Pcm.WavPcm(tone(8_000, 4_000, silenceBefore = 8_000), 22_050)
+        val out = Pcm.equalizeRms(listOf(quiet, loud))
+        val a = Pcm.activeRms(out[0].pcm, 16_000)
+        val b = Pcm.activeRms(out[1].pcm, 22_050)
+        assertEquals(Pcm.DEFAULT_TARGET_RMS, a, 2.0)
+        assertEquals(a, b, 2.0)
+        assertEquals(22_050, out[1].sampleRate)
+    }
+
+    @Test
+    fun equalizeLowersTargetWhenASampleWouldClip() {
+        // Pico alto e RMS baixo (um estalo): o alvo cai para o que ela alcança sem saturar, e todas ficam iguais.
+        val spiky = ShortArray(3_200) { i -> if (i == 100) 30_000 else if (i % 2 == 0) 400 else -400 }
+        val out = Pcm.equalizeRms(listOf(Pcm.WavPcm(spiky, 16_000), Pcm.WavPcm(tone(2_000, 3_200), 16_000)))
+        val a = Pcm.activeRms(out[0].pcm, 16_000)
+        val b = Pcm.activeRms(out[1].pcm, 16_000)
+        assertEquals(a, b, 2.0)
+        assertTrue(Pcm.peak(out[0].pcm) <= 32_767)
+        assertTrue(a < Pcm.DEFAULT_TARGET_RMS)
+    }
 }
+

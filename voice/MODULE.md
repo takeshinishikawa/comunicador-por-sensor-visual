@@ -16,7 +16,9 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
   `speakDetailed` devolve `ChainOutcome` (resultado, motor que falou, tentativas). Tempos
   medidos desde a chamada (incluem motores que falharam). Eventos: `SPEECH_STARTED`, `SPEECH_COMPLETED`,
   `SPEECH_ENGINE_FALLBACK`, `SPEECH_FAILED` (só códigos e números).
-- `Pcm`: float → PCM 16-bit normalizado pelo pico (como o Piper), WAV (RIFF PCM 16-bit mono), duração e RTF.
+- `Pcm`: float → PCM 16-bit normalizado pelo pico (como o Piper), WAV (RIFF PCM 16-bit mono) e leitura de WAV PCM
+  16-bit mono (`parseWav`), duração e RTF; `activeRms` (só quadros de 20 ms com fala) e `equalizeRms` (mesmo volume
+  entre amostras sem saturar, para o teste cego).
 - `PiperFrontend(config, g2p)`: texto → G2P → fonemas → frases (`.`, `!`, `?`) → `PiperTensors` (`input` int64
   `[1, n]` = `^ _ f1 _ … _ $`, `input_lengths` `[1]`, `scales` `[noise_scale, length_scale, noise_w]` do `.onnx.json`)
   com o `phoneme_id_map` **real** da voz. `SynthesisStats`: 1ª amostra, síntese da 1ª frase, síntese total, áudio, RTF.

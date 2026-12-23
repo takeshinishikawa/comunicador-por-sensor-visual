@@ -68,7 +68,9 @@ da voz (Hi-Fi TTS, CC BY 4.0; dataset CC0), ONNX Runtime (MIT), MediaPipe e o MO
 
 **Exportar WAVs (TK-059):** pede uma pasta pelo seletor do sistema (SAF, sem permissão) e grava as 5 frases-padrão
 na voz embutida e na voz do sistema (se houver), com nomes cegos embaralhados (`amostra_01.wav`…) e a chave
-`chave_NAO_MOSTRAR_AOS_OUVINTES.csv` (arquivo; frase; motor). Só texto fixo sintetizado: nada digitado, nada da
+`chave_NAO_MOSTRAR_AOS_OUVINTES.csv` (arquivo; frase; motor; RMS final em dBFS). **Volume igualado** entre motores
+(mesmo RMS dos trechos com fala, alvo -20 dBFS ou menos se alguma amostra saturaria) para não enviesar o teste cego;
+WAV do sistema fora de PCM 16-bit mono sai como veio, marcado `nao_igualado`. Só texto fixo sintetizado: nada digitado, nada da
 câmera. A versão completa do TK-059 (1.000 palavras + 50 frases, int8 × fp32) depende do int8 e da lista de frases.
 
 ## API pública prevista
