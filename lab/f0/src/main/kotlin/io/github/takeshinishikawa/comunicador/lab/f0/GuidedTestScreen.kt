@@ -155,10 +155,11 @@ internal class GuidedSession(
         var loaded: OnnxPiperEngine? = null
         try {
             loaded = withTimeoutOrNull(VOICE_LOAD_TIMEOUT_MILLIS) {
-                OnnxPiperEngine.load(context.applicationContext, VOICE_THREADS).also { it.warmUp() }
+                OnnxPiperEngine.load(context.applicationContext, VOICE_THREADS, voice = LabEmbeddedVoices.selected(context))
+                    .also { it.warmUp() }
             }
             embeddedLine = if (loaded != null) {
-                "Voz embutida pronta (reserva)."
+                "Voz embutida pronta (${loaded.voice.label}, reserva; troque em Lab F0 · Voz)."
             } else {
                 "Voz embutida demorou: fica fora."
             }

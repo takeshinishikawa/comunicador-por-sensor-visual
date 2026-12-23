@@ -3,6 +3,8 @@ package io.github.takeshinishikawa.comunicador.lab.f0
 import android.content.Context
 import android.content.Intent
 import io.github.takeshinishikawa.comunicador.core.port.Clock
+import io.github.takeshinishikawa.comunicador.voice.EmbeddedVoice
+import io.github.takeshinishikawa.comunicador.voice.EmbeddedVoices
 import io.github.takeshinishikawa.comunicador.voice.OnnxPiperEngine
 import io.github.takeshinishikawa.comunicador.voice.SpeechOrchestrator
 import io.github.takeshinishikawa.comunicador.voice.SystemTtsEngine
@@ -62,3 +64,19 @@ internal fun openTtsSettings(context: Context) {
 }
 
 internal const val TTS_SETTINGS_ACTION = "com.android.settings.TTS_SETTINGS"
+
+/**
+ * Voz embutida escolhida no seletor da tela "Lab F0 · Voz" (só o id fica em `SharedPreferences` `lab_voice`); o teste
+ * guiado usa a mesma.
+ */
+internal object LabEmbeddedVoices {
+    private const val PREFS = "lab_voice"
+    private const val KEY = "embedded_voice"
+
+    fun selected(context: Context): EmbeddedVoice =
+        EmbeddedVoices.byId(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+
+    fun select(context: Context, voice: EmbeddedVoice) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, voice.id).apply()
+    }
+}

@@ -62,5 +62,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Também como anotação do check (visível pela API/UI do PR sem abrir o log).
       - name: Tamanho dos APKs
-        run: ls -l lab/f0/build/outputs/apk/debug/*.apk
+        run: |
+          ls -l lab/f0/build/outputs/apk/debug/*.apk
+          for f in lab/f0/build/outputs/apk/debug/*.apk; do
+            echo "::notice title=Tamanho do APK::$(basename "$f"): $(stat -c %s "$f") bytes"
+          done
