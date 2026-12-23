@@ -10,8 +10,9 @@ import io.github.takeshinishikawa.comunicador.core.model.Direction
  * Coeficiente `α = 1 / (1 + τ/Δt)` com `τ = 1/(2π·corte)` — só aritmética básica (sem `exp`), igual em toda plataforma.
  *
  * Tempo pelos `tsNanos` de cada amostra. Primeira amostra (ou depois de [reset]) passa sem filtro. `NaN` na entrada
- * devolve `NaN` e zera o estado (o próximo valor finito recomeça). Δt ≤ 0 (quadro repetido/fora de ordem) devolve a
- * última saída sem atualizar. Sem alocação por amostra.
+ * devolve `NaN` e zera o estado (o próximo valor finito recomeça). Δt = 0 (quadro repetido) devolve a última saída sem
+ * atualizar; Δt < 0 (relógio voltou, fonte reiniciada) chama [reset] e a amostra recomeça o filtro. Sem alocação por
+ * amostra.
  */
 class OneEuroFilter(val params: Params = Params()) {
     /**
@@ -53,7 +54,11 @@ class OneEuroFilter(val params: Params = Params()) {
             return value
         }
         val dtNanos = tsNanos - lastTs
-        if (dtNanos <= 0L) return lastValue.toFloat()
+        if (dtNanos < 0L) {
+            reset()
+            return filter(value, tsNanos)
+        }
+        if (dtNanos == 0L) return lastValue.toFloat()
         val dt = dtNanos / 1e9
         val rawDeriv = (x - lastValue) / dt
         lastDeriv += alpha(params.dCutoffHz, dt) * (rawDeriv - lastDeriv)
@@ -117,6 +122,11 @@ class RampedEma(val params: Params = Params()) {
  *
  * [Direction.UNKNOWN] **não** é filtrado: zera a janela e sai na hora (sem rosto ou olho fechado não pode esperar a
  * janela). Quem chama decide se quer isso antes ou depois de outros estágios.
+ *
+ * **Latência:** conta por quadros, não por tempo. Depois de um estágio de permanência mínima (ex.: os 150 ms do
+ * [CalibratedDirectionEstimator]), a maioria **soma** atraso: a direção nova só sai quando tem [minVotes] votos, ou
+ * seja, até `permanência + minVotes / fps` (janela 5, 3 votos: a 30 fps ≈ 150 + 100 ms; a 15 fps ≈ 150 + 200 ms).
+ * Leve isso em conta no tempo de seleção por permanência (dwell).
  */
 class MajorityWindow(val size: Int, val minVotes: Int = size / 2 + 1) {
     init {

@@ -30,11 +30,19 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
 - **Filtros (TK-030)**, sem alocação por amostra, aritmética básica (iguais em toda plataforma):
   `OneEuroFilter(Params(minCutoffHz = 1, beta = 0,5, dCutoffHz = 1))` por tempo (`tsNanos`); `RampedEma(Params(alpha =
   0,3))` por amostra, com rampa (média simples até o peso chegar a `alpha`); `MajorityWindow(size, minVotes = size/2+1)`
-  para `Direction` (troca só com maioria; `UNKNOWN` zera e sai na hora). `NaN` zera os filtros de sinal. Padrões =
-  valores de partida para o sinal normalizado (±1 no extremo), a ajustar na F0.
+  para `Direction` (troca só com maioria; `UNKNOWN` zera e sai na hora). `NaN` zera os filtros de sinal; no One Euro,
+  Δt = 0 devolve a última saída e Δt < 0 (relógio voltou) chama `reset` e a amostra recomeça o filtro. Padrões =
+  valores de partida para o sinal normalizado (±1 no extremo), a ajustar na F0. **A maioria conta por quadros e soma
+  latência à permanência mínima:** até `150 ms + minVotes / fps` (janela 5: +100 ms a 30 fps, +200 ms a 15 fps) —
+  conta no tempo de seleção por permanência.
 - `CalibratedDirectionEstimator.Config.signalFilter` (`SignalFilter.NONE` padrão, `ONE_EURO`, `EMA`) filtra os sinais
   normalizados antes do limiar; `majorityWindow` (0 = desligada) aplica maioria à direção depois da permanência mínima.
-  Sem rosto/olho fechado/sinal ausente zeram os filtros.
+  Sem rosto ou sinal ausente zeram os filtros. **Olho fechado congela** (não zera) filtros, maioria e direção atual (só
+  cancela a troca pendente) e o tempo dos filtros não anda durante o fechamento: o 1º quadro depois da piscada, com a
+  pálpebra ainda baixando (puxa o vertical para BAIXO), é suavizado pelo estado anterior em vez de virar semente, e a
+  direção volta sem nova permanência. Fechamento ou intervalo entre quadros filtrados > `filterFreezeMaxMillis`
+  (300 ms) zera tudo. A saída durante a piscada continua `UNKNOWN` (manter a direção nas piscadas curtas antes da
+  seleção por dwell é tarefa futura).
 - `DirectionCalibrationCollector(Config)` — coleta guiada: centro 2 s, depois cima, baixo, esquerda e direita 1,5 s
   cada; descarta os primeiros 0,5 s de cada alvo; rejeita sem rosto/olhos fechados; mediana por sinal (as duas
   variantes sobre as mesmas amostras); no centro guarda também MAD de cada sinal e medianas de abertura/`eyeBlink`, e

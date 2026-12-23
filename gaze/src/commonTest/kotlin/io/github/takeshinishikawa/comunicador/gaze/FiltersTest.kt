@@ -58,6 +58,18 @@ class FiltersTest {
     }
 
     @Test
+    fun oneEuroNegativeDeltaResets() {
+        val f = OneEuroFilter()
+        f.filter(0f, 10 * frame)
+        f.filter(0f, 11 * frame)
+        val smoothed = f.filter(1f, 12 * frame)
+        assertTrue(smoothed < 1f, "com estado, o degrau é suavizado ($smoothed)")
+        // Relógio voltou (fonte reiniciada): reset, e a amostra recomeça o filtro em vez de ser descartada.
+        assertEquals(5f, f.filter(5f, 2 * frame), "Δt < 0 zera e a amostra passa sem filtro")
+        assertEquals(5f, f.filter(5f, 3 * frame), "segue do novo começo")
+    }
+
+    @Test
     fun rampedEmaStartsAsMeanThenSettlesToAlpha() {
         val e = RampedEma(RampedEma.Params(alpha = 0.25))
         assertEquals(2f, e.filter(2f), "primeira amostra passa")
