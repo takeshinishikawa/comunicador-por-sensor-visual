@@ -19,7 +19,9 @@ enum class TestOrientation {
 /** O que o roteiro pede para falar. O texto (PT-BR) é de quem fala; aqui só a intenção, para testar a sequência. */
 sealed interface GuidedPrompt {
     data object Preparation : GuidedPrompt
-    data class AskOrientation(val orientation: TestOrientation) : GuidedPrompt
+
+    /** Pede a [orientation] da parte [part] (1 = primeira; a ordem alterna entre execuções). */
+    data class AskOrientation(val orientation: TestOrientation, val part: Int = 1) : GuidedPrompt
     data class WrongOrientation(val expected: TestOrientation) : GuidedPrompt
     data object NoFace : GuidedPrompt
     data object CalibrationIntro : GuidedPrompt
@@ -30,14 +32,20 @@ sealed interface GuidedPrompt {
     /** Lado com amplitude abaixo do mínimo: refazer só ele. */
     data class RedoSide(val target: Direction) : GuidedPrompt
     data object CalibrationRestart : GuidedPrompt
+
+    /** A calibração falhou mais que [GuidedOrientationProtocol.Config.maxCalibrationRestarts] vezes: a parte fica sem medida. */
+    data object CalibrationGaveUp : GuidedPrompt
     data object TrialIntro : GuidedPrompt
 
     /** Centro instável antes de um alvo do teste (até 3 tentativas por alvo). */
     data object LookCenter : GuidedPrompt
     data class OrientationDone(val orientation: TestOrientation) : GuidedPrompt
 
-    /** O aparelho girou no meio da calibração ou do teste: volte para [expected] e a parte recomeça. */
-    data class Interrupted(val expected: TestOrientation) : GuidedPrompt
+    /**
+     * O aparelho girou no meio da calibração ou do teste (inclusive 90° ↔ 270°, [flipped]: continua na orientação
+     * pedida, mas a câmera trocou de lado): volte para [expected], deixe parado, e a calibração da parte recomeça.
+     */
+    data class Interrupted(val expected: TestOrientation, val flipped: Boolean = false) : GuidedPrompt
     data object Resumed : GuidedPrompt
     data object Finished : GuidedPrompt
 }
@@ -59,30 +67,60 @@ interface GuidedOutput {
     fun orientationFinished(result: OrientationResult)
 }
 
+/** Medianas da pose da cabeça numa parte (quadros com rosto da calibração final e do teste); `NaN` sem quadros. */
+data class HeadPoseSummary(val headZMedian: Float, val yawMedian: Float, val pitchMedian: Float, val frames: Int)
+
 /** Resultado de uma orientação do roteiro: só agregados. */
 data class OrientationResult(
     val orientation: TestOrientation,
+    /** Rotação da tela durante a parte (a calibração e o teste valem para ela). */
     val rotationDegrees: Int,
-    val calibration: DirectionCalibration,
-    /** Lados refeitos e quantas vezes. */
+    /** `null` = a calibração falhou mais que o limite de recomeços e a parte ficou sem teste. */
+    val calibration: DirectionCalibration?,
+    /** Lados refeitos e quantas vezes (pela variante principal). */
     val redoneSides: Map<Direction, Int>,
-    /** Lados que continuaram fracos depois das novas tentativas (aceitos para o teste seguir). */
+    /** Lados que a variante principal não reconhece, depois das novas tentativas (aceitos para o teste seguir). */
     val weakSides: Set<Direction>,
+    /** Lados fracos de cada variante calibrada. */
+    val weakSidesByVariant: Map<SignalVariant, Set<Direction>>,
     val calibrationRestarts: Int,
     val results: List<DirectionAccuracyTrial.VariantResult>,
     val discarded: Int,
     val discardedByDirection: Map<Direction, Int>,
     /** Avisos "olhe para o centro" durante o teste. */
     val centerPrompts: Int,
-)
+    /** Posição na ordem da execução (0 = primeira parte). */
+    val partIndex: Int = 0,
+    /** Giros que interromperam a parte (inclusive 90° ↔ 270°). */
+    val interruptions: Int = 0,
+    /** Pausas na parte (botão, segundo plano ou falta de voz). */
+    val pauses: Int = 0,
+    /** Pausas por falta de voz (a fala caiu em texto + bipe numa etapa de coleta). */
+    val noVoicePauses: Int = 0,
+    /** Fração dos quadros de descanso do teste em que cada variante estava no centro (`NaN` sem quadros). */
+    val centerFractionByVariant: Map<SignalVariant, Float> = emptyMap(),
+    val headPose: HeadPoseSummary = HeadPoseSummary(Float.NaN, Float.NaN, Float.NaN, 0),
+) {
+    val calibrationFailed: Boolean get() = calibration == null
+}
 
 /**
  * Roteiro guiado **retrato × paisagem** (L04): tudo por voz, para a pessoa não desviar o olhar para ler.
  *
- * Sequência: preparação → pedir RETRATO (avisa e espera se estiver em outra orientação) → calibração guiada por voz
- * (centro, cima, baixo, esquerda, direita; lado fraco é refeito por voz até [Config.maxRedoPerSide] vezes) → teste de
- * 20 alvos ([DirectionAccuracyTrial], centro estável por [CenterStabilityPolicy], até 3 tentativas por alvo com aviso
- * por voz) → pedir PAISAGEM → recalibrar → teste → fim.
+ * Sequência: preparação → pedir a 1ª orientação de [order] (avisa e espera se estiver em outra) → calibração guiada por
+ * voz (centro, cima, baixo, esquerda, direita; lado fraco da variante principal é refeito por voz até
+ * [Config.maxRedoPerSide] vezes; mais de [Config.maxCalibrationRestarts] falhas → aviso e a parte fica sem medida) →
+ * teste de 20 alvos ([DirectionAccuracyTrial], até 3 tentativas de centro por alvo com aviso por voz) → 2ª orientação
+ * → recalibrar → teste → fim. Quem usa alterna [order] entre execuções (retrato→paisagem / paisagem→retrato).
+ *
+ * **Centro neutro:** o alvo só aparece com centro estável nas **duas** variantes pontuadas ([CenterStabilityPolicy]
+ * sobre o sinal calibrado de cada uma), para a regra não favorecer nenhuma; a fração de quadros de descanso em que
+ * cada variante estava no centro sai separada em [OrientationResult.centerFractionByVariant].
+ *
+ * **Interrupções:** qualquer giro durante a calibração ou o teste (inclusive 90° ↔ 270°, que troca o lado da câmera)
+ * para a parte, avisa por voz e refaz a calibração dela. Fala que caiu em texto + bipe ([onSpeechDone] com
+ * `audible = false`) numa etapa de coleta **pausa** o roteiro ([pauseReason] = [PauseReason.NO_VOICE]): nunca se colhe
+ * com texto novo na tela.
  *
  * **Fala antes da coleta:** nenhuma coleta (alvo da calibração, descanso do teste, retomada) começa antes de a fala
  * terminar **e** passar [Config.gapAfterSpeechMillis] (300 ms) pelo [clock]. Os tempos internos da coleta e do teste
@@ -98,7 +136,13 @@ class GuidedOrientationProtocol(
     private val seed: Long,
     initialRotation: Int,
     private val config: Config = Config(),
+    /** Ordem das partes; quem usa alterna entre execuções. */
+    order: List<TestOrientation> = listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE),
 ) {
+    init {
+        require(order.isNotEmpty() && order.distinct().size == order.size) { "ordem inválida" }
+    }
+
     data class Config(
         val gapAfterSpeechMillis: Long = 300L,
         /** Orientação certa e rosto visto, sem interrupção, antes de seguir (a câmera reinicia ao girar). */
@@ -108,6 +152,8 @@ class GuidedOrientationProtocol(
         /** Sem rosto na orientação certa por este tempo → aviso por voz. */
         val noFaceWarnMillis: Long = 5_000L,
         val maxRedoPerSide: Int = 2,
+        /** Recomeços de calibração (coleta falhou) por parte; a falha seguinte desiste da parte. */
+        val maxCalibrationRestarts: Int = 3,
         /** Fala sem conclusão por este tempo conta como concluída (proteção contra motor travado). */
         val speechTimeoutMillis: Long = 30_000L,
         val estimator: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
@@ -116,7 +162,7 @@ class GuidedOrientationProtocol(
     ) {
         init {
             require(gapAfterSpeechMillis >= 0 && orientationSettleMillis >= 0 && reminderMillis > 0) { "tempos inválidos" }
-            require(maxRedoPerSide >= 0) { "maxRedoPerSide negativo" }
+            require(maxRedoPerSide >= 0 && maxCalibrationRestarts >= 0) { "limites negativos" }
             require(trial.pauseForCenterPrompt) { "o roteiro avisa o centro por voz: pauseForCenterPrompt obrigatório" }
         }
     }
@@ -127,7 +173,13 @@ class GuidedOrientationProtocol(
         CALIBRATING, TRIAL_INTRO, TRIAL, TRIAL_CENTER_PROMPT, ORIENTATION_DONE, PAUSED, FINISHED,
     }
 
-    val orientations: List<TestOrientation> = listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE)
+    /** Por que está em [Step.PAUSED]. */
+    enum class PauseReason { USER, NO_VOICE }
+
+    val orientations: List<TestOrientation> = order.toList()
+
+    var pauseReason: PauseReason? = null
+        private set
 
     var step: Step = Step.NOT_STARTED
         private set
@@ -189,11 +241,21 @@ class GuidedOrientationProtocol(
     private var calibration: DirectionCalibration? = null
     private val redoCount = HashMap<Direction, Int>()
     private var calibrationRestarts = 0
+    private var partRotation = initialRotation
+    private var interruptions = 0
+    private var pauses = 0
+    private var noVoicePauses = 0
+    private val headZ = FloatSeries()
+    private val headYaw = FloatSeries()
+    private val headPitch = FloatSeries()
 
     private var trial: DirectionAccuracyTrial? = null
     private var blendEstimator: CalibratedDirectionEstimator? = null
     private var irisEstimator: CalibratedDirectionEstimator? = null
     private var centerPrompts = 0
+    private var restFrames = 0
+    private var restCenteredBlend = 0
+    private var restCenteredIris = 0
     private var lastTrialPhase = DirectionAccuracyTrial.Phase.REST
     private var lastFinishedTargets = 0
 
@@ -205,26 +267,40 @@ class GuidedOrientationProtocol(
         speak(GuidedPrompt.Preparation) { askOrientation() }
     }
 
-    /** A fala [id] terminou (concluída, falhou ou foi parada). Falas antigas são ignoradas. */
-    fun onSpeechDone(id: Int) {
+    /**
+     * A fala [id] terminou (concluída, falhou ou foi parada). Falas antigas são ignoradas. [audible] = `false` quando
+     * nenhuma voz falou (a cadeia caiu em texto + bipe): numa etapa de coleta o roteiro pausa com
+     * [PauseReason.NO_VOICE], porque a pessoa teria de ler.
+     */
+    fun onSpeechDone(id: Int, audible: Boolean = true) {
         if (id != speechId || !speaking) return
         speaking = false
         speechDoneNanos = clock.nowNanos()
+        if (!audible && step in COLLECTION_STEPS) {
+            noVoicePauses++
+            pauseWith(PauseReason.NO_VOICE)
+        }
     }
 
     fun onRotation(rotationDegrees: Int) {
         if (rotationDegrees == rotation) return
         rotation = rotationDegrees
         settleStartNanos = NONE
-        val collectingStep = step in COLLECTION_STEPS
-        if (collectingStep && !orientation.matches(rotationDegrees)) {
-            output.stopSpeech()
-            collector = null
-            trial = null
-            step = Step.WAIT_ORIENTATION
-            lastReminderNanos = clock.nowNanos()
-            speak(GuidedPrompt.Interrupted(orientation)) {}
-        }
+        if (step in COLLECTION_STEPS) interrupt()
+    }
+
+    /** Qualquer giro na calibração ou no teste: para tudo, avisa e refaz a calibração da parte quando voltar. */
+    private fun interrupt() {
+        interruptions++
+        output.stopSpeech()
+        speaking = false
+        afterSpeech = null
+        collector = null
+        trial = null
+        calibration = null
+        step = Step.WAIT_ORIENTATION
+        lastReminderNanos = clock.nowNanos()
+        speak(GuidedPrompt.Interrupted(orientation, flipped = orientation.matches(rotation))) {}
     }
 
     fun onTick() {
@@ -234,6 +310,11 @@ class GuidedOrientationProtocol(
     fun onFrame(f: FaceFeatures) {
         poll(f)
         if (speaking || afterSpeech != null) return
+        if ((step == Step.CALIBRATING || step == Step.TRIAL) && f.facePresent) {
+            headZ.add(f.headZ)
+            headYaw.add(f.headYaw)
+            headPitch.add(f.headPitch)
+        }
         when (step) {
             Step.CALIBRATING -> onCalibrationFrame(f)
             Step.TRIAL -> onTrialFrame(f)
@@ -242,21 +323,28 @@ class GuidedOrientationProtocol(
     }
 
     /** Pausa pelo botão (ou app em segundo plano): para a fala; [resume] recomeça a etapa atual do começo. */
-    fun pause() {
+    fun pause() = pauseWith(PauseReason.USER)
+
+    private fun pauseWith(reason: PauseReason) {
         if (step == Step.PAUSED || step == Step.FINISHED || step == Step.NOT_STARTED) return
         output.stopSpeech()
         speaking = false
         afterSpeech = null
         pausedFrom = step
+        pauses++
+        pauseReason = reason
         step = Step.PAUSED
     }
 
     fun resume() {
         if (step != Step.PAUSED) return
-        // Girou durante a pausa: a parte em curso recomeça pela orientação (calibração nova).
-        if (pausedFrom in COLLECTION_STEPS && !orientation.matches(rotation)) {
+        pauseReason = null
+        // Girou durante a pausa (até 90° ↔ 270°): a parte em curso recomeça pela orientação (calibração nova).
+        if (pausedFrom in COLLECTION_STEPS && rotation != partRotation) {
+            interruptions++
             collector = null
             trial = null
+            calibration = null
             askOrientation()
             return
         }
@@ -322,7 +410,7 @@ class GuidedOrientationProtocol(
 
     private fun askOrientation() {
         step = Step.ASK_ORIENTATION
-        speak(GuidedPrompt.AskOrientation(orientation)) {
+        speak(GuidedPrompt.AskOrientation(orientation, part = orientationIndex + 1)) {
             step = Step.WAIT_ORIENTATION
             settleStartNanos = NONE
             noFaceSinceNanos = NONE
@@ -363,6 +451,10 @@ class GuidedOrientationProtocol(
         collector = DirectionCalibrationCollector(DirectionCalibrationCollector.Config(pacedByCaller = true, estimator = config.estimator))
         calibration = null
         redoCount.clear()
+        partRotation = rotation
+        headZ.clear()
+        headYaw.clear()
+        headPitch.clear()
         step = Step.CALIBRATION_INTRO
         speak(GuidedPrompt.CalibrationIntro) { promptCalibrationTarget(repeat = false) }
     }
@@ -385,9 +477,14 @@ class GuidedOrientationProtocol(
             DirectionCalibrationCollector.State.RUNNING ->
                 if (c.awaitingStart) promptCalibrationTarget(repeat = c.attempt > 1)
             DirectionCalibrationCollector.State.FAILED -> {
-                calibrationRestarts++
-                step = Step.CALIBRATION_INTRO
-                speak(GuidedPrompt.CalibrationRestart) { startCalibration() }
+                collector = null
+                if (calibrationRestarts >= config.maxCalibrationRestarts) {
+                    finishOrientation(null)
+                } else {
+                    calibrationRestarts++
+                    step = Step.CALIBRATION_INTRO
+                    speak(GuidedPrompt.CalibrationRestart) { startCalibration() }
+                }
             }
             DirectionCalibrationCollector.State.DONE -> onCalibrationDone(c)
         }
@@ -416,6 +513,9 @@ class GuidedOrientationProtocol(
         blendEstimator = CalibratedDirectionEstimator(cal, SignalVariant.BLENDSHAPES, config.estimator)
         irisEstimator = CalibratedDirectionEstimator(cal, SignalVariant.IRIS_ONLY, config.estimator)
         centerPrompts = 0
+        restFrames = 0
+        restCenteredBlend = 0
+        restCenteredIris = 0
         lastTrialPhase = DirectionAccuracyTrial.Phase.REST
         lastFinishedTargets = 0
         step = Step.TRIAL_INTRO
@@ -433,9 +533,16 @@ class GuidedOrientationProtocol(
         val iris = irisEstimator ?: return
         val b = blend.update(f).direction
         val i = iris.update(f).direction
-        val primary = if (t.scoreBlendshapes) blend else iris
-        val centered = config.centerPolicy.isCentered(primary.lastNormalizedHorizontal, primary.lastNormalizedVertical)
-        t.onFrame(f.tsNanos, b, i, centered)
+        // Centro neutro: as duas variantes pontuadas precisam estar no centro (nenhuma decide sozinha).
+        val centeredBlend = t.scoreBlendshapes &&
+            config.centerPolicy.isCentered(blend.lastNormalizedHorizontal, blend.lastNormalizedVertical)
+        val centeredIris = config.centerPolicy.isCentered(iris.lastNormalizedHorizontal, iris.lastNormalizedVertical)
+        if (t.phase == DirectionAccuracyTrial.Phase.REST) {
+            restFrames++
+            if (centeredBlend) restCenteredBlend++
+            if (centeredIris) restCenteredIris++
+        }
+        t.onFrame(f.tsNanos, b, i, (!t.scoreBlendshapes || centeredBlend) && centeredIris)
         if (t.finishedTargets > lastFinishedTargets) {
             lastFinishedTargets = t.finishedTargets
             val primaryVariant = if (t.scoreBlendshapes) SignalVariant.BLENDSHAPES else SignalVariant.IRIS_ONLY
@@ -461,34 +568,52 @@ class GuidedOrientationProtocol(
         }
     }
 
-    private fun finishOrientation(t: DirectionAccuracyTrial) {
-        val cal = calibration ?: return
+    /** Fecha a parte; [t] `null` = calibração desistida (sem teste). */
+    private fun finishOrientation(t: DirectionAccuracyTrial?) {
+        val cal = if (t == null) null else calibration ?: return
+        fun fraction(n: Int) = if (restFrames == 0) Float.NaN else n.toFloat() / restFrames
         val result = OrientationResult(
             orientation = orientation,
-            rotationDegrees = rotation,
+            rotationDegrees = partRotation,
             calibration = cal,
             redoneSides = HashMap(redoCount),
-            weakSides = cal.weakSides(config.estimator),
+            weakSides = cal?.weakSides(config.estimator) ?: emptySet(),
+            weakSidesByVariant = cal?.let { c ->
+                SignalVariant.entries.filter { c.forVariant(it) != null }.associateWith { c.weakSides(it, config.estimator) }
+            } ?: emptyMap(),
             calibrationRestarts = calibrationRestarts,
-            results = t.results(),
-            discarded = t.discarded,
-            discardedByDirection = t.discardedByDirection,
+            results = t?.results() ?: emptyList(),
+            discarded = t?.discarded ?: 0,
+            discardedByDirection = t?.discardedByDirection ?: emptyMap(),
             centerPrompts = centerPrompts,
+            partIndex = orientationIndex,
+            interruptions = interruptions,
+            pauses = pauses,
+            noVoicePauses = noVoicePauses,
+            centerFractionByVariant = if (t == null) emptyMap() else buildMap {
+                if (t.scoreBlendshapes) put(SignalVariant.BLENDSHAPES, fraction(restCenteredBlend))
+                put(SignalVariant.IRIS_ONLY, fraction(restCenteredIris))
+            },
+            headPose = HeadPoseSummary(headZ.median(), headYaw.median(), headPitch.median(), headZ.size),
         )
         finished += result
         trial = null
         collector = null
-        calibrationRestarts = 0
         output.beep(GuidedBeep.END)
         output.orientationFinished(result)
         step = Step.ORIENTATION_DONE
-        speak(GuidedPrompt.OrientationDone(orientation)) { nextOrientationOrFinish() }
+        speak(if (t == null) GuidedPrompt.CalibrationGaveUp else GuidedPrompt.OrientationDone(orientation)) { nextOrientationOrFinish() }
     }
 
     private fun nextOrientationOrFinish() {
         if (orientationIndex + 1 < orientations.size) {
             orientationIndex++
             calibration = null
+            calibrationRestarts = 0
+            interruptions = 0
+            pauses = 0
+            noVoicePauses = 0
+            centerPrompts = 0
             askOrientation()
         } else {
             step = Step.FINISHED
@@ -503,5 +628,29 @@ class GuidedOrientationProtocol(
             Step.CALIBRATION_INTRO, Step.CALIBRATION_PROMPT, Step.CALIBRATING,
             Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CENTER_PROMPT,
         )
+    }
+}
+
+/** Série de floats em RAM (só para medianas de uma parte); valores não finitos são ignorados. Nunca gravada. */
+internal class FloatSeries {
+    private var values = FloatArray(256)
+    var size: Int = 0
+        private set
+
+    fun add(v: Float) {
+        if (!v.isFinite()) return
+        if (size == values.size) values = values.copyOf(size * 2)
+        values[size++] = v
+    }
+
+    fun clear() {
+        size = 0
+    }
+
+    fun median(): Float {
+        if (size == 0) return Float.NaN
+        val sorted = values.copyOf(size)
+        sorted.sort()
+        return if (size % 2 == 1) sorted[size / 2] else (sorted[size / 2 - 1] + sorted[size / 2]) / 2f
     }
 }

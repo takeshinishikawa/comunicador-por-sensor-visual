@@ -177,6 +177,9 @@ class DirectionAccuracyTrialTest {
         while (t.phase != DirectionAccuracyTrial.Phase.DONE) step(Direction.UP)
         assertEquals(20, t.discarded)
         assertEquals(0, t.results().single().total)
+        assertEquals(20, t.results().single().planned)
+        assertEquals(0.0, t.results().single().hitRateOverPlanned)
+        assertTrue(t.results().single().hitRate.isNaN())
         assertEquals(0, t.finishedTargets)
     }
 

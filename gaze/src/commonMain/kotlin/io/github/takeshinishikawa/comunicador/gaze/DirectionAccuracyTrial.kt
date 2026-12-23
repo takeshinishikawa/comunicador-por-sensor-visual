@@ -66,7 +66,8 @@ class DirectionAccuracyTrial(
     /**
      * Resultado de uma variante. [meanTimeToHitMillis] é `NaN` sem acertos. [errors] conta alvos com direção errada
      * estável antes do acerto (por direção do alvo em [errorsByDirection]); [errorsTowards] diz para que direção errada
-     * o olhar foi lido (a primeira estável de cada erro).
+     * o olhar foi lido (a primeira estável de cada erro). [planned] = alvos previstos no teste (20), descartados
+     * incluídos: [hitRateOverPlanned] conta descarte como não acerto; [hitRate] só sobre os válidos ([total]).
      */
     data class VariantResult(
         val variant: SignalVariant,
@@ -78,8 +79,12 @@ class DirectionAccuracyTrial(
         val errors: Int,
         val errorsByDirection: Map<Direction, Int>,
         val errorsTowards: Map<Direction, Int>,
+        val planned: Int = total,
     ) {
         val hitRate: Double get() = if (total == 0) Double.NaN else hits.toDouble() / total
+
+        /** Acertos sobre todos os alvos previstos (descartados contam como não acerto). */
+        val hitRateOverPlanned: Double get() = if (planned == 0) Double.NaN else hits.toDouble() / planned
     }
 
     /** Ordem dos alvos (embaralhada, [Config.perDirection] de cada direção, sem repetição seguida). */
@@ -290,6 +295,7 @@ class DirectionAccuracyTrial(
             errors = errors[v].sum(),
             errorsByDirection = byDirection(errors[v]),
             errorsTowards = byDirection(towards[v]),
+            planned = targets.size,
         )
     }
 

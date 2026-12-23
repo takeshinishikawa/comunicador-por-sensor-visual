@@ -18,8 +18,13 @@ class GuidedOrientationProtocolTest {
         var startedAt = 0L
         var stops = 0
 
+        /** `false` = a cadeia de fala caiu em texto + bipe (nenhuma voz). */
+        var audible: (GuidedPrompt) -> Boolean = { true }
+        var pendingPrompt: GuidedPrompt? = null
+
         override fun say(id: Int, prompt: GuidedPrompt) {
             prompts += prompt
+            pendingPrompt = prompt
             pendingId = id
             startedAt = clock.nowNanos()
         }
@@ -58,10 +63,15 @@ class GuidedOrientationProtocolTest {
         var weakRight: (GuidedOrientationProtocol) -> Boolean = { false },
         /** Gira para a orientação pedida assim que ouve o pedido (e o aviso de orientação errada). */
         var autoRotate: Boolean = true,
+        order: List<TestOrientation> = listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE),
+        /** Rosto fora da câmera neste quadro. */
+        var noFace: (GuidedOrientationProtocol) -> Boolean = { false },
+        /** Íris parece olhar para a direita quando a pessoa olha o centro (blendshapes no centro). */
+        var irisOffCenter: (GuidedOrientationProtocol) -> Boolean = { false },
     ) {
         val clock = FakeClock()
         val out = FakeOutput(clock)
-        val protocol = GuidedOrientationProtocol(clock, out, seed = 11L, initialRotation = rotation)
+        val protocol = GuidedOrientationProtocol(clock, out, seed = 11L, initialRotation = rotation, order = order)
         private var frame = 0
         private var lastSpeechDone = 0L
         private var wasCollecting = false
@@ -72,7 +82,7 @@ class GuidedOrientationProtocolTest {
             if (id != null && clock.nowNanos() - out.startedAt >= speechMillis * 1_000_000L) {
                 out.pendingId = null
                 lastSpeechDone = clock.nowNanos()
-                protocol.onSpeechDone(id)
+                protocol.onSpeechDone(id, audible = out.pendingPrompt?.let(out.audible) ?: true)
             }
             if (autoRotate) {
                 val p = out.prompts.lastOrNull()
@@ -86,7 +96,15 @@ class GuidedOrientationProtocolTest {
                 }
             }
             protocol.onTick()
-            protocol.onFrame(person(clock.nowNanos(), look(protocol), frame++ % 2 == 0, weakRight(protocol)))
+            val ts = clock.nowNanos()
+            val gaze = look(protocol)
+            val f = when {
+                noFace(protocol) -> FaceFeatures.noFace(ts)
+                gaze == Direction.CENTER && irisOffCenter(protocol) -> face(ts, irisX = 0.06f, hBlend = 0f)
+                else -> person(ts, gaze, frame % 2 == 0, weakRight(protocol))
+            }
+            frame++
+            protocol.onFrame(f)
             // Nunca colhe enquanto fala; a coleta só começa ≥ 300 ms depois do fim da fala.
             val collecting = protocol.collecting
             assertFalse(collecting && protocol.speaking, "colhendo durante a fala")
@@ -112,7 +130,7 @@ class GuidedOrientationProtocolTest {
         h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.FINISHED && !h.protocol.speaking }
         val p = h.out.prompts
         assertEquals(GuidedPrompt.Preparation, p[0])
-        assertEquals(GuidedPrompt.AskOrientation(TestOrientation.PORTRAIT), p[1])
+        assertEquals(GuidedPrompt.AskOrientation(TestOrientation.PORTRAIT, part = 1), p[1])
         assertEquals(GuidedPrompt.CalibrationIntro, p[2])
         assertEquals<List<GuidedPrompt>>(
             listOf(Direction.CENTER, Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT).map { GuidedPrompt.LookAt(it, false) },
@@ -120,7 +138,7 @@ class GuidedOrientationProtocolTest {
         )
         assertEquals(GuidedPrompt.TrialIntro, p[8])
         val done = p.indexOf(GuidedPrompt.OrientationDone(TestOrientation.PORTRAIT))
-        assertEquals(GuidedPrompt.AskOrientation(TestOrientation.LANDSCAPE), p[done + 1])
+        assertEquals(GuidedPrompt.AskOrientation(TestOrientation.LANDSCAPE, part = 2), p[done + 1])
         // Ainda em retrato: avisa por voz e espera girar.
         assertEquals(GuidedPrompt.WrongOrientation(TestOrientation.LANDSCAPE), p[done + 2])
         assertEquals(GuidedPrompt.CalibrationIntro, p[done + 3])
@@ -128,10 +146,21 @@ class GuidedOrientationProtocolTest {
         assertEquals(2, h.out.finished.size)
         assertEquals(listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE), h.protocol.results.map { it.orientation })
         assertEquals(90, h.protocol.results[1].rotationDegrees)
-        for (r in h.protocol.results) {
+        for ((i, r) in h.protocol.results.withIndex()) {
+            assertEquals(i, r.partIndex)
             assertEquals(0, r.discarded)
+            assertEquals(0, r.interruptions)
             assertTrue(r.redoneSides.isEmpty())
-            r.results.forEach { v -> assertEquals(20, v.hits, "${r.orientation} ${v.variant}") }
+            assertEquals(setOf(SignalVariant.BLENDSHAPES, SignalVariant.IRIS_ONLY), r.weakSidesByVariant.keys)
+            r.results.forEach { v ->
+                assertEquals(20, v.hits, "${r.orientation} ${v.variant}")
+                assertEquals(1.0, v.hitRateOverPlanned)
+            }
+            // Pose da cabeça: só medianas (a pessoa sintética fica a 45 cm, cabeça reta).
+            assertEquals(45f, r.headPose.headZMedian)
+            assertEquals(0f, r.headPose.yawMedian)
+            assertTrue(r.headPose.frames > 100)
+            assertTrue(r.centerFractionByVariant.values.all { it > 0.5f }, "centro: ${r.centerFractionByVariant}")
         }
         assertEquals(40, h.out.beeps.count { it == GuidedBeep.TARGET })
         assertEquals(40, h.out.beeps.count { it == GuidedBeep.HIT })
@@ -159,7 +188,7 @@ class GuidedOrientationProtocolTest {
         h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.CALIBRATING }
         h.rotation = 90
         h.protocol.onRotation(90)
-        assertEquals(GuidedPrompt.Interrupted(TestOrientation.PORTRAIT), h.out.prompts.last())
+        assertEquals(GuidedPrompt.Interrupted(TestOrientation.PORTRAIT, flipped = false), h.out.prompts.last())
         assertTrue(h.out.stops >= 1)
         assertEquals(GuidedOrientationProtocol.Step.WAIT_ORIENTATION, h.protocol.step)
         repeat(90) { h.step() }
@@ -262,5 +291,111 @@ class GuidedOrientationProtocolTest {
         h.protocol.start()
         h.runUntil(maxSeconds = 40) { h.out.prompts.size >= 2 }
         assertEquals(GuidedPrompt.AskOrientation(TestOrientation.PORTRAIT), h.out.prompts[1])
+    }
+
+    @Test
+    fun flipBetween90And270DuringLandscapeIsAnInterruptionAndRecalibrates() {
+        val h = Harness(rotation = 90, autoRotate = false, order = listOf(TestOrientation.LANDSCAPE, TestOrientation.PORTRAIT))
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.TRIAL }
+        assertEquals(GuidedPrompt.AskOrientation(TestOrientation.LANDSCAPE, part = 1), h.out.prompts[1])
+        // Continua "paisagem", mas a câmera trocou de lado: para, avisa e refaz a calibração.
+        h.rotation = 270
+        h.protocol.onRotation(270)
+        assertEquals(GuidedPrompt.Interrupted(TestOrientation.LANDSCAPE, flipped = true), h.out.prompts.last())
+        assertEquals(GuidedOrientationProtocol.Step.WAIT_ORIENTATION, h.protocol.step)
+        assertFalse(h.protocol.collecting)
+        h.runUntil { h.out.finished.isNotEmpty() }
+        assertEquals(2, h.out.prompts.count { it == GuidedPrompt.CalibrationIntro })
+        val r = h.out.finished.single()
+        assertEquals(TestOrientation.LANDSCAPE, r.orientation)
+        assertEquals(270, r.rotationDegrees)
+        assertEquals(1, r.interruptions)
+        assertEquals(0, r.partIndex)
+    }
+
+    @Test
+    fun landscapeFirstOrderAsksLandscapeThenPortrait() {
+        val h = Harness(rotation = 0, order = listOf(TestOrientation.LANDSCAPE, TestOrientation.PORTRAIT))
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.FINISHED && !h.protocol.speaking }
+        assertEquals(GuidedPrompt.AskOrientation(TestOrientation.LANDSCAPE, part = 1), h.out.prompts[1])
+        assertTrue(GuidedPrompt.AskOrientation(TestOrientation.PORTRAIT, part = 2) in h.out.prompts)
+        assertEquals(listOf(TestOrientation.LANDSCAPE, TestOrientation.PORTRAIT), h.protocol.results.map { it.orientation })
+        assertEquals(listOf(0, 1), h.protocol.results.map { it.partIndex })
+    }
+
+    @Test
+    fun fallbackToTextDuringCollectionPausesInsteadOfCollecting() {
+        val h = Harness(rotation = 0)
+        var voiceBack = false
+        // A voz some só na fala do alvo de cima (etapa de coleta): o roteiro pausa, nunca colhe com texto na tela.
+        h.out.audible = { p -> voiceBack || p != GuidedPrompt.LookAt(Direction.UP, false) }
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.PAUSED }
+        assertEquals(GuidedOrientationProtocol.PauseReason.NO_VOICE, h.protocol.pauseReason)
+        assertFalse(h.protocol.collecting)
+        val promptsBefore = h.out.prompts.size
+        repeat(150) { h.step() }
+        assertEquals(promptsBefore, h.out.prompts.size)
+        voiceBack = true
+        h.protocol.resume()
+        assertEquals(null, h.protocol.pauseReason)
+        h.runUntil { h.out.finished.isNotEmpty() }
+        val r = h.out.finished.first()
+        assertEquals(1, r.noVoicePauses)
+        assertEquals(1, r.pauses)
+    }
+
+    @Test
+    fun fallbackToTextOutsideCollectionDoesNotPause() {
+        val h = Harness(rotation = 0)
+        h.out.audible = { p -> p != GuidedPrompt.Preparation }
+        h.protocol.start()
+        h.runUntil { GuidedPrompt.CalibrationIntro in h.out.prompts }
+        assertTrue(h.protocol.step != GuidedOrientationProtocol.Step.PAUSED)
+    }
+
+    @Test
+    fun calibrationGivesUpAfterThreeRestartsAndMovesToTheNextPart() {
+        val h = Harness(rotation = 0)
+        // Na 1ª parte o rosto some sempre que a coleta da calibração está valendo.
+        h.noFace = { p -> h.out.finished.isEmpty() && p.step == GuidedOrientationProtocol.Step.CALIBRATING && p.collecting }
+        h.protocol.start()
+        h.runUntil(maxSeconds = 1_200) { h.out.finished.isNotEmpty() }
+        assertEquals(3, h.out.prompts.count { it == GuidedPrompt.CalibrationRestart })
+        assertEquals(1, h.out.prompts.count { it == GuidedPrompt.CalibrationGaveUp })
+        val r = h.out.finished.single()
+        assertTrue(r.calibrationFailed)
+        assertEquals(3, r.calibrationRestarts)
+        assertTrue(r.results.isEmpty())
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.FINISHED && !h.protocol.speaking }
+        assertEquals(2, h.protocol.results.size)
+        assertFalse(h.protocol.results[1].calibrationFailed)
+        assertEquals(0, h.protocol.results[1].calibrationRestarts)
+    }
+
+    @Test
+    fun centerRuleIsNeutralBothScoredVariantsMustBeCentered() {
+        val h = Harness(rotation = 0)
+        var trialStarted = false
+        // No teste da 1ª parte, olhando o centro, os blendshapes dizem centro mas a íris diz direita: com a regra
+        // neutra o alvo não aparece (antes, só a variante blend decidia e o alvo aparecia).
+        h.irisOffCenter = { p ->
+            if (p.step == GuidedOrientationProtocol.Step.TRIAL) trialStarted = true
+            trialStarted && h.out.finished.isEmpty()
+        }
+        h.protocol.start()
+        h.runUntil(maxSeconds = 1_200) { h.out.finished.isNotEmpty() }
+        val r = h.out.finished.single()
+        assertEquals(20, r.discarded)
+        val blend = r.centerFractionByVariant.getValue(SignalVariant.BLENDSHAPES)
+        val iris = r.centerFractionByVariant.getValue(SignalVariant.IRIS_ONLY)
+        assertTrue(blend > 0.9f && iris < 0.1f, "blend $blend íris $iris")
+        r.results.forEach {
+            assertEquals(0, it.total)
+            assertEquals(20, it.planned)
+            assertEquals(0.0, it.hitRateOverPlanned)
+        }
     }
 }
