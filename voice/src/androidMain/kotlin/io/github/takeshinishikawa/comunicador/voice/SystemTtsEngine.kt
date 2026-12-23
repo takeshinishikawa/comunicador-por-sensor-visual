@@ -93,11 +93,18 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
         return SystemVoiceStatus(engine, engines, choice, applied)
     }
 
-    // Reaplica a voz escolhida se o motor a trocou (ex.: outra instância mudou o padrão). false = não dá para garantir.
+    // Antes de cada fala: a voz em uso tem de ser a escolhida E continuar aceitável pela política com os dados atuais
+    // do motor (a voz pode ter sido desinstalada ou passado a exigir rede com o app aberto). Reaplica se o motor a
+    // trocou. false = não dá para garantir voz offline (a cadeia passa ao próximo motor sem falar).
     private fun ensureVoice(): Boolean {
         val voice = chosen ?: return false
-        if (runCatching { tts.voice?.name }.getOrNull() == voice.name) return true
-        return runCatching { tts.setVoice(voice) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS
+        var current = runCatching { tts.voice }.getOrNull()
+        if (current?.name != voice.name) {
+            if (runCatching { tts.setVoice(voice) }.getOrDefault(TextToSpeech.ERROR) != TextToSpeech.SUCCESS) return false
+            current = runCatching { tts.voice }.getOrNull()
+        }
+        val active = current ?: return false
+        return active.name == voice.name && SystemVoicePolicy.isUsable(active.toInfo())
     }
 
     private fun finish(id: String, result: SpeechResult) {
