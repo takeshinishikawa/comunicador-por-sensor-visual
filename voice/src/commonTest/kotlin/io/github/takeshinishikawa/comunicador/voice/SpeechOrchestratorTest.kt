@@ -185,4 +185,79 @@ class SpeechOrchestratorTest {
         val r = SpeechOrchestrator(listOf(ScriptedEngine(EngineKind.EMBEDDED, 10, 20)), clock()).speak("x")
         assertEquals(SpeechResult.Completed(10, 20), r)
     }
+
+    /** Motor que viola o contrato e lança (ex.: sessão ONNX fechada, AudioTrack inválido). */
+    private class ThrowingEngine(
+        override val kind: EngineKind,
+        val error: () -> Throwable = { IllegalStateException("sessão fechada") },
+        val throwOnStop: Boolean = false,
+    ) : SpeechEngine {
+        var calls = 0
+        override suspend fun speak(text: String, onFirstAudio: () -> Unit): SpeechResult {
+            calls++
+            throw error()
+        }
+
+        override fun stop() {
+            if (throwOnStop) throw IllegalStateException("stop quebrado")
+        }
+    }
+
+    @Test
+    fun throwingEngineCountsAsFailedAndFallsBack() = runTest {
+        val log = RecordingLog()
+        val system = ScriptedEngine(EngineKind.SYSTEM_TTS, firstAudioMillis = 100, totalMillis = 400)
+        val out = SpeechOrchestrator(listOf(ThrowingEngine(EngineKind.EMBEDDED), system), clock(), log).speakDetailed("sim")
+
+        assertEquals(EngineKind.SYSTEM_TTS, out.spokenBy)
+        assertEquals(listOf(Attempt(EngineKind.EMBEDDED, AttemptOutcome.FAILED), Attempt(EngineKind.SYSTEM_TTS, AttemptOutcome.COMPLETED)), out.attempts)
+        assertEquals(SpeechOrchestrator.REASON_FAILED, log.events.first { it[0] == 53L }[2])
+    }
+
+    @Test
+    fun engineInternalCancellationIsAFailureNotACrash() = runTest {
+        val inner = ThrowingEngine(EngineKind.EMBEDDED, error = { kotlinx.coroutines.CancellationException("tempo-limite interno") })
+        val out = SpeechOrchestrator(listOf(inner, ScriptedEngine(EngineKind.TEXT_AND_BEEP)), clock()).speakDetailed("x")
+        assertEquals(EngineKind.TEXT_AND_BEEP, out.spokenBy)
+        assertEquals(AttemptOutcome.FAILED, out.attempts.first().outcome)
+    }
+
+    @Test
+    fun throwingLastEngineReturnsFailedInsteadOfThrowing() = runTest {
+        val out = SpeechOrchestrator(listOf(ThrowingEngine(EngineKind.TEXT_AND_BEEP)), clock()).speakDetailed("x")
+        assertEquals(SpeechResult.Failed(EventCode.SPEECH_FAILED), out.result)
+    }
+
+    @Test
+    fun stopThatThrowsDoesNotBreakTheChain() = runTest {
+        val silent = object : SpeechEngine {
+            override val kind = EngineKind.EMBEDDED
+            override suspend fun speak(text: String, onFirstAudio: () -> Unit): SpeechResult {
+                delay(10_000)
+                return SpeechResult.Completed(0, 0)
+            }
+            override fun stop() = throw IllegalStateException("stop quebrado")
+        }
+        val out = SpeechOrchestrator(listOf(silent, ScriptedEngine(EngineKind.SYSTEM_TTS)), clock()).speakDetailed("x")
+        assertEquals(EngineKind.SYSTEM_TTS, out.spokenBy)
+        assertEquals(AttemptOutcome.WATCHDOG, out.attempts.first().outcome)
+    }
+
+    @Test
+    fun engineStuckAfterBecomingAudibleTimesOut() = runTest {
+        // Audível em 50 ms e depois trava (ex.: AudioTrack parou de consumir): o tempo-limite pós-início o para.
+        val stuck = ScriptedEngine(EngineKind.EMBEDDED, firstAudioMillis = 50, totalMillis = 600_000)
+        val system = ScriptedEngine(EngineKind.SYSTEM_TTS, firstAudioMillis = 100, totalMillis = 400)
+        val chain = SpeechOrchestrator(listOf(stuck, system), clock(), speechTimeoutMillis = { 2_000 })
+        val out = chain.speakDetailed("x")
+        assertEquals(EngineKind.SYSTEM_TTS, out.spokenBy)
+        assertEquals(AttemptOutcome.FAILED, out.attempts.first().outcome)
+        assertEquals(1, stuck.stopCalls)
+        assertEquals(SpeechResult.Completed(firstAudioMillis = 2_150, totalMillis = 2_450), out.result)
+    }
+
+    @Test
+    fun defaultSpeechTimeoutGrowsWithText() {
+        assertEquals(10_000L + 200L * 5, SpeechOrchestrator.defaultSpeechTimeoutMillis("12345"))
+    }
 }

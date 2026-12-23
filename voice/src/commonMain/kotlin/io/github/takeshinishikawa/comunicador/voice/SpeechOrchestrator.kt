@@ -6,9 +6,12 @@ import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.core.port.SpeechResult
 import io.github.takeshinishikawa.comunicador.core.port.SpeechSynthesizer
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,6 +31,11 @@ data class ChainOutcome(val result: SpeechResult, val spokenBy: EngineKind?, val
  * Um motor que falha passa a vez ao próximo; um motor que não fica audível em [watchdogMillis] (1,5 s no ADR-004) é
  * parado e passa a vez também. O **último** motor não tem watchdog (é o recurso final).
  *
+ * Um motor que **lança** exceção (fora do contrato: ex. sessão fechada, `AudioTrack` inválido) conta como `FAILED` e
+ * passa a vez: a exceção nunca escapa da cadeia (só `CancellationException` é relançada). Depois de audível, um motor
+ * que não termina em [speechTimeoutMillis] (do texto) é parado e conta como `FAILED` também (o próximo fala de novo:
+ * melhor repetir do que travar a cadeia).
+ *
  * Tempos de [SpeechResult.Completed] são medidos aqui, com [clock], desde a chamada de `speak`: incluem o tempo
  * perdido com motores que falharam. Implementa a porta [SpeechSynthesizer]: novo `speak` interrompe o atual (que
  * devolve `Stopped`); [stop] para a fala atual. Log só com [EventCode] e números.
@@ -37,6 +45,7 @@ class SpeechOrchestrator(
     private val clock: Clock,
     private val log: SafeLog? = null,
     private val watchdogMillis: Long = DEFAULT_WATCHDOG_MILLIS,
+    private val speechTimeoutMillis: (String) -> Long = { defaultSpeechTimeoutMillis(it) },
 ) : SpeechSynthesizer {
     init {
         require(engines.isNotEmpty()) { "cadeia sem motores" }
@@ -59,7 +68,7 @@ class SpeechOrchestrator(
 
     override fun stop() {
         generation++
-        active?.stop()
+        active?.let(::stopQuietly)
     }
 
     private suspend fun runChain(text: String): ChainOutcome {
@@ -74,7 +83,7 @@ class SpeechOrchestrator(
             active = engine
             val (outcome, result) = try {
                 coroutineScope {
-                    val job = async { engine.speak(text) { firstAudio.complete(clock.nowNanos()) } }
+                    val job = async { speakSafely(engine, text) { firstAudio.complete(clock.nowNanos()) } }
                     val audible = isLast || withTimeoutOrNull(watchdogMillis) {
                         select<Unit> {
                             firstAudio.onAwait {}
@@ -83,11 +92,16 @@ class SpeechOrchestrator(
                         true
                     } == true
                     if (!audible) {
-                        engine.stop()
+                        stopQuietly(engine)
                         job.cancel()
                         AttemptOutcome.WATCHDOG to null
                     } else {
-                        when (val r = job.await()) {
+                        when (val r = withTimeoutOrNull(speechTimeoutMillis(text)) { job.await() }) {
+                            null -> {
+                                stopQuietly(engine)
+                                job.cancel()
+                                AttemptOutcome.FAILED to SpeechResult.Failed(EventCode.SPEECH_FAILED)
+                            }
                             is SpeechResult.Completed -> AttemptOutcome.COMPLETED to r
                             is SpeechResult.Stopped -> AttemptOutcome.STOPPED to r
                             is SpeechResult.Failed -> AttemptOutcome.FAILED to r
@@ -127,6 +141,26 @@ class SpeechOrchestrator(
         error("inalcançável: o último motor sempre devolve")
     }
 
+    // Exceção do motor (fora do contrato) = falha desse motor; a cadeia segue. Cancelamento sempre propaga.
+    private suspend fun speakSafely(engine: SpeechEngine, text: String, onFirstAudio: () -> Unit): SpeechResult =
+        try {
+            engine.speak(text, onFirstAudio)
+        } catch (e: CancellationException) {
+            // Cancelamento da cadeia propaga; um CancellationException interno do motor (ex.: tempo-limite dele) é falha.
+            currentCoroutineContext().ensureActive()
+            SpeechResult.Failed(EventCode.SPEECH_FAILED)
+        } catch (e: Exception) {
+            SpeechResult.Failed(EventCode.SPEECH_FAILED)
+        }
+
+    private fun stopQuietly(engine: SpeechEngine) {
+        try {
+            engine.stop()
+        } catch (e: Exception) {
+            // stop() não deveria lançar; se lançar, a cadeia segue (o motor é abandonado).
+        }
+    }
+
     companion object {
         /** ADR-004: o motor embutido tem 1,5 s para ficar audível. */
         const val DEFAULT_WATCHDOG_MILLIS: Long = 1_500L
@@ -134,6 +168,13 @@ class SpeechOrchestrator(
         /** `v2` de [EventCode.SPEECH_ENGINE_FALLBACK]. */
         const val REASON_FAILED: Long = 1L
         const val REASON_WATCHDOG: Long = 2L
+
+        /** Tempo-limite depois de audível: 10 s + 200 ms por caractere (~2,5× a fala normal, ~80 ms/caractere). */
+        const val SPEECH_TIMEOUT_BASE_MILLIS: Long = 10_000L
+        const val SPEECH_TIMEOUT_PER_CHAR_MILLIS: Long = 200L
+
+        fun defaultSpeechTimeoutMillis(text: String): Long =
+            SPEECH_TIMEOUT_BASE_MILLIS + SPEECH_TIMEOUT_PER_CHAR_MILLIS * text.length
 
         private const val NANOS_PER_MILLI = 1_000_000L
     }
