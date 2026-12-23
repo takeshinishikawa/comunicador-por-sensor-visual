@@ -58,13 +58,14 @@ câmera de um aparelho de entrada real continuam diferentes).
 ## Spike de voz (TK-051, ícone "Lab F0 · Voz")
 Activity própria (`VoiceActivity`, segunda entrada no launcher; não mexe na tela ao vivo). Ao abrir, carrega a voz
 embutida (`OnnxPiperEngine` de `:voice`) e mostra carga, 1ª inferência fria, PSS antes/depois e nº de threads
-(seletor 1/2/4: recria a sessão). Campo de texto + frases-padrão ("Sim", "Não", "Estou com dor", "Quero água",
+(seletor 1/2/4: recria a sessão; trocar durante a carga não vaza a sessão anterior). Campo de texto + frases-padrão ("Sim", "Não", "Estou com dor", "Quero água",
 "Chame alguém"), **Falar**/**Parar**. Depois de cada fala: motor que falou e tentativas da cadeia, **1ª amostra
 audível** e total (da chamada, pela cadeia), síntese da 1ª frase e total, áudio, **RTF**, PSS antes/depois, fonemas
 (G2P) do texto e fonemas fora do mapa da voz. Interruptor **câmera + Face Landmarker ligados** (640×480, 30 fps;
 pede a câmera só aqui) com fps/p50/p95 e miniatura da câmera, para medir a voz sob carga. Interruptores **Motor
 embutido** e **Voz do sistema** forçam o próximo motor da cadeia (texto + bipe sempre ativo). **Créditos**: atribuição
-da voz (Hi-Fi TTS, CC BY 4.0; dataset CC0), ONNX Runtime (MIT), MediaPipe e o MODEL_CARD empacotado. Nada é gravado.
+da voz (Hi-Fi TTS, CC BY 4.0, com links da licença e do SLR109 abertos por `Intent`; dataset CC0), ONNX Runtime
+(copyright Microsoft e texto integral da licença MIT), MediaPipe e o MODEL_CARD empacotado. Nada é gravado.
 
 **Exportar WAVs (TK-059):** pede uma pasta pelo seletor do sistema (SAF, sem permissão) e grava as 5 frases-padrão
 na voz embutida e na voz do sistema (se houver), com nomes cegos embaralhados (`amostra_01.wav`…) e a chave

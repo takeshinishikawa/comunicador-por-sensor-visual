@@ -1,7 +1,11 @@
 package io.github.takeshinishikawa.comunicador.lab.f0
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Debug
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -128,23 +132,30 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
     }
 
     // Carrega (ou recarrega ao trocar o nº de threads) a sessão ONNX, com 1ª inferência fria medida à parte.
+    // Trocar o nº de threads no meio da carga cancela este efeito: `load` fecha a sessão que criou se for cancelado, e
+    // uma sessão já carregada mas ainda não entregue (cancelada no aquecimento) é fechada no finally.
     LaunchedEffect(threads) {
         embedded?.close()
         embedded = null
         loadInfo = "Carregando voz embutida ($threads threads)…"
+        var pending: OnnxPiperEngine? = null
         try {
             val pssBefore = pssMb()
             val t0 = System.nanoTime()
-            val engine = OnnxPiperEngine.load(context.applicationContext, threads)
+            pending = OnnxPiperEngine.load(context.applicationContext, threads)
             val loadMs = (System.nanoTime() - t0) / 1_000_000
-            val warmMs = engine.warmUp()
-            embedded = engine
+            val warmMs = pending.warmUp()
+            embedded = pending
+            val engine = pending
+            pending = null
             loadInfo = "Voz embutida pronta: carga $loadMs ms · 1ª inferência (fria) $warmMs ms · " +
                 "PSS ${pssBefore} → ${pssMb()} MB · $threads threads · ${engine.sampleRate} Hz"
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             loadInfo = "Voz embutida INDISPONÍVEL (${e.javaClass.simpleName}); a cadeia segue sem ela."
+        } finally {
+            pending?.close()
         }
     }
 
@@ -262,11 +273,25 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(CREDITS, fontSize = 13.sp)
+                    // Links só por Intent (o lab não tem INTERNET): abrem no navegador do aparelho.
+                    CREDIT_LINKS.forEach { (label, url) ->
+                        TextButton(onClick = { openLink(context, url) }) { Text("$label: $url", fontSize = 12.sp) }
+                    }
+                    Text("\nONNX Runtime — licença (texto integral):", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(ONNX_RUNTIME_LICENSE, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     Text("\nMODEL_CARD da voz (como publicado):", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text(card ?: "(MODEL_CARD não encontrado no APK)", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                 }
             },
         )
+    }
+}
+
+private fun openLink(context: Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: ActivityNotFoundException) {
+        // Sem navegador: o endereço continua visível no texto.
     }
 }
 
@@ -290,6 +315,36 @@ private fun pssMb(): Long = Debug.getPss() / 1024
 private const val CREDITS = """Voz embutida: Piper pt_BR-faber-medium (repositório rhasspy/piper-voices, MIT).
 Dataset de fala faber: CC0 (OHF-Voice, voice-datasets).
 O modelo é um ajuste fino (fine-tune) da voz base hifi_tts_92 (leitora 92 do Hi-Fi TTS, Cori Samuel), treinada no Hi-Fi TTS — Bakhturina et al., OpenSLR SLR109 — licença CC BY 4.0 (exige atribuição).
-Motor: ONNX Runtime (Microsoft), licença MIT. Pronúncia: G2P próprio deste projeto (sem espeak-ng).
+Licença do Hi-Fi TTS (CC BY 4.0) e página do conjunto de dados nos links abaixo.
+Motor: ONNX Runtime 1.28.0, Copyright (c) Microsoft Corporation, licença MIT (texto integral abaixo). Pronúncia: G2P próprio deste projeto (sem espeak-ng).
 Rastreamento: MediaPipe Face Landmarker (Google), Apache-2.0.
 App: MIT."""
+
+private val CREDIT_LINKS = listOf(
+    "Licença CC BY 4.0 (Hi-Fi TTS)" to "https://creativecommons.org/licenses/by/4.0/",
+    "Hi-Fi TTS (OpenSLR SLR109)" to "https://www.openslr.org/109/",
+    "Licença do ONNX Runtime" to "https://github.com/microsoft/onnxruntime/blob/v1.28.0/LICENSE",
+)
+
+private const val ONNX_RUNTIME_LICENSE = """MIT License
+
+Copyright (c) Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE."""
+
