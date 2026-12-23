@@ -18,15 +18,18 @@ Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (
 **Benchmark** (TK-039), **Sessão longa** (TK-041) e **Latência** (TK-045). Fica para depois: menu de experimentos, `GRAVADOR_FFS = false`.
 
 ## Teste guiado retrato × paisagem (botão **Teste guiado**, L04) — o roteiro principal da F0
-Tudo por **voz** (`SpeechOrchestrator` de `:voice`: Piper embutido → TTS do sistema → texto + bipe; qual das duas vozes
-fala é indiferente) e bipes curtos (`ToneGenerator`, sem permissão): **alvo apareceu** (bipe curto), **acerto** (agudo duplo),
+Tudo por **voz** (`SpeechOrchestrator` de `:voice`, ordem do L07b: **voz do sistema pt-BR offline** (se houver) → voz
+embutida (a escolhida em "Lab F0 · Voz"; padrão faber fp32) → texto + bipe; voz do sistema que só funciona com internet
+nunca é usada; qual voz fala é indiferente para a medida) e bipes curtos (`ToneGenerator`, sem permissão): **alvo apareceu** (bipe curto), **acerto** (agudo duplo),
 **erro/tempo esgotado** (grave), **fim de parte**. A máquina de estados é `GuidedOrientationProtocol` de `:gaze`
 (testada na JVM com relógio e fala falsos); a tela só fala, apita e desenha. Usa a mesma câmera e o mesmo Landmarker da
 tela ao vivo (modo e resolução escolhidos antes).
 
 Roteiro (a fala de cada instrução termina **antes** da coleta: fim da fala + 300 ms):
 1. Tela inicial (única parte com texto): aumentar o volume, ter suporte, rotação automática ligada, nº da execução e
-   a ordem. **Começar** fica ativo quando a voz embutida carrega (ou desiste em 20 s e usa a voz do sistema).
+   a ordem, e qual voz vai falar (voz do sistema: motor, voz e se é offline; voz embutida de reserva). **Começar** fica
+   ativo logo que a voz do sistema offline responde (a embutida carrega em seguida, de reserva) ou, sem ela, quando a
+   voz embutida carrega (até 20 s).
    **Ordem alternada:** execução ímpar = retrato → paisagem, par = paisagem → retrato (só um contador de execuções fica
    em `SharedPreferences` `lab_guided_test`, somado ao tocar em Começar); o resumo mostra a ordem. Assim o cansaço e o
    aprendizado não pesam sempre na mesma orientação — compare execuções das duas ordens.
@@ -59,8 +62,8 @@ lado pedido e o **ponto do centro**; o centro continua sendo o ponto no meio da 
 borda" (sem distância/ângulo: a amplitude real está na calibração e a distância na mediana de `headZ`).
 
 **Sem voz:** se a fala de uma etapa de coleta (calibração ou teste) cair em texto + bipe, o roteiro **pausa** e mostra
-"Sem voz: ative a voz do sistema e toque para continuar" (com atalho para as configurações de voz); Continuar recria a
-voz do sistema e repete o passo. Nunca há coleta com texto novo na tela, e nenhum texto aparece sobre a área dos
+"Sem voz: instale uma voz Português (Brasil) offline no sistema…" com o passo a passo da voz do Google e atalho para as
+configurações de voz; Continuar recria a voz do sistema, escolhe de novo a voz offline e repete o passo. Nunca há coleta com texto novo na tela, e nenhum texto aparece sobre a área dos
 alvos (o texto de recurso só aparece fora da coleta: preparação, espera de orientação, fim de parte).
 
 Durante calibração e teste não há texto a ler: fundo cinza-escuro, ponto no centro (aceso quando é o alvo ou no
@@ -176,27 +179,48 @@ vídeo − soma das etapas. **Exportar CSV** (uma linha por etapa, com condiçõ
 
 ## Spike de voz (TK-051, ícone "Lab F0 · Voz")
 Activity própria (`VoiceActivity`, segunda entrada no launcher; não mexe na tela ao vivo). Ao abrir, carrega a voz
-embutida (`OnnxPiperEngine` de `:voice`) e mostra carga, 1ª inferência fria, PSS antes/depois e nº de threads
-(seletor 1/2/4: recria a sessão; trocar durante a carga não vaza a sessão anterior). Campo de texto + frases-padrão ("Sim", "Não", "Estou com dor", "Quero água",
-"Chame alguém"), **Falar**/**Parar**. Depois de cada fala: motor que falou e tentativas da cadeia, **1ª amostra
-audível** e total (da chamada, pela cadeia), síntese da 1ª frase e total, áudio, **RTF**, PSS antes/depois, fonemas
-(G2P) do texto e fonemas fora do mapa da voz. Interruptor **câmera + Face Landmarker ligados** (640×480, 30 fps;
-pede a câmera só aqui) com fps/p50/p95 e miniatura da câmera, para medir a voz sob carga. Interruptores **Motor
-embutido** e **Voz do sistema** forçam o próximo motor da cadeia (texto + bipe sempre ativo). **Créditos**: atribuição
-da voz (Hi-Fi TTS, CC BY 4.0, com links da licença e do SLR109 abertos por `Intent`; dataset CC0), ONNX Runtime
-(copyright Microsoft e texto integral da licença MIT), MediaPipe e o MODEL_CARD empacotado. Nada é gravado.
+embutida escolhida (`OnnxPiperEngine` de `:voice`) e mostra voz, tamanho do modelo, carga, 1ª inferência fria, PSS
+antes/depois e nº de threads (seletor 1/2/4: recria a sessão; trocar voz ou threads durante a carga não vaza a sessão
+anterior).
+
+**Voz do sistema (L07b):** mostra o motor padrão (ex.: Google `com.google.android.tts`, Samsung `com.samsung.SMT`), a
+voz pt-BR **offline** escolhida (nome, qualidade, latência) ou por que ficou fora (só voz por internet/não baixada, ou
+sem português), a **cadeia ativa** (ex.: `SISTEMA (offline) → EMBUTIDO → TEXTO+BIPE`), o passo a passo para usar a voz
+do Google, **Configurar voz do sistema** (abre "Saída de texto para voz") e **Verificar de novo** (recria o motor depois
+de mudar a configuração).
+
+**Seletor de voz embutida (L07b):** `faber fp32` (como publicada, 63 MB, padrão), `faber int8`, `cadu int8`, `jeff int8`
+(≈ 18,7 MB cada, geradas no build). A escolha fica em `SharedPreferences` `lab_voice` (só o id) e vale também para o
+teste guiado (reserva da voz do sistema). Compare a mesma frase nas quatro e anote o **RTF** de cada uma (a int8 foi
+6–9× mais lenta que a fp32 na CPU x86 da CI; no ARM pode ser diferente — RTF perto de 1 ou acima = inviável).
+
+Campo de texto + frases-padrão ("Sim", "Não", "Estou com dor", "Quero água", "Chame alguém"), **Falar**/**Parar**.
+Depois de cada fala: motor que falou e tentativas da cadeia, voz embutida usada, **1ª amostra audível** e total (da
+chamada, pela cadeia), síntese da 1ª frase e total, áudio, **RTF**, PSS antes/depois, fonemas (G2P) do texto e fonemas
+fora do mapa da voz. Interruptor **câmera + Face Landmarker ligados** (640×480, 30 fps; pede a câmera só aqui) com
+fps/p50/p95 e miniatura da câmera, para medir a voz sob carga. Interruptores **Motor embutido** e **Voz do sistema**
+tiram o motor da cadeia para forçar o próximo (a voz do sistema só entra se for offline; texto + bipe sempre ativo).
+**Créditos**: atribuição das três vozes (faber: Hi-Fi TTS, CC BY 4.0, com links da licença e do SLR109 abertos por
+`Intent`; cadu/jeff: base rdh CC0; datasets CC0; aviso de que as int8 são modificadas), ONNX Runtime (copyright
+Microsoft e texto integral da licença MIT), MediaPipe e os três MODEL_CARDs empacotados. Nada é gravado.
 
 **Exportar WAVs (TK-059):** pede uma pasta pelo seletor do sistema (SAF, sem permissão) e grava as 5 frases-padrão
-na voz embutida e na voz do sistema (se houver), com nomes cegos embaralhados (`amostra_01.wav`…) e a chave
-`chave_NAO_MOSTRAR_AOS_OUVINTES.csv` (arquivo; frase; motor; RMS final em dBFS). **Volume igualado** entre motores
-(mesmo RMS dos trechos com fala, alvo -20 dBFS ou menos se alguma amostra saturaria) para não enviesar o teste cego;
-WAV do sistema fora de PCM 16-bit mono sai como veio, marcado `nao_igualado`. Só texto fixo sintetizado: nada digitado, nada da
-câmera. A versão completa do TK-059 (1.000 palavras + 50 frases, int8 × fp32) depende do int8 e da lista de frases.
+em **cada voz embutida** (faber fp32 e int8, cadu e jeff int8; carregadas uma de cada vez e fechadas) e na voz do
+sistema (se houver voz offline), com nomes cegos embaralhados (`amostra_01.wav`…) e a chave
+`chave_NAO_MOSTRAR_AOS_OUVINTES.csv` (arquivo; frase; motor — `embutida_piper_<id>` ou `sistema`; RMS final em dBFS).
+Assim um só teste cego compara fp32 × int8 e faber × cadu × jeff × sistema. **Volume igualado** entre motores (mesmo
+RMS dos trechos com fala, alvo -20 dBFS ou menos se alguma amostra saturaria) para não enviesar o teste cego; WAV do
+sistema fora de PCM 16-bit mono sai como veio, marcado `nao_igualado`. Use uma pasta vazia (os nomes se repetem a
+cada exportação). Só texto fixo sintetizado: nada digitado, nada da câmera. A versão completa do TK-059 (1.000
+palavras + 50 frases) depende da lista de frases.
 
-## Tamanho do APK (tarefas futuras)
-O APK arm64 leva a voz fp32 (63 MB, sem compressão) e o ONNX Runtime completo (~29 MB de `.so`). Ficam para tarefas
-próprias: voz **int8** (≈ ¼ do tamanho; depende do teste cego fp32 × int8, TK-059) e **build reduzido do ONNX Runtime**
-(só os operadores do Piper/VITS, formato ORT; corta boa parte da `.so`).
+## Tamanho do APK
+Com o L07b o APK arm64 de debug tem **181,96 MB** (181.955.861 bytes; artefato zipado da CI ≈ 136 MB; antes ≈ 126 MB e
+≈ 97 MB zipado): faber fp32 (63,2 MB, sem compressão) + três int8 (3 × 18,65 MB) + ONNX Runtime completo (~29 MB de
+`.so`) + Face Landmarker (3,7 MB). **Proposta:** é um APK de laboratório; o fp32 da faber fica só como referência do
+teste fp32 × int8. Depois do teste no aparelho (RTF) e com ouvintes (TK-060), ficam **uma** forma por voz: se a int8
+passar, sai a fp32 (≈ −63 MB); se não passar, saem as int8 e fica só a voz fp32 escolhida. Fica para tarefa própria o
+**build reduzido do ONNX Runtime** (só os operadores do Piper/VITS, formato ORT; corta boa parte da `.so`).
 
 ## API pública prevista
 Nenhuma (app final). Telas de painel de medição nos próximos lotes.
@@ -207,9 +231,19 @@ Nenhuma (app final). Telas de painel de medição nos próximos lotes.
 - Sem gravação de quadros/landmarks; séries reais só pela exceção de laboratório da arquitetura.
 
 ## Modelos
-Voz `pt_BR-faber-medium` (`.onnx` + `.onnx.json` + `MODEL_CARD`, TK-048): baixada **no build** pelas tarefas
-`downloadPiperVoiceModel`/`downloadPiperVoiceConfig`/`downloadPiperVoiceModelCard` de um commit fixo do
-`rhasspy/piper-voices` (URL imutável + SHA-256 conferido), asset gerado com `noCompress += "onnx"`, fora do git.
+Vozes Piper pt_BR medium **faber, cadu e jeff** (TK-048, L07b): `.onnx` fp32 + `.onnx.json` + `MODEL_CARD` baixados
+**no build** pelas tarefas `downloadPiperVoice<Voz>Model`/`…Config`/`…ModelCard` de um commit fixo do
+`rhasspy/piper-voices` (`97f21836`, URL imutável + SHA-256 conferido). Os `.onnx.json` das três são iguais fora o nome
+(`phoneme_type` espeak, mesmo `phoneme_id_map` de 166 IDs, `num_symbols` 256, 22.050 Hz, 1 locutor, `piper_version`
+1.5.0): o "requires Piper 1.5" dos MODEL_CARDs é o mesmo da faber, que já roda no nosso runner + G2P próprio.
+- **int8:** `quantizePiperVoice<Voz>Int8` roda `scripts/voice/quantize_piper_int8.py` (quantização dinâmica do ONNX
+  Runtime, pesos uint8) num venv criado por `prepareVoiceQuantVenv` com `pip --require-hashes --only-binary=:all:` a
+  partir de `scripts/voice/requirements-quant.txt` (onnxruntime 1.28.0 — a mesma do AAR —, onnx 1.24.0, numpy 2.5.5 e
+  dependências, todas com hash). A saída é **determinística** e o SHA-256 dela é conferido; outro resultado falha o
+  build (`-Pvoice.int8.allowHashMismatch=true` só avisa, para quem compila em outra plataforma). Precisa de `python3`
+  ≥ 3.12 com `venv` (outro: `-Pvoice.python=…`). Nada do Python vai para o APK.
+- **No APK:** `pt_BR-faber-medium.onnx` (fp32), `pt_BR-{faber,cadu,jeff}-medium.int8.onnx`, os três `.onnx.json` e
+  `MODEL_CARD`s; o fp32 de cadu/jeff só alimenta a quantização. Assets gerados com `noCompress += "onnx"`, fora do git.
 
 `face_landmarker.task` (MediaPipe, float16 v1, Apache-2.0) é baixado **no build** pela tarefa
 `downloadFaceLandmarkerModel` (URL versionada + SHA-256 conferido), entra como asset gerado sem compressão
