@@ -21,8 +21,12 @@ android {
         applicationId = "io.github.takeshinishikawa.comunicador.lab.f0"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.0.1"
+        // Versão por build da CI: número da execução + commit, para o dono conferir na tela que instalou o APK novo.
+        // Build local: versionCode 1 e "local".
+        val runNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
+        val commit = providers.environmentVariable("LAB_COMMIT").orNull?.take(7)
+        versionCode = runNumber ?: 1
+        versionName = if (runNumber != null) "0.0.$runNumber-${commit ?: "?"}" else "0.0.0-local"
     }
 
     // Um APK por ABI (só arm64-v8a e armeabi-v7a; sem universal): o ONNX Runtime sozinho tem ~29 MB de .so em arm64
@@ -40,6 +44,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // Modelos sem compressão no APK: o MediaPipe mapeia o .task do asset e o motor de voz mapeia o .onnx direto do APK
