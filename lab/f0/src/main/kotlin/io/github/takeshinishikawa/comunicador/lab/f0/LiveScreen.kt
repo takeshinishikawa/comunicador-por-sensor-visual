@@ -41,8 +41,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.awaitCancellation
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
+import io.github.takeshinishikawa.comunicador.core.model.PipelineConfig
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
 import io.github.takeshinishikawa.comunicador.gaze.AxisCalibration
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
@@ -56,7 +58,7 @@ import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceProbe
 
-private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED }
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, BENCH }
 
 /** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
@@ -133,6 +135,32 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     // Teste guiado retrato × paisagem (L04): usa a mesma câmera e o mesmo Landmarker desta tela.
     val scope = rememberCoroutineScope()
     var guided by remember { mutableStateOf<GuidedSession?>(null) }
+
+    // Benchmark (TK-039): força a configuração da câmera (ou a desliga na pausa) sem criar outra fonte nem outro
+    // Landmarker; a coleta abaixo recomeça a cada troca. A sonda conta coletas e resultados para quem mede.
+    var benchConfig by remember { mutableStateOf<PipelineConfig?>(null) }
+    var cameraOff by remember { mutableStateOf(false) }
+    val collectionProbe = remember { CollectionProbe() }
+    val benchControl = remember(source) {
+        object : BenchCameraControl {
+            override fun use(config: PipelineConfig?) {
+                if (config == null) {
+                    cameraOff = true
+                } else {
+                    benchConfig = config
+                    cameraOff = false
+                }
+            }
+            override val probe: CollectionProbe get() = collectionProbe
+            override suspend fun window(reset: Boolean) = source.pipelineWindow(reset)
+            override fun stats() = source.stats.value
+        }
+    }
+    fun exitBench() {
+        benchConfig = null
+        cameraOff = false
+        mode = LabMode.LIVE
+    }
     fun exitGuided() {
         guided?.close()
         guided = null
@@ -220,7 +248,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
 
     // Coleta só em STARTED: em STOPPED (segundo plano, tela apagada) a coleta é cancelada e a fonte desliga câmera e
     // Landmarker; ao voltar, uma nova coleta liga tudo de novo. Também recomeça ao trocar o modo leve ou a rotação.
-    LaunchedEffect(source, lite, resolution, rotation, lifecycleOwner) {
+    LaunchedEffect(source, lite, resolution, rotation, lifecycleOwner, benchConfig, cameraOff) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (mode == LabMode.CALIBRATING) {
                 notice = "Interrompido (rotação, modo leve ou app em segundo plano). Refaça."
@@ -232,13 +260,17 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             reading = LiveReading()
             estimators.first.reset()
             estimators.second.reset()
-            source.config = pipelineConfigFor(lite, resolution)
+            if (cameraOff) awaitCancellation() // pausa do benchmark: câmera e Landmarker desligados
+            source.config = benchConfig ?: pipelineConfigFor(lite, resolution)
+            collectionProbe.onCollectionStart()
             try {
                 source.features.collect { f ->
+                    collectionProbe.onFrame()
                     val (blendEstimator, irisEstimator) = estimators
                     val b = blendEstimator.update(f)
                     val i = irisEstimator.update(f)
-                    reading = LiveReading(
+                    // No benchmark a tela não mostra o painel: sem recompor a cada quadro (menos ruído na medida).
+                    if (mode != LabMode.BENCH) reading = LiveReading(
                         features = f,
                         rawH = if (f.facePresent) DirectionSignals.horizontal(f) else Float.NaN,
                         rawHBlend = if (f.facePresent) DirectionSignals.horizontalBlendshapes(f) else Float.NaN,
@@ -254,6 +286,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 }
             } catch (e: FeatureSourceException) {
                 failure = "Falha: ${e.code.name} (${e.code.code})"
+            } finally {
+                collectionProbe.onCollectionEnd()
             }
         }
     }
@@ -303,6 +337,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Button(onClick = { startCalibration() }) { Text(if (calibration == null) "Calibrar" else "Recalibrar") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { notice = null; mode = LabMode.BLINK_SETUP }) { Text("Teste de piscada") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { notice = null; mode = LabMode.BENCH }) { Text("Benchmark") }
                 }
                 Text(
                     text = "Versão ${BuildConfig.VERSION_NAME}",
@@ -402,6 +438,10 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     onFinish = { finishBlink() },
                 )
             }
+        }
+
+        if (mode == LabMode.BENCH) {
+            BenchmarkScreen(benchControl, specs, onExit = { exitBench() })
         }
 
         if (mode == LabMode.GUIDED) {

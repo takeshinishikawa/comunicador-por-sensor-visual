@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Arquivos que o lab pode compartilhar (FileProvider, sem permissão nova): só CSVs de agregados numéricos.
+     export/ = CSV montado na hora (benchmark, latência); sessoes_longas/ = registros da sessão longa (TK-041). -->
+<paths>
+    <cache-path name="export" path="export/" />
+    <files-path name="sessoes_longas" path="sessoes_longas/" />
+</paths>

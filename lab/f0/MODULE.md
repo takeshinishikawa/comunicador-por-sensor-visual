@@ -14,8 +14,8 @@ calibração**, **sinais brutos** (h, v íris, v blend), **sinais calibrados e d
 calibrado ou fixo), neutro (com MAD)/extremos de cada eixo (com aviso `FRACO` em lado de amplitude abaixo do mínimo
 efetivo, que considera o ruído do neutro) e a ficha do aparelho (TK-038).
 A direção grande (canto superior direito) é a da variante principal: blendshapes quando calibrados, senão só íris.
-Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (TK-039, ver abaixo). Fica para depois:
-menu de experimentos, `AggregateCsvExporter`, `GRAVADOR_FFS = false`.
+Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (TK-039, ver abaixo). Botão
+**Benchmark** (TK-039). Fica para depois: menu de experimentos, `GRAVADOR_FFS = false`.
 
 ## Teste guiado retrato × paisagem (botão **Teste guiado**, L04) — o roteiro principal da F0
 Tudo por **voz** (`SpeechOrchestrator` de `:voice`: Piper embutido → TTS do sistema → texto + bipe; qual das duas vozes
@@ -114,6 +114,33 @@ câmera de um aparelho de entrada real continuam diferentes).
   aparelho de entrada real a 320×240 terá o mesmo limite.
 - Trocar o modo cancela a coleta; a nova só liga câmera e Landmarker depois que a anterior desligou por completo
   (nunca dois Landmarkers nem dois quadros em voo). Desligado = configuração padrão de sempre (640×480, 30 fps, CPU).
+
+## Benchmark de configurações (botão Benchmark, TK-039)
+Usa a câmera e o Landmarker da tela ao vivo (força a configuração; nunca dois Landmarkers). 5 configurações, **ordem
+aleatória** (semente na tela e no CSV), todas a 30 fps alvo:
+
+| id | delegado | resolução | blendshapes |
+| :--- | :--- | :--- | :--- |
+| `cpu-640-blend` (padrão) | CPU | 640×480 | sim |
+| `gpu-640-blend` | GPU (cai para CPU se não criar; marcado) | 640×480 | sim |
+| `cpu-640-sem` | CPU | 640×480 | não |
+| `cpu-480-blend` | CPU | 480×360 | sim |
+| `cpu-480-sem` | CPU | 480×360 | não |
+
+**CPU 2 × 4 threads não entra:** o MediaPipe Tasks (Android) não expõe o número de threads (mesmo motivo do
+`cpuThreads` não aplicado no modo leve). O degrau "CPU 2 threads" da escada (arquitetura §5) precisa de outra via
+(LiteRT direto) se a F0 mostrar que importa.
+
+Cada configuração: abre câmera e Landmarker (mede o **1º resultado**, custo de trocar de degrau), aquece 5 s, mede
+**N s** (10/20/30, padrão 20) e **desliga a câmera 10 s** antes da próxima (esfria; ordem aleatória contra o viés
+térmico). Mede: fps, fração com rosto, p50/p95 por etapa de `:vision` (câmera, conversão, inferência, extração), PSS
+máximo (`Debug.MemoryInfo` a cada 5 s), descartes e erros no período, resolução recebida, delegado efetivo, temperatura
+da bateria no início e no fim, status térmico e headroom no fim. Girar, sair do app ou apagar a tela **interrompe** (a
+coleta muda de geração) e o resultado diz "refaça". No benchmark o painel não recompõe a cada quadro (menos ruído); a
+pré-visualização continua. Resultado em tela (fotografe) e **Exportar CSV** pela folha de compartilhamento do Android
+(`FileProvider`, sem permissão nova; arquivo em `cache/export/`, só agregados). O CSV repete em cada linha a ficha do
+aparelho (modelo, SoC, RAM, Android, versão do app) para juntar CSVs de aparelhos diferentes. Separador vírgula, ponto
+decimal.
 
 ## Spike de voz (TK-051, ícone "Lab F0 · Voz")
 Activity própria (`VoiceActivity`, segunda entrada no launcher; não mexe na tela ao vivo). Ao abrir, carrega a voz
