@@ -20,8 +20,14 @@ import kotlinx.coroutines.currentCoroutineContext
  * chama `onFirstAudio` quando a cabeça sai de 0 (o mixer consumiu a 1ª amostra). A latência de saída do aparelho
  * (dezenas de ms) vem depois disso e não entra na medida.
  *
- * **Threads:** [write]/[drain] na thread de síntese (escrita bloqueante, em pedaços de ~100 ms); [stop] de qualquer
- * thread (pausa e descarta o que falta: a escrita bloqueada retorna). [release] sempre no fim da fala.
+ * **Threads:** [write]/[drain] numa única thread escritora — o consumidor do motor, separado da síntese (escrita
+ * bloqueante, em pedaços de ~100 ms, buffer de ~200 ms para a 1ª amostra sair cedo); [stop] de qualquer thread (pausa
+ * e descarta o que falta: a escrita bloqueada retorna). [release] sempre no fim da fala, depois que o escritor terminou.
+ *
+ * **Por que buffer curto + produtor/consumidor, e não buffer de 2–5 s:** no modo stream a reprodução só começa com o
+ * buffer cheio o bastante (limiar de início = tamanho do buffer; `setStartThresholdInFrames` só existe da API 31 em
+ * diante e o minSdk é 26), então um buffer grande atrasaria a 1ª sílaba de frases curtas. O motor mantém o buffer
+ * curto e escreve de outra thread: a síntese da próxima frase não espera a escrita da anterior.
  */
 internal class PcmPlayer(private val sampleRate: Int) {
     private val lock = Any()

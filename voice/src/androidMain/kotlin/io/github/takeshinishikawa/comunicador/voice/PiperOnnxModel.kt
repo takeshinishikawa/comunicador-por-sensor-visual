@@ -4,16 +4,17 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtException
 import ai.onnxruntime.OrtSession
+import java.nio.ByteBuffer
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
 /**
- * Sessão ONNX Runtime do modelo Piper (VITS), criada **uma vez** e reaproveitada. Entradas `input`, `input_lengths`,
+ * Sessão ONNX Runtime do modelo Piper (VITS), criada **uma vez** (de um `ByteBuffer` direto) e reaproveitada. Entradas `input`, `input_lengths`,
  * `scales` (+ `sid` = 0 se o modelo tiver); saída float `[1, 1, 1, amostras]`. CPU, [threads] threads intra-op, sem
  * espera ativa (não disputa CPU com a câmera). Não é seguro chamar [run] de duas threads ao mesmo tempo (o motor usa
  * uma thread só); [terminate] pode vir de qualquer thread.
  */
-internal class PiperOnnxModel(modelPath: String, val threads: Int) : AutoCloseable {
+internal class PiperOnnxModel(model: ByteBuffer, val threads: Int) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
     private val session: OrtSession
     private val hasSid: Boolean
@@ -27,7 +28,7 @@ internal class PiperOnnxModel(modelPath: String, val threads: Int) : AutoCloseab
             opts.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
             opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             opts.addConfigEntry("session.intra_op.allow_spinning", "0")
-            env.createSession(modelPath, opts)
+            env.createSession(model, opts) // buffer direto (mapeado do APK); o ORT copia o que precisa
         }
         hasSid = "sid" in session.inputNames
     }

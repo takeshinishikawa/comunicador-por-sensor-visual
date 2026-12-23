@@ -1,18 +1,28 @@
 package io.github.takeshinishikawa.comunicador.voice
 
-import ai.onnxruntime.OrtException
 import android.content.Context
 import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.core.port.SpeechResult
 import io.github.takeshinishikawa.comunicador.g2p.PiperVoiceConfig
 import java.io.File
-import java.io.IOException
+import java.io.FileInputStream
+import java.nio.MappedByteBuffer
+import java.nio.channels.FileChannel
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -20,8 +30,9 @@ import kotlinx.coroutines.withContext
  * os IDs vêm do G2P de `:g2p` com o `phoneme_id_map` real do `.onnx.json` empacotado.
  *
  * Uma thread de síntese própria (fora da principal); sessão criada uma vez em [load]. Fala frase a frase: sintetiza
- * a 1ª frase inteira, começa a tocar e sintetiza as próximas enquanto toca (pausa de 0,2 s entre frases, como o
- * Piper). [lastStats] traz 1ª amostra, síntese, áudio e RTF da última fala. Chame [close] no fim.
+ * a 1ª frase inteira, começa a tocar e sintetiza as próximas enquanto toca, com um escritor de áudio à parte
+ * (produtor/consumidor; pausa de 0,2 s entre frases, como o Piper). Nenhuma exceção escapa de [speak] (vira `Failed`
+ * ou `Stopped`); [stop] vale também durante a conversão em fonemas. [lastStats] traz 1ª amostra, síntese, áudio e RTF da última fala. Chame [close] no fim.
  */
 class OnnxPiperEngine private constructor(
     private val model: PiperOnnxModel,
@@ -36,6 +47,7 @@ class OnnxPiperEngine private constructor(
     private val dispatcher = executor.asCoroutineDispatcher()
 
     @Volatile private var player: PcmPlayer? = null
+    private val stopEpoch = AtomicLong(0)
 
     @Volatile var lastStats: SynthesisStats? = null
         private set
@@ -43,27 +55,43 @@ class OnnxPiperEngine private constructor(
     /** Fonemas do texto (para o painel do lab; nunca registrar). */
     fun phonemize(text: String): String = frontend.phonemize(text)
 
-    override suspend fun speak(text: String, onFirstAudio: () -> Unit): SpeechResult =
-        withContext(dispatcher) { speakOnSynthThread(text, onFirstAudio) }
+    override suspend fun speak(text: String, onFirstAudio: () -> Unit): SpeechResult {
+        // Capturado antes de trocar de thread: um stop() que chegue durante a conversão em fonemas (antes de existir
+        // o PcmPlayer) ainda para esta fala.
+        val epoch = stopEpoch.get()
+        return withContext(dispatcher) { speakOnSynthThread(text, epoch, onFirstAudio) }
+    }
 
-    private suspend fun speakOnSynthThread(text: String, onFirstAudio: () -> Unit): SpeechResult {
+    /**
+     * Produtor/consumidor: esta thread (síntese) gera frase a frase e põe o PCM numa fila; um escritor em
+     * `Dispatchers.IO` tira da fila e escreve na `AudioTrack` (escrita bloqueante, buffer curto de ~200 ms para a 1ª
+     * amostra sair cedo). Assim a frase seguinte é sintetizada **enquanto** a anterior toca, e não só quando faltam
+     * 200 ms dela: sem buraco entre frases quando a síntese de uma frase é mais rápida que a fala da anterior (RTF < 1).
+     */
+    private suspend fun speakOnSynthThread(text: String, epoch: Long, onFirstAudio: () -> Unit): SpeechResult = coroutineScope {
         val start = System.nanoTime()
-        val sentences = frontend.sentences(text)
-        if (sentences.isEmpty()) return SpeechResult.Completed(0, 0)
         val p = PcmPlayer(sampleRate)
         player = p
+        if (stopEpoch.get() != epoch) p.stop()
         val firstAudioAt = AtomicLong(0)
         val signal = {
             if (firstAudioAt.compareAndSet(0, System.nanoTime())) onFirstAudio()
         }
+        val queue = Channel<ShortArray>(Channel.UNLIMITED)
+        var writer: Deferred<Boolean>? = null
         try {
-            if (!p.open()) return SpeechResult.Failed(EventCode.SPEECH_FAILED)
+            val sentences = frontend.sentences(text)
+            if (p.stopped) return@coroutineScope SpeechResult.Stopped
+            if (sentences.isEmpty()) return@coroutineScope SpeechResult.Completed(0, 0)
+            if (!p.open()) return@coroutineScope SpeechResult.Failed(EventCode.SPEECH_FAILED)
+            val w = async(Dispatchers.IO) { writeAll(p, queue, signal) }
+            writer = w
             var synthNanos = 0L
             var firstSentenceNanos = 0L
             var samples = 0L
             var unknown = 0
             for ((i, s) in sentences.withIndex()) {
-                if (p.stopped) return SpeechResult.Stopped
+                if (p.stopped || w.isCompleted) break
                 val t0 = System.nanoTime()
                 val audio = model.run(s)
                 val dt = System.nanoTime() - t0
@@ -71,10 +99,12 @@ class OnnxPiperEngine private constructor(
                 synthNanos += dt
                 samples += audio.size
                 unknown += s.unknownSymbols
-                if (i > 0 && !p.writeSilence(sampleRate * SENTENCE_SILENCE_MS / 1000, signal)) return SpeechResult.Stopped
-                if (!p.write(Pcm.floatToPcm16(audio), signal)) return SpeechResult.Stopped
+                queue.trySend(Pcm.floatToPcm16(audio))
             }
-            if (!p.drain()) return SpeechResult.Stopped
+            queue.close()
+            val played = w.await()
+            if (p.stopped) return@coroutineScope SpeechResult.Stopped
+            if (!played) return@coroutineScope SpeechResult.Failed(EventCode.SPEECH_FAILED)
             val end = System.nanoTime()
             val first = firstAudioAt.get().takeIf { it != 0L } ?: end
             lastStats = SynthesisStats(
@@ -87,13 +117,40 @@ class OnnxPiperEngine private constructor(
                 unknownSymbols = unknown,
                 threads = model.threads,
             )
-            return SpeechResult.Completed((first - start) / NANOS_PER_MILLI, (end - start) / NANOS_PER_MILLI)
-        } catch (e: OrtException) {
-            return if (p.stopped) SpeechResult.Stopped else SpeechResult.Failed(EventCode.SPEECH_FAILED)
+            SpeechResult.Completed((first - start) / NANOS_PER_MILLI, (end - start) / NANOS_PER_MILLI)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // OrtException (inclui a interrupção por stop()), sessão já fechada (IllegalStateException), erro de
+            // AudioTrack ou do G2P: nunca escapa; a cadeia passa ao próximo motor.
+            if (p.stopped) SpeechResult.Stopped else SpeechResult.Failed(EventCode.SPEECH_FAILED)
         } finally {
+            queue.close()
+            writer?.let { w ->
+                if (w.isActive) {
+                    p.stop() // destrava a escrita bloqueante
+                    withContext(NonCancellable) { w.cancelAndJoin() }
+                }
+            }
             p.release()
             player = null
         }
+    }
+
+    // Consumidor: escreve cada frase (com 0,2 s de silêncio entre elas) e espera tocar tudo. false = parada ou erro.
+    private suspend fun writeAll(p: PcmPlayer, queue: Channel<ShortArray>, signal: () -> Unit): Boolean = try {
+        var first = true
+        var ok = true
+        for (pcm in queue) {
+            if (!first && !p.writeSilence(sampleRate * SENTENCE_SILENCE_MS / 1000, signal)) { ok = false; break }
+            first = false
+            if (!p.write(pcm, signal)) { ok = false; break }
+        }
+        ok && p.drain()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
     }
 
     /** Sintetiza sem tocar (PCM 16-bit mono a [sampleRate] Hz, frases separadas por 0,2 s). Para exportar WAV. */
@@ -118,6 +175,7 @@ class OnnxPiperEngine private constructor(
     }
 
     override fun stop() {
+        stopEpoch.incrementAndGet()
         player?.stop()
         model.terminate()
     }
@@ -137,36 +195,48 @@ class OnnxPiperEngine private constructor(
         private const val NANOS_PER_MILLI = 1_000_000L
 
         /**
-         * Lê o `.onnx.json`, copia o `.onnx` do APK para o armazenamento do app (uma vez; conferido pelo tamanho) e
-         * cria a sessão. Fora da thread principal. Lança `IOException`, `OrtException` ou `IllegalArgumentException`
-         * se o modelo faltar ou não abrir (a cadeia segue sem o motor embutido).
+         * Lê o `.onnx.json` e cria a sessão **direto do APK**: o `.onnx` é asset sem compressão (`noCompress`), então
+         * é mapeado em memória (`openFd` + `FileChannel.map`, só leitura) e entregue ao ONNX Runtime como
+         * `ByteBuffer` — sem cópia de 63 MB para o armazenamento do app e sem cópia a validar (a integridade é a da
+         * assinatura do APK). Apaga a cópia deixada por versões anteriores do lab. Fora da thread principal. Lança
+         * `IOException` (asset faltando ou comprimido), `OrtException` ou `IllegalArgumentException` se o modelo não
+         * abrir (a cadeia segue sem o motor embutido). Cancelada no meio, fecha a sessão já criada (sem vazamento).
          */
-        suspend fun load(context: Context, threads: Int = 2, log: SafeLog? = null): OnnxPiperEngine =
-            withContext(Dispatchers.IO) {
-                val json = context.assets.open(CONFIG_ASSET).use { it.readBytes().decodeToString() }
-                val config = PiperVoiceConfig.fromOnnxJson(json)
-                val modelFile = copyAssetOnce(context, MODEL_ASSET)
-                OnnxPiperEngine(PiperOnnxModel(modelFile.absolutePath, threads), PiperFrontend(config, log = log), config.sampleRate)
+        suspend fun load(context: Context, threads: Int = 2, log: SafeLog? = null): OnnxPiperEngine {
+            // withContext descarta o resultado se o chamador for cancelado durante a carga: a sessão criada fica aqui
+            // e é fechada no finally, a menos que seja entregue.
+            var created: OnnxPiperEngine? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    File(context.noBackupFilesDir, LEGACY_COPY_DIR).deleteRecursively()
+                    val json = context.assets.open(CONFIG_ASSET).use { it.readBytes().decodeToString() }
+                    val config = PiperVoiceConfig.fromOnnxJson(json)
+                    val model = PiperOnnxModel(mapAsset(context, MODEL_ASSET), threads)
+                    created = OnnxPiperEngine(model, PiperFrontend(config, log = log), config.sampleRate)
+                }
+                currentCoroutineContext().ensureActive()
+                val engine = checkNotNull(created)
+                created = null
+                return engine
+            } finally {
+                created?.close()
             }
+        }
 
         /** Texto do MODEL_CARD da voz (créditos), ou `null` se faltar. */
         fun readModelCard(context: Context): String? =
             runCatching { context.assets.open(MODEL_CARD_ASSET).use { it.readBytes().decodeToString() } }.getOrNull()
 
-        private fun copyAssetOnce(context: Context, name: String): File {
-            val expected = context.assets.openFd(name).use { it.length } // asset sem compressão (noCompress)
-            val dir = File(context.noBackupFilesDir, "voice").apply { mkdirs() }
-            val target = File(dir, name)
-            if (target.isFile && target.length() == expected) return target
-            val part = File(dir, "$name.part")
-            context.assets.open(name).use { input -> part.outputStream().use { input.copyTo(it, 1 shl 16) } }
-            if (part.length() != expected) {
-                part.delete()
-                throw IOException("cópia do modelo incompleta")
+        // Mapeamento só leitura do trecho do APK que contém o asset (precisa estar sem compressão; senão openFd lança
+        // FileNotFoundException). O mapeamento continua válido depois de fechar o descritor.
+        private fun mapAsset(context: Context, name: String): MappedByteBuffer =
+            context.assets.openFd(name).use { afd ->
+                FileInputStream(afd.fileDescriptor).channel.use { channel ->
+                    channel.map(FileChannel.MapMode.READ_ONLY, afd.startOffset, afd.length)
+                }
             }
-            target.delete()
-            if (!part.renameTo(target)) throw IOException("não consegui mover o modelo")
-            return target
-        }
+
+        /** Pasta da cópia do `.onnx` feita por versões anteriores (apagada em [load]). */
+        private const val LEGACY_COPY_DIR = "voice"
     }
 }

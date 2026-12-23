@@ -11,7 +11,9 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
   `EngineKind` (`EMBEDDED`, `SYSTEM_TTS`, `TEXT_AND_BEEP`; `code` estável para o `SafeLog`).
 - `SpeechOrchestrator(engines, clock, log, watchdogMillis = 1500)` implementa `SpeechSynthesizer` de `:core`: cadeia
   **"nunca mudo"** — tenta os motores em ordem; falha ou silêncio além do watchdog (1,5 s, ADR-004) passa ao próximo;
-  o último não tem watchdog. `speakDetailed` devolve `ChainOutcome` (resultado, motor que falou, tentativas). Tempos
+  o último não tem watchdog. Exceção de um motor = `FAILED` e passa ao próximo (só `CancellationException` da
+  própria cadeia propaga); depois de audível, tempo-limite de 10 s + 200 ms por caractere (motor travado = `FAILED`).
+  `speakDetailed` devolve `ChainOutcome` (resultado, motor que falou, tentativas). Tempos
   medidos desde a chamada (incluem motores que falharam). Eventos: `SPEECH_STARTED`, `SPEECH_COMPLETED`,
   `SPEECH_ENGINE_FALLBACK`, `SPEECH_FAILED` (só códigos e números).
 - `Pcm`: float → PCM 16-bit normalizado pelo pico (como o Piper), WAV (RIFF PCM 16-bit mono), duração e RTF.
@@ -23,13 +25,20 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
 - `SystemTtsEngine(context)`: `TextToSpeech` PT-BR; 1ª amostra = `onStart` do utterance (aproximação).
   `synthesizeToFile` para o teste de ouvintes. `close()` no fim.
 - `OnnxPiperEngine.load(context, threads)` (**motor A**, TK-049): voz `pt_BR-faber-medium` no ONNX Runtime 1.28.0 (CPU,
-  `threads` intra-op, sem espera ativa). Lê o `.onnx.json` dos assets, copia o `.onnx` (asset sem compressão) uma vez
-  para `noBackupFilesDir/voice/` e cria a sessão **uma vez**; thread de síntese própria. Fala frase a frase (1ª frase
-  inteira, as próximas enquanto toca; 0,2 s entre frases). `lastStats`, `warmUp()`, `synthesize(texto)` (PCM sem
-  tocar, para WAV), `stop()` (para o áudio e interrompe a inferência por `RunOptions.setTerminate`), `close()`.
+  `threads` intra-op, sem espera ativa). Lê o `.onnx.json` dos assets e cria a sessão **uma vez** direto do APK: o
+  `.onnx` é asset sem compressão, mapeado só leitura (`openFd` + `FileChannel.map`) e entregue ao ORT como `ByteBuffer`
+  (sem cópia de 63 MB no armazenamento do app; apaga a cópia de versões anteriores em `noBackupFilesDir/voice/`).
+  Carga cancelada no meio fecha a sessão criada. Thread de síntese própria + escritor de áudio à parte
+  (produtor/consumidor): sintetiza a 1ª frase, começa a tocar e sintetiza as próximas **enquanto** a anterior toca
+  (0,2 s entre frases). `speak` nunca lança (exceção de ORT, sessão fechada, `AudioTrack` ou G2P viram `Failed`, ou
+  `Stopped` se houve parada). `lastStats`, `warmUp()`, `synthesize(texto)` (PCM sem tocar, para WAV), `stop()` (vale
+  também durante a conversão em fonemas; para o áudio e interrompe a inferência por `RunOptions.setTerminate`),
+  `close()`.
 - `TextBeepEngine(show)`: texto em destaque (a UI exibe) + bipe; nunca falha.
-- Interno: `PcmPlayer` (`AudioTrack` em modo stream, um por fala; 1ª amostra = cabeça de reprodução > 0, consultada
-  a cada 2 ms; a latência de saída do aparelho vem depois e não entra na medida).
+- Interno: `PcmPlayer` (`AudioTrack` em modo stream, um por fala, buffer de ~200 ms escrito por uma thread só; 1ª
+  amostra = cabeça de reprodução > 0, consultada a cada 2 ms; a latência de saída do aparelho vem depois e não entra
+  na medida). Buffer curto de propósito: no modo stream a reprodução só começa com o buffer cheio, e um buffer de
+  2–5 s atrasaria a 1ª sílaba (o limiar de início só é ajustável da API 31 em diante).
 
 ## Regras
 - Depende de `:core` e `:g2p`. Único módulo com ONNX Runtime.
