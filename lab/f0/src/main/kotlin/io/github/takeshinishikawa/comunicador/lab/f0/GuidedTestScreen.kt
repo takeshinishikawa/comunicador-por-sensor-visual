@@ -1,8 +1,12 @@
 package io.github.takeshinishikawa.comunicador.lab.f0
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.os.Build
+import android.util.DisplayMetrics
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -53,6 +60,8 @@ import io.github.takeshinishikawa.comunicador.gaze.GuidedPrompt
 import io.github.takeshinishikawa.comunicador.gaze.OrientationResult
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.gaze.TestOrientation
+import io.github.takeshinishikawa.comunicador.core.port.SpeechResult
+import io.github.takeshinishikawa.comunicador.voice.EngineKind
 import io.github.takeshinishikawa.comunicador.voice.OnnxPiperEngine
 import io.github.takeshinishikawa.comunicador.voice.SpeechOrchestrator
 import io.github.takeshinishikawa.comunicador.voice.SystemTtsEngine
@@ -65,9 +74,63 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.PI
+import kotlin.math.atan
+import kotlin.math.min
 
 /** fps/latência e modo da câmera no fim de uma orientação (só exibido). */
 internal data class PerfSnapshot(val fps: Float, val p50: Float, val p95: Float, val mode: String, val resolution: String)
+
+/**
+ * Tela física, independente da rotação: lado menor em px (janela máxima) e densidade. [pxPerMm] usa `xdpi`/`ydpi`
+ * (alguns aparelhos informam valores aproximados: por isso a distância é rotulada como estimativa).
+ */
+internal data class ScreenGeometry(val shortSidePx: Int, val xdpi: Float, val ydpi: Float, val densityDpi: Int) {
+    val pxPerMm: Float
+        get() {
+            val dpi = (xdpi + ydpi) / 2f
+            return (if (dpi.isFinite() && dpi > 100f) dpi else densityDpi.toFloat()) / MM_PER_INCH
+        }
+
+    companion object {
+        const val MM_PER_INCH = 25.4f
+
+        fun of(context: Context): ScreenGeometry {
+            val dm = context.resources.displayMetrics
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val (w, h) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val b = wm.maximumWindowMetrics.bounds
+                b.width() to b.height()
+            } else {
+                legacyRealSize(wm)
+            }
+            return ScreenGeometry(min(w, h), dm.xdpi, dm.ydpi, dm.densityDpi)
+        }
+
+        @Suppress("DEPRECATION")
+        private fun legacyRealSize(wm: WindowManager): Pair<Int, Int> {
+            val real = DisplayMetrics()
+            wm.defaultDisplay.getRealMetrics(real)
+            return real.widthPixels to real.heightPixels
+        }
+    }
+}
+
+/** Distância dos alvos ao centro numa parte: px, mm e ângulo **estimado** à distância nominal (45 cm). */
+internal data class TargetSnapshot(val radiusPx: Float, val radiusMm: Float, val degreesAtNominal: Float, val clamped: Boolean) {
+    companion object {
+        const val NOMINAL_DISTANCE_MM = 450f
+
+        fun of(radiusPx: Float, geometry: ScreenGeometry, clamped: Boolean): TargetSnapshot {
+            val mm = radiusPx / geometry.pxPerMm
+            val deg = (atan(mm / NOMINAL_DISTANCE_MM) * 180.0 / PI).toFloat()
+            return TargetSnapshot(radiusPx, mm, deg, clamped)
+        }
+    }
+}
+
+/** Uma parte terminada, com o que só a tela sabe (desempenho e geometria dos alvos). */
+internal data class GuidedEntry(val result: OrientationResult, val perf: PerfSnapshot, val target: TargetSnapshot?)
 
 /** Estado do roteiro para a tela (atualizado a cada quadro e a cada tique). */
 internal data class GuidedUi(
@@ -78,6 +141,8 @@ internal data class GuidedUi(
     val orientation: TestOrientation = TestOrientation.PORTRAIT,
     val rotation: Int = 0,
     val progress: Float = 0f,
+    /** Pausado porque a fala caiu em texto + bipe. */
+    val noVoice: Boolean = false,
 )
 
 /**
@@ -92,11 +157,23 @@ internal class GuidedSession(
     private val snapshot: () -> PerfSnapshot,
 ) : GuidedOutput {
     private val clock = Clock { System.nanoTime() }
-    val protocol = GuidedOrientationProtocol(clock, this, seed = System.nanoTime(), initialRotation = initialRotation)
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Nº desta execução (só um contador fica guardado): ímpar = retrato → paisagem, par = paisagem → retrato. */
+    val runNumber: Int = prefs.getInt(KEY_RUNS, 0) + 1
+    val order: List<TestOrientation> = if (runNumber % 2 == 1) {
+        listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE)
+    } else {
+        listOf(TestOrientation.LANDSCAPE, TestOrientation.PORTRAIT)
+    }
+    val protocol = GuidedOrientationProtocol(clock, this, seed = System.nanoTime(), initialRotation = initialRotation, order = order)
+    val geometry: ScreenGeometry = ScreenGeometry.of(context)
 
     var ui by mutableStateOf(GuidedUi(rotation = initialRotation))
         private set
-    val results = mutableStateListOf<Pair<OrientationResult, PerfSnapshot>>()
+    val results = mutableStateListOf<GuidedEntry>()
+    private var targetRadiusPx = Float.NaN
+    private var targetClamped = false
     var voiceReady by mutableStateOf(false)
         private set
     var voiceStatus by mutableStateOf("Preparando a voz…")
@@ -106,7 +183,7 @@ internal class GuidedSession(
     var fallbackText by mutableStateOf<String?>(null)
         private set
 
-    private val system = SystemTtsEngine(context)
+    private var system = SystemTtsEngine(context)
     private val textBeep = TextBeepEngine { fallbackText = it }
     private var embedded: OnnxPiperEngine? = null
     private var chain: SpeechOrchestrator? = null
@@ -153,8 +230,15 @@ internal class GuidedSession(
     }
 
     fun start() {
+        prefs.edit().putInt(KEY_RUNS, runNumber).apply()
         protocol.start()
         refresh()
+    }
+
+    /** A tela informa onde desenhou os alvos (px do centro; [clamped] = a área útil obrigou a encolher). */
+    fun onTargetLayout(radiusPx: Float, clamped: Boolean) {
+        targetRadiusPx = radiusPx
+        targetClamped = clamped
     }
 
     fun onFrame(f: FaceFeatures) {
@@ -178,6 +262,20 @@ internal class GuidedSession(
     }
 
     fun resume() {
+        if (protocol.pauseReason == GuidedOrientationProtocol.PauseReason.NO_VOICE) {
+            // A voz do sistema pode ter sido ativada agora: recria o motor (ele só inicializa uma vez) e espera pronto.
+            val old = system
+            val fresh = SystemTtsEngine(context)
+            system = fresh
+            chain = SpeechOrchestrator(listOfNotNull(embedded, fresh, textBeep), clock)
+            old.close()
+            scope.launch {
+                fresh.awaitReady()
+                protocol.resume()
+                refresh()
+            }
+            return
+        }
         protocol.resume()
         refresh()
     }
@@ -187,8 +285,11 @@ internal class GuidedSession(
         fallbackText = null
         val orchestrator = chain ?: SpeechOrchestrator(listOf(system, textBeep), clock).also { chain = it }
         speechJob = scope.launch {
-            orchestrator.speak(promptText(prompt))
-            protocol.onSpeechDone(id) // concluída, falhou ou parada: o roteiro decide (falas antigas são ignoradas)
+            val outcome = orchestrator.speakDetailed(promptText(prompt))
+            // Só voz conta como ouvida; texto + bipe numa etapa de coleta pausa o roteiro (a pessoa teria de ler).
+            val audible = outcome.result is SpeechResult.Stopped ||
+                outcome.spokenBy == EngineKind.EMBEDDED || outcome.spokenBy == EngineKind.SYSTEM_TTS
+            protocol.onSpeechDone(id, audible) // falas antigas são ignoradas pelo roteiro
             refresh()
         }
     }
@@ -204,7 +305,9 @@ internal class GuidedSession(
     }
 
     override fun orientationFinished(result: OrientationResult) {
-        results += result to snapshot()
+        val target = if (targetRadiusPx.isFinite()) TargetSnapshot.of(targetRadiusPx, geometry, targetClamped) else null
+        results += GuidedEntry(result, snapshot(), target)
+        targetRadiusPx = Float.NaN
     }
 
     fun close() {
@@ -227,6 +330,7 @@ internal class GuidedSession(
             orientation = p.orientation,
             rotation = p.rotation,
             progress = p.progress,
+            noVoice = p.pauseReason == GuidedOrientationProtocol.PauseReason.NO_VOICE,
         )
     }
 
@@ -234,6 +338,8 @@ internal class GuidedSession(
         const val VOICE_LOAD_TIMEOUT_MILLIS = 20_000L
         const val VOICE_THREADS = 2
         const val TONE_VOLUME = 80
+        const val PREFS = "lab_guided_test"
+        const val KEY_RUNS = "runs"
     }
 }
 
@@ -243,9 +349,9 @@ internal fun promptText(p: GuidedPrompt): String = when (p) {
         "Teste guiado. Apoie o celular num suporte, a uns quarenta ou cinquenta centímetros do rosto, um pouco abaixo " +
             "da altura dos olhos. Durante o teste, deixe a cabeça parada e mexa só os olhos. Eu vou falar cada passo: " +
             "não precisa ler nada na tela."
-    is GuidedPrompt.AskOrientation -> when (p.orientation) {
-        TestOrientation.PORTRAIT -> "Primeira parte: deixe o celular em pé, na vertical, com a câmera em cima."
-        TestOrientation.LANDSCAPE -> "Segunda parte: gire o celular para deitado, na horizontal, e apoie de novo no suporte."
+    is GuidedPrompt.AskOrientation -> (if (p.part <= 1) "Primeira parte: " else "Segunda parte: ") + when (p.orientation) {
+        TestOrientation.PORTRAIT -> "deixe o celular em pé, na vertical, com a câmera em cima, e apoie no suporte."
+        TestOrientation.LANDSCAPE -> "deixe o celular deitado, na horizontal, e apoie no suporte."
     }
     is GuidedPrompt.WrongOrientation -> when (p.expected) {
         TestOrientation.PORTRAIT -> "O celular está deitado. Deixe em pé, na vertical. Se a tela não girar, ative a rotação automática."
@@ -259,6 +365,9 @@ internal fun promptText(p: GuidedPrompt): String = when (p) {
         "olhe para o ponto ${place(p.target)}."
     is GuidedPrompt.RedoSide -> "Esse lado ficou fraco. Vamos repetir: olhe bem para o ponto ${place(p.target)}, só com os olhos."
     GuidedPrompt.CalibrationRestart -> "A calibração não deu certo. Vamos recomeçar."
+    GuidedPrompt.CalibrationGaveUp ->
+        "A calibração não deu certo depois de várias tentativas. Confira a luz e se o rosto aparece inteiro. " +
+            "Esta parte fica sem medida."
     GuidedPrompt.TrialIntro ->
         "Agora o teste, com vinte pontos. Olhe para o ponto do centro. A cada bipe, aparece um ponto na borda: olhe " +
             "para ele. Bipe agudo duplo é acerto, bipe grave é erro. Depois, volte ao centro."
@@ -267,8 +376,12 @@ internal fun promptText(p: GuidedPrompt): String = when (p) {
         TestOrientation.PORTRAIT -> "Fim da parte em pé."
         TestOrientation.LANDSCAPE -> "Fim da parte deitada."
     }
-    is GuidedPrompt.Interrupted -> "O celular girou no meio da etapa. Volte para " +
-        (if (p.expected == TestOrientation.PORTRAIT) "em pé" else "deitado") + " que eu recomeço esta parte."
+    is GuidedPrompt.Interrupted -> if (p.flipped) {
+        "O celular virou de lado e a câmera mudou de posição. Deixe parado no suporte que eu refaço a calibração desta parte."
+    } else {
+        "O celular girou no meio da etapa. Volte para " +
+            (if (p.expected == TestOrientation.PORTRAIT) "em pé" else "deitado") + " que eu refaço a calibração desta parte."
+    }
     GuidedPrompt.Resumed -> "Vamos continuar."
     GuidedPrompt.Finished -> "Teste concluído. Os resultados estão na tela. Pode tirar uma foto."
 }
@@ -304,10 +417,11 @@ internal fun GuidedTestScreen(session: GuidedSession, deviceLine: String, onExit
     }
     when {
         ui.step == GuidedOrientationProtocol.Step.NOT_STARTED -> StartPanel(session, onExit)
-        ui.step == GuidedOrientationProtocol.Step.FINISHED -> GuidedSummary(session.results, deviceLine, onExit)
-        ui.step == GuidedOrientationProtocol.Step.PAUSED -> PausePanel(onResume = { session.resume() }, onExit = onExit)
-        ui.waitingOrientation -> OrientationPanel(ui, onPause = { session.pause() })
-        else -> GuidedStage(ui, session.fallbackText, onPause = { session.pause() })
+        ui.step == GuidedOrientationProtocol.Step.FINISHED -> GuidedSummary(session, deviceLine, onExit)
+        ui.step == GuidedOrientationProtocol.Step.PAUSED ->
+            PausePanel(noVoice = ui.noVoice, onResume = { session.resume() }, onExit = onExit)
+        ui.waitingOrientation -> OrientationPanel(ui, session.fallbackText, onPause = { session.pause() })
+        else -> GuidedStage(ui, session.fallbackText, session.geometry, session::onTargetLayout, onPause = { session.pause() })
     }
 }
 
@@ -325,6 +439,11 @@ private fun StartPanel(session: GuidedSession, onExit: () -> Unit) {
                     "Deixe a rotação automática da tela ligada.",
             )
             Label("Leva uns 6 a 8 minutos. No fim, fotografe a tela de resultados. Nada é gravado.")
+            Label(
+                "Execução nº ${session.runNumber}: " + session.order.joinToString(" → ") { orientationName(it) } +
+                    " (a ordem alterna a cada execução).",
+                color = Color(0xFFBBBBBB),
+            )
             Label(session.voiceStatus, color = Color(0xFF80D8FF))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
@@ -340,14 +459,23 @@ private fun StartPanel(session: GuidedSession, onExit: () -> Unit) {
 }
 
 @Composable
-private fun PausePanel(onResume: () -> Unit, onExit: () -> Unit) {
+private fun PausePanel(noVoice: Boolean, onResume: () -> Unit, onExit: () -> Unit) {
+    val context = LocalContext.current
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(
             Modifier.align(Alignment.Center).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Label("Pausado", size = 26, bold = true)
+            if (noVoice) {
+                Label("Sem voz", size = 26, bold = true)
+                Label("Sem voz: ative a voz do sistema e toque para continuar. O teste não segue sem voz, para você não precisar ler.")
+                OutlinedButton(onClick = {
+                    runCatching { context.startActivity(Intent(TTS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }) { Text("Abrir voz do sistema") }
+            } else {
+                Label("Pausado", size = 26, bold = true)
+            }
             Label("Continuar recomeça o passo atual (alvo ou ponto).")
             Button(onClick = onResume, modifier = Modifier.height(72.dp).width(240.dp)) { Text("Continuar", fontSize = 22.sp) }
             OutlinedButton(onClick = onExit, modifier = Modifier.height(56.dp)) { Text("Sair do teste") }
@@ -356,7 +484,7 @@ private fun PausePanel(onResume: () -> Unit, onExit: () -> Unit) {
 }
 
 @Composable
-private fun OrientationPanel(ui: GuidedUi, onPause: () -> Unit) {
+private fun OrientationPanel(ui: GuidedUi, fallbackText: String?, onPause: () -> Unit) {
     val wantPortrait = ui.orientation == TestOrientation.PORTRAIT
     val ok = ui.orientation.matches(ui.rotation)
     Box(Modifier.fillMaxSize().background(STAGE)) {
@@ -371,33 +499,52 @@ private fun OrientationPanel(ui: GuidedUi, onPause: () -> Unit) {
             )
             Label(if (wantPortrait) "Celular EM PÉ (retrato)" else "Celular DEITADO (paisagem)", size = 22, bold = true)
             Label(if (ok) "Posição certa. Olhe para a tela." else "Gire o celular. Se a tela não girar, ligue a rotação automática.")
+            fallbackText?.let { Label(it, color = Color(0xFFBBBBBB)) } // fora da coleta: pode ler
         }
         PauseButton(Modifier.align(Alignment.BottomStart), onPause)
     }
 }
 
 @Composable
-private fun GuidedStage(ui: GuidedUi, fallbackText: String?, onPause: () -> Unit) {
+private fun GuidedStage(
+    ui: GuidedUi,
+    fallbackText: String?,
+    geometry: ScreenGeometry,
+    onTargetLayout: (Float, Boolean) -> Unit,
+    onPause: () -> Unit,
+) {
+    val density = LocalDensity.current
     Box(Modifier.fillMaxSize().background(STAGE)) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             // Indicador mínimo: barra fina, sem texto.
             Box(Modifier.align(Alignment.TopStart).fillMaxWidth(ui.progress.coerceIn(0f, 1f)).height(3.dp).background(Color(0xFF4A4D52)))
             CenterMark(Modifier.align(Alignment.Center))
+            // Os 4 alvos à MESMA distância do centro, nos dois eixos e nas duas orientações: metade do lado menor da
+            // tela física (independe da rotação) menos uma margem para barras do sistema. Só encolhe se a área útil
+            // desta orientação não couber (o resumo avisa). Assim retrato × paisagem mede o rastreamento, não a tela.
+            val desiredPx = geometry.shortSidePx / 2f - with(density) { (SHORT_EDGE_ALLOWANCE + DOT / 2).toPx() }
+            val availablePx = with(density) { (min(maxWidth.value, maxHeight.value).dp / 2 - INNER_MARGIN - DOT / 2).toPx() }
+            val radiusPx = min(desiredPx, availablePx).coerceAtLeast(0f)
+            val clamped = availablePx < desiredPx
+            SideEffect { onTargetLayout(radiusPx, clamped) }
             val target = ui.target
             if (target != null && target != Direction.UNKNOWN) {
-                val halfW = maxWidth / 2 - EDGE_MARGIN - DOT / 2
-                val halfH = maxHeight / 2 - EDGE_MARGIN - DOT / 2
+                val r = with(density) { radiusPx.toDp() }
                 val (dx, dy) = when (target) {
-                    Direction.UP -> 0.dp to -halfH
-                    Direction.DOWN -> 0.dp to halfH
-                    Direction.LEFT -> -halfW to 0.dp
-                    Direction.RIGHT -> halfW to 0.dp
+                    Direction.UP -> 0.dp to -r
+                    Direction.DOWN -> 0.dp to r
+                    Direction.LEFT -> -r to 0.dp
+                    Direction.RIGHT -> r to 0.dp
                     else -> 0.dp to 0.dp
                 }
                 BigDot(Modifier.align(Alignment.Center).offset(dx, dy), lit = ui.collecting)
             }
-            fallbackText?.let {
-                Text(it, color = Color(0xFFBBBBBB), fontSize = 14.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp))
+            // Texto do recurso só fora da coleta (preparação, fim de parte), longe dos alvos. Na coleta, a falta de
+            // voz pausa o roteiro.
+            if (ui.step == GuidedOrientationProtocol.Step.PREPARATION || ui.step == GuidedOrientationProtocol.Step.ORIENTATION_DONE) {
+                fallbackText?.let {
+                    Text(it, color = Color(0xFFBBBBBB), fontSize = 14.sp, modifier = Modifier.align(Alignment.TopCenter).padding(12.dp))
+                }
             }
             PauseButton(Modifier.align(Alignment.BottomStart), onPause)
         }
@@ -430,18 +577,20 @@ private fun BigDot(modifier: Modifier, lit: Boolean) {
 
 /** Resultados de retrato e paisagem lado a lado, para fotografar. */
 @Composable
-private fun GuidedSummary(results: List<Pair<OrientationResult, PerfSnapshot>>, deviceLine: String, onExit: () -> Unit) {
+private fun GuidedSummary(session: GuidedSession, deviceLine: String, onExit: () -> Unit) {
+    val results = session.results
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp).verticalScroll(rememberScrollState())) {
             Label("Teste guiado — resultado (fotografe esta tela)", size = 15, bold = true)
+            Mono("execução nº ${session.runNumber}  ordem: " + session.order.joinToString(" → ") { orientationName(it) })
             Row(Modifier.fillMaxWidth()) {
                 for (o in listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE)) {
-                    val entry = results.firstOrNull { it.first.orientation == o }
+                    val entry = results.firstOrNull { it.result.orientation == o }
                     Column(Modifier.weight(1f).padding(end = 6.dp)) {
                         if (entry == null) {
-                            Label(if (o == TestOrientation.PORTRAIT) "RETRATO: não concluído" else "PAISAGEM: não concluído", bold = true)
+                            Label("${orientationName(o).uppercase()}: não concluído", bold = true)
                         } else {
-                            OrientationColumn(entry.first, entry.second)
+                            OrientationColumn(entry)
                         }
                     }
                 }
@@ -449,7 +598,9 @@ private fun GuidedSummary(results: List<Pair<OrientationResult, PerfSnapshot>>, 
             Mono(deviceLine)
             Mono(
                 "Acerto = direção calibrada estável 0,3 s igual ao alvo em até 3 s. Erro = direção errada estável antes. " +
-                    "Descartado = sem centro estável em 3 tentativas (fora do total). Nada foi gravado.",
+                    "Descartado = sem centro estável (nas duas variantes) em 3 tentativas: fora de \"válidos\", conta como " +
+                    "não acerto em \"/20\". Distância/ângulo dos alvos: estimativa pela densidade da tela e 45 cm nominais. " +
+                    "Nada foi gravado.",
             )
             Spacer(Modifier.height(8.dp))
             Button(onClick = onExit) { Text("Voltar") }
@@ -458,33 +609,52 @@ private fun GuidedSummary(results: List<Pair<OrientationResult, PerfSnapshot>>, 
 }
 
 @Composable
-private fun OrientationColumn(r: OrientationResult, perf: PerfSnapshot) {
-    val title = if (r.orientation == TestOrientation.PORTRAIT) "RETRATO" else "PAISAGEM"
-    Label("$title (${r.rotationDegrees}°)", size = 15, bold = true)
+private fun OrientationColumn(entry: GuidedEntry) {
+    val r = entry.result
+    val perf = entry.perf
+    Label("${orientationName(r.orientation).uppercase()} (${r.rotationDegrees}°) · parte ${r.partIndex + 1}", size = 15, bold = true)
     Mono("fps ${fmt(perf.fps, 1)}  p50 ${fmt(perf.p50, 1)}  p95 ${fmt(perf.p95, 1)} ms")
     Mono("modo ${perf.mode}  ${perf.resolution}")
+    entry.target?.let { t ->
+        Mono("alvos a ${fmt(t.radiusMm, 1)} mm do centro ≈ ${fmt(t.degreesAtNominal, 1)}° a 45 cm (estim.)" + if (t.clamped) " REDUZIDO" else "")
+    }
+    val h = r.headPose
+    Mono("cabeça (medianas): z ${fmt(h.headZMedian, 1)} cm  yaw ${fmt(h.yawMedian, 1)}°  pitch ${fmt(h.pitchMedian, 1)}°")
+    if (r.calibrationFailed) {
+        Label("CALIBRAÇÃO FALHOU (${r.calibrationRestarts} recomeços): parte sem medida", bold = true, color = Color(0xFFFF8A80))
+    }
     for (v in r.results) {
         val name = if (v.variant == SignalVariant.BLENDSHAPES) "BLEND" else "SÓ ÍRIS"
-        Label("$name ${v.hits}/${v.total} = ${if (v.hitRate.isNaN()) "—" else "${(v.hitRate * 100).toInt()}%"}", bold = true)
+        Label("$name ${v.hits}/${v.planned} = ${pct(v.hitRateOverPlanned)}", bold = true)
+        Mono("válidos ${v.hits}/${v.total} = ${pct(v.hitRate)}")
         Mono(DirectionAccuracyTrial.DIRECTIONS.joinToString(" ") { d -> "${short(d)} ${v.hitsByDirection[d] ?: 0}/${v.totalByDirection[d] ?: 0}" })
         Mono("erros ${v.errors}: " + DirectionAccuracyTrial.DIRECTIONS.joinToString(" ") { d -> "${short(d)} ${v.errorsByDirection[d] ?: 0}" })
         if (v.errors > 0) {
             Mono("lido como: " + DirectionAccuracyTrial.DIRECTIONS.filter { (v.errorsTowards[it] ?: 0) > 0 }.joinToString(" ") { d -> "${short(d)} ${v.errorsTowards[d]}" })
         }
         Mono("tempo médio ${if (v.meanTimeToHitMillis.isNaN()) "—" else "${v.meanTimeToHitMillis.toInt()} ms"}")
+        r.centerFractionByVariant[v.variant]?.let { Mono("no centro no descanso: ${pct(it.toDouble())}") }
     }
     Mono(
         "descartes ${r.discarded}" + (
             if (r.discarded > 0) " (" + DirectionAccuracyTrial.DIRECTIONS.joinToString(" ") { d -> "${short(d)} ${r.discardedByDirection[d] ?: 0}" } + ")" else ""
             ) + "  avisos de centro ${r.centerPrompts}",
     )
+    Mono("interrupções (giro) ${r.interruptions}  pausas ${r.pauses}" + if (r.noVoicePauses > 0) " (sem voz ${r.noVoicePauses})" else "")
     Mono(
         "lados refeitos: " + (if (r.redoneSides.isEmpty()) "nenhum" else r.redoneSides.entries.joinToString(" ") { "${short(it.key)}×${it.value}" }) +
-            "  fracos: " + (if (r.weakSides.isEmpty()) "nenhum" else r.weakSides.joinToString(" ") { short(it) }) +
             if (r.calibrationRestarts > 0) "  recomeços ${r.calibrationRestarts}" else "",
     )
-    calibrationLines(r.calibration).forEach { Mono(it) }
+    for ((variant, weak) in r.weakSidesByVariant) {
+        val name = if (variant == SignalVariant.BLENDSHAPES) "BLEND" else "SÓ ÍRIS"
+        Mono("fracos $name: " + if (weak.isEmpty()) "nenhum" else weak.joinToString(" ") { short(it) })
+    }
+    r.calibration?.let { cal -> calibrationLines(cal).forEach { Mono(it) } }
 }
+
+private fun pct(x: Double): String = if (x.isNaN()) "—" else "${(x * 100).toInt()}%"
+
+private fun orientationName(o: TestOrientation): String = if (o == TestOrientation.PORTRAIT) "retrato" else "paisagem"
 
 private fun short(d: Direction): String = when (d) {
     Direction.UP -> "CIMA"
@@ -502,5 +672,11 @@ private fun Label(text: String, size: Int = 16, bold: Boolean = false, color: Co
 
 private val STAGE = Color(0xFF202124)
 private val DOT: Dp = 56.dp
-private val EDGE_MARGIN: Dp = 16.dp
+
+/** Margem do lado menor da tela física até a borda do alvo (barras do sistema na paisagem). */
+private val SHORT_EDGE_ALLOWANCE: Dp = 32.dp
+
+/** Folga mínima entre o alvo e a borda da área útil quando ela obriga a encolher. */
+private val INNER_MARGIN: Dp = 8.dp
+private const val TTS_SETTINGS = "com.android.settings.TTS_SETTINGS"
 private const val TICK_MILLIS = 50L

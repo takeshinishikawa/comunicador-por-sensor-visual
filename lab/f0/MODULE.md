@@ -18,38 +18,61 @@ Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (
 menu de experimentos, `AggregateCsvExporter`, `GRAVADOR_FFS = false`.
 
 ## Teste guiado retrato × paisagem (botão **Teste guiado**, L04) — o roteiro principal da F0
-Tudo por **voz** (`SpeechOrchestrator` de `:voice`: Piper embutido → TTS do sistema → texto + bipe; o motor que fala é
-indiferente) e bipes curtos (`ToneGenerator`, sem permissão): **alvo apareceu** (bipe curto), **acerto** (agudo duplo),
+Tudo por **voz** (`SpeechOrchestrator` de `:voice`: Piper embutido → TTS do sistema → texto + bipe; qual das duas vozes
+fala é indiferente) e bipes curtos (`ToneGenerator`, sem permissão): **alvo apareceu** (bipe curto), **acerto** (agudo duplo),
 **erro/tempo esgotado** (grave), **fim de parte**. A máquina de estados é `GuidedOrientationProtocol` de `:gaze`
 (testada na JVM com relógio e fala falsos); a tela só fala, apita e desenha. Usa a mesma câmera e o mesmo Landmarker da
 tela ao vivo (modo e resolução escolhidos antes).
 
 Roteiro (a fala de cada instrução termina **antes** da coleta: fim da fala + 300 ms):
-1. Tela inicial (única parte com texto): aumentar o volume, ter suporte, rotação automática ligada. **Começar** fica
-   ativo quando a voz embutida carrega (ou desiste em 20 s e usa a voz do sistema).
+1. Tela inicial (única parte com texto): aumentar o volume, ter suporte, rotação automática ligada, nº da execução e
+   a ordem. **Começar** fica ativo quando a voz embutida carrega (ou desiste em 20 s e usa a voz do sistema).
+   **Ordem alternada:** execução ímpar = retrato → paisagem, par = paisagem → retrato (só um contador de execuções fica
+   em `SharedPreferences` `lab_guided_test`, somado ao tocar em Começar); o resumo mostra a ordem. Assim o cansaço e o
+   aprendizado não pesam sempre na mesma orientação — compare execuções das duas ordens.
 2. Preparação falada: suporte, 40 a 50 cm, um pouco abaixo dos olhos, cabeça parada, só os olhos mexem.
-3. Pede **RETRATO** (tela a 0°). Em outra orientação, avisa por voz (e lembra a cada 8 s, citando a rotação automática)
+3. Pede a orientação da 1ª parte (abaixo, retrato = tela a 0°). Em outra orientação, avisa por voz (e lembra a cada 8 s, citando a rotação automática)
    e espera; com a orientação certa, espera 1 s de rosto visível (a câmera reinicia ao girar). Sem rosto por 5 s, avisa.
 4. Calibração por voz: "olhe para o ponto do centro / de cima / de baixo / da esquerda / da direita" (mesmos tempos do
    `DirectionCalibrationCollector`, um alvo por fala). Faltou amostra → "de novo". Lado com amplitude abaixo do mínimo
    na variante principal → **refaz esse lado por voz** (até 2 vezes por lado); se continuar fraco, segue e o resumo
-   mostra "fracos". A calibração não é salva (não mexe na da tela ao vivo).
+   mostra "fracos" **das duas variantes** (o refazer segue a principal: lado fraco só na íris é limite do sinal, não
+   do olhar). Coleta que falha recomeça a calibração até **3 vezes**; na 4ª falha, aviso por voz ("confira a luz e o
+   rosto inteiro") e a parte fica **sem medida** (resumo: "CALIBRAÇÃO FALHOU"), seguindo para a outra orientação.
+   A calibração não é salva (não mexe na da tela ao vivo).
 5. Teste de 20 alvos (`DirectionAccuracyTrial`): centro estável = |h| e |v| **calibrados** < 0,35 por 300 ms
-   (`CenterStabilityPolicy`, variante principal); sem centro em 3 s, aviso "olhe para o ponto do centro" e nova
-   tentativa; na 3ª perdida o alvo é **descartado** e o teste segue (nunca encerra por descartes).
-6. Pede **PAISAGEM** (90° ou 270°), avisa se errado e espera → recalibra → teste.
+   (`CenterStabilityPolicy`) **nas duas variantes** — regra neutra: nem BLEND nem SÓ ÍRIS decide sozinha o início do
+   alvo (antes só a BLEND decidia, o que prejudicava a SÓ ÍRIS); o resumo mostra, por variante, a fração dos quadros
+   de descanso em que ela estava no centro. Sem centro em 3 s, aviso "olhe para o ponto do centro" e nova tentativa;
+   na 3ª perdida o alvo é **descartado** e o teste segue (nunca encerra por descartes).
+6. Pede a outra orientação (paisagem = 90° ou 270°), avisa se errado e espera → recalibra → teste.
 7. Tela final com **retrato e paisagem lado a lado**.
+
+**Alvos à mesma distância nas duas orientações:** os 4 alvos (e os da calibração) ficam à **mesma distância do
+centro nos dois eixos**: metade do **lado menor da tela física** (independe da rotação) menos 32 dp (barras do sistema)
+e meio alvo. Só encolhem se a área útil daquela orientação não couber (resumo: "REDUZIDO"). Antes, em retrato o alvo
+de cima/baixo ficava ~2,5× mais longe que o da esquerda/direita, e a comparação media a geometria da tela. O resumo
+mostra a distância em **mm** e o **ângulo aproximado** a 45 cm (estimativa: `xdpi`/`ydpi` da tela e distância nominal;
+a distância real está na mediana de `headZ`). No A56 (1080 px no lado menor, ~385 ppi) dá ≈ 25 mm ≈ 3,2°.
+
+**Sem voz:** se a fala de uma etapa de coleta (calibração ou teste) cair em texto + bipe, o roteiro **pausa** e mostra
+"Sem voz: ative a voz do sistema e toque para continuar" (com atalho para as configurações de voz); Continuar recria a
+voz do sistema e repete o passo. Nunca há coleta com texto novo na tela, e nenhum texto aparece sobre a área dos
+alvos (o texto de recurso só aparece fora da coleta: preparação, espera de orientação, fim de parte).
 
 Durante calibração e teste não há texto a ler: fundo cinza-escuro, cruz no centro, ponto grande na borda (cinza
 enquanto a voz fala, branco/vermelho durante a coleta), barra fina de progresso no topo e botão grande **Pausar**
-(canto inferior esquerdo). Pausar (ou ir para segundo plano) para a voz; **Continuar** recomeça o passo atual. Girar
-no meio da calibração ou do teste: aviso por voz, espera a orientação certa e **recomeça aquela parte**. Voltar
-(gesto) = pausar; na tela inicial ou final, sai.
+(canto inferior esquerdo). Pausar (ou ir para segundo plano) para a voz; **Continuar** recomeça o passo atual. **Qualquer
+giro** no meio da calibração ou do teste — inclusive 90° ↔ 270° (continua paisagem, mas a câmera muda de lado) — é
+interrupção: para, aviso por voz, espera a orientação certa e **refaz a calibração daquela parte** (girou durante a
+pausa: o mesmo). Interrupções e pausas são contadas no resumo. Voltar (gesto) = pausar; na tela inicial ou final, sai.
 
-**O que anotar (só o resumo final; pode fotografar a tela):** para cada orientação — acerto total e por direção das
-duas variantes (BLEND e SÓ ÍRIS), erros e "lido como", tempo médio, descartes e avisos de centro, lados refeitos/fracos,
-qual horizontal a variante blend usou (íris ou `eyeLookIn/Out`) e as amplitudes da calibração, fps/p50/p95 e
-modo/resolução; uma vez, a ficha do aparelho. Diga também como apoiou o celular e a distância aproximada.
+**O que anotar (só o resumo final; pode fotografar a tela):** nº da execução e ordem; para cada orientação — acerto
+das duas variantes (BLEND e SÓ ÍRIS) **sobre os 20 alvos** (descarte = não acerto) e sobre os válidos, por direção,
+erros e "lido como", tempo médio, fração no centro no descanso, descartes e avisos de centro, interrupções/pausas,
+lados refeitos, fracos de cada variante, recomeços, distância/ângulo dos alvos, **medianas de `headZ` (cm), yaw e
+pitch**, qual horizontal a variante blend usou e as amplitudes da calibração, fps/p50/p95 e modo/resolução; uma vez,
+a ficha do aparelho. Diga também como apoiou o celular. Só agregados: nada é gravado além do contador de execuções.
 
 ## Orientação (retrato e paisagem)
 Sem `screenOrientation`: gira com o aparelho (rotação automática ligada). `configChanges` no manifesto: girar **não
