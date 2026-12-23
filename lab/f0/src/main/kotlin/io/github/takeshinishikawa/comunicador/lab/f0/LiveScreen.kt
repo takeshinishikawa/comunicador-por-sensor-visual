@@ -1,5 +1,6 @@
 package io.github.takeshinishikawa.comunicador.lab.f0
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -41,15 +42,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
+import io.github.takeshinishikawa.comunicador.core.model.PipelineConfig
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
 import io.github.takeshinishikawa.comunicador.gaze.AxisCalibration
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
-import io.github.takeshinishikawa.comunicador.gaze.CenterStabilityPolicy
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
-import io.github.takeshinishikawa.comunicador.gaze.DirectionAccuracyTrial
 import io.github.takeshinishikawa.comunicador.gaze.DirectionSignals
 import io.github.takeshinishikawa.comunicador.gaze.HorizontalSource
 import io.github.takeshinishikawa.comunicador.gaze.LongBlinkTrial
@@ -58,22 +61,7 @@ import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceProbe
 
-/** Resumo do teste de acerto, só exibido (nada é gravado). */
-private data class TrialSummary(
-    val results: List<DirectionAccuracyTrial.VariantResult>,
-    val orientation: String,
-    val mode: String,
-    val resolution: String,
-    val fps: Float,
-    val p50: Float,
-    val p95: Float,
-    val device: String,
-    val calibration: DirectionCalibration?,
-    val discarded: Int,
-    val discardedByDirection: Map<Direction, Int>,
-)
-
-private enum class LabMode { LIVE, CALIBRATING, REVIEW, TRIAL, SUMMARY, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED }
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, BENCH, LONG_SETUP, LONG, LATENCY }
 
 /** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
@@ -127,8 +115,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     // Calibração incompleta (algum lado FRACO) aguardando decisão: recalibrar, usar mesmo assim ou descartar.
     var pending by remember { mutableStateOf<Pair<Int, DirectionCalibration>?>(null) }
     var calibrationStartNanos by remember { mutableStateOf(Long.MIN_VALUE) }
-    var trial by remember { mutableStateOf<DirectionAccuracyTrial?>(null) }
-    var summary by remember { mutableStateOf<TrialSummary?>(null) }
     var blinkTrial by remember { mutableStateOf<LongBlinkTrial?>(null) }
     var blinkResult by remember { mutableStateOf<Pair<LongBlinkTrial.Summary, BlinkTestMeta>?>(null) }
     // Soma das fases naturais por condições iguais (meta de falsos exige 30 min efetivos); só em RAM, some ao fechar.
@@ -152,6 +138,73 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     // Teste guiado retrato × paisagem (L04): usa a mesma câmera e o mesmo Landmarker desta tela.
     val scope = rememberCoroutineScope()
     var guided by remember { mutableStateOf<GuidedSession?>(null) }
+
+    // Benchmark (TK-039): força a configuração da câmera (ou a desliga na pausa) sem criar outra fonte nem outro
+    // Landmarker; a coleta abaixo recomeça a cada troca. A sonda conta coletas e resultados para quem mede.
+    var benchConfig by remember { mutableStateOf<PipelineConfig?>(null) }
+    var cameraOff by remember { mutableStateOf(false) }
+    val collectionProbe = remember { CollectionProbe() }
+    val benchControl = remember(source) {
+        object : BenchCameraControl {
+            override fun use(config: PipelineConfig?) {
+                // Depois de sair do benchmark (cancelado), o `finally` do medidor não desliga mais a câmera.
+                if (mode != LabMode.BENCH) return
+                if (config == null) {
+                    cameraOff = true
+                } else {
+                    benchConfig = config
+                    cameraOff = false
+                }
+            }
+            override val probe: CollectionProbe get() = collectionProbe
+            override suspend fun window(reset: Boolean) = source.pipelineWindow(reset)
+            override fun stats() = source.stats.value
+        }
+    }
+    // Sessão longa (TK-041): uma linha por minuto, gravada em lote; marcador detecta fechamento.
+    var longRun by remember { mutableStateOf<LongSessionRun?>(null) }
+    var longNotice by remember {
+        mutableStateOf(LongSessionFiles.recoverAbandoned(context) { longSessionEventLine(it, specs) })
+    }
+    fun sessionConfigLabel(): String {
+        val c = pipelineConfigFor(lite, resolution)
+        return "${if (lite) "LEVE " else ""}${c.delegate} ${c.width}x${c.height} ${c.targetFps}fps " +
+            if (c.blendshapesEnabled) "blend" else "sem-blend"
+    }
+    LaunchedEffect(longRun) {
+        val run = longRun ?: return@LaunchedEffect
+        source.pipelineWindow(reset = true)
+        var next = run.startElapsedMillis + 60_000L
+        while (true) {
+            delay((next - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            // Processo congelado em 2º plano (freezer do Android): ao voltar, uma linha só cobre o buraco (janela_s e
+            // hora mostram), em vez de uma rajada de minutos com janela ~0 (fps sem sentido).
+            next += 60_000L
+            val now = SystemClock.elapsedRealtime()
+            if (next <= now) next = now + 60_000L
+            val w = source.pipelineWindow(reset = true)
+            run.tick(
+                w = w,
+                stats = source.stats.value,
+                foreground = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                orientation = orientationLabel(rotation),
+            )
+        }
+    }
+    // Tela destruída ou recriada com a sessão aberta: grava o que há e marca o evento (o marcador não fica aberto).
+    DisposableEffect(longRun) {
+        val run = longRun
+        onDispose { run?.abortNow("interrompida: tela fechada ou recriada sem Encerrar") }
+    }
+
+    // Tela de latência (TK-045): carimbos do lado da tela (entrega, estimador, render).
+    val latencyProbe = remember { LatencyProbe() }
+
+    fun exitBench() {
+        benchConfig = null
+        cameraOff = false
+        mode = LabMode.LIVE
+    }
     fun exitGuided() {
         guided?.close()
         guided = null
@@ -207,28 +260,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         }
     }
 
-    fun onTrialFrame(tsNanos: Long, blend: Direction, iris: Direction, centered: Boolean) {
-        val t = trial ?: return
-        t.onFrame(tsNanos, blend, iris, centered)
-        if (t.phase == DirectionAccuracyTrial.Phase.DONE) {
-            summary = TrialSummary(
-                results = t.results(),
-                orientation = orientationLabel(rotation),
-                mode = if (lite) "LEVE" else "padrão",
-                resolution = resolutionLine(pipelineConfigFor(lite, resolution), stats.frameWidth, stats.frameHeight),
-                fps = perf.measuredFps,
-                p50 = perf.inferenceP50Millis,
-                p95 = perf.inferenceP95Millis,
-                device = deviceLine(specs),
-                calibration = calibrations[rotation],
-                discarded = t.discarded,
-                discardedByDirection = t.discardedByDirection,
-            )
-            trial = null
-            mode = LabMode.SUMMARY
-        }
-    }
-
     // Teste de piscada (TK-036): ao terminar ou ser interrompido, mostra o resumo do que foi contado.
     fun finishBlink() {
         val t = blinkTrial ?: return
@@ -261,12 +292,11 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
 
     // Coleta só em STARTED: em STOPPED (segundo plano, tela apagada) a coleta é cancelada e a fonte desliga câmera e
     // Landmarker; ao voltar, uma nova coleta liga tudo de novo. Também recomeça ao trocar o modo leve ou a rotação.
-    LaunchedEffect(source, lite, resolution, rotation, lifecycleOwner) {
+    LaunchedEffect(source, lite, resolution, rotation, lifecycleOwner, benchConfig, cameraOff) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (mode == LabMode.CALIBRATING || mode == LabMode.TRIAL) {
+            if (mode == LabMode.CALIBRATING) {
                 notice = "Interrompido (rotação, modo leve ou app em segundo plano). Refaça."
                 collector = null
-                trial = null
                 mode = LabMode.LIVE
             }
             if (mode == LabMode.BLINK) finishBlink() // parcial: interrompido por rotação, modo leve ou segundo plano
@@ -274,13 +304,24 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             reading = LiveReading()
             estimators.first.reset()
             estimators.second.reset()
-            source.config = pipelineConfigFor(lite, resolution)
+            if (cameraOff) awaitCancellation() // pausa do benchmark: câmera e Landmarker desligados
+            source.config = benchConfig ?: pipelineConfigFor(lite, resolution)
+            collectionProbe.onCollectionStart()
             try {
                 source.features.collect { f ->
+                    collectionProbe.onFrame()
+                    longRun?.onFrame(f.tsNanos)
                     val (blendEstimator, irisEstimator) = estimators
+                    val collectNanos = SystemClock.elapsedRealtimeNanos()
                     val b = blendEstimator.update(f)
                     val i = irisEstimator.update(f)
-                    reading = LiveReading(
+                    if (mode == LabMode.LATENCY) {
+                        val primary = if (blendEstimator.isCalibrated && f.hasBlendshapes) b.direction else i.direction
+                        latencyProbe.onFrame(f.tsNanos, collectNanos, SystemClock.elapsedRealtimeNanos() - collectNanos, primary)
+                    }
+                    // No benchmark e na latência o painel fica coberto: sem recompor a cada quadro (menos ruído na
+                    // medida; na latência, a recomposição atrasaria a coleta e o desenho do marcador).
+                    if (mode != LabMode.BENCH && mode != LabMode.LATENCY) reading = LiveReading(
                         features = f,
                         rawH = if (f.facePresent) DirectionSignals.horizontal(f) else Float.NaN,
                         rawHBlend = if (f.facePresent) DirectionSignals.horizontalBlendshapes(f) else Float.NaN,
@@ -291,16 +332,13 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         closed = irisEstimator.lastEyesClosed,
                     )
                     if (mode == LabMode.CALIBRATING) onCalibrationFrame(f)
-                    if (mode == LabMode.TRIAL) {
-                        val primary = if (blendEstimator.isCalibrated && f.hasBlendshapes) blendEstimator else irisEstimator
-                        val centered = CENTER_POLICY.isCentered(primary.lastNormalizedHorizontal, primary.lastNormalizedVertical)
-                        onTrialFrame(f.tsNanos, b.direction, i.direction, centered)
-                    }
                     if (mode == LabMode.BLINK) onBlinkFrame(f)
                     if (mode == LabMode.GUIDED) guided?.onFrame(f)
                 }
             } catch (e: FeatureSourceException) {
                 failure = "Falha: ${e.code.name} (${e.code.code})"
+            } finally {
+                collectionProbe.onCollectionEnd()
             }
         }
     }
@@ -349,19 +387,13 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { startCalibration() }) { Text(if (calibration == null) "Calibrar" else "Recalibrar") }
                     Spacer(Modifier.width(8.dp))
-                    Button(
-                        enabled = calibration != null,
-                        onClick = {
-                            notice = null
-                            trial = DirectionAccuracyTrial(
-                                seed = System.nanoTime(),
-                                scoreBlendshapes = calibration?.blendshapes != null,
-                            )
-                            mode = LabMode.TRIAL
-                        },
-                    ) { Text("Teste de acerto") }
-                    Spacer(Modifier.width(8.dp))
                     Button(onClick = { notice = null; mode = LabMode.BLINK_SETUP }) { Text("Teste de piscada") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { notice = null; mode = LabMode.BENCH }) { Text("Benchmark") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { notice = null; mode = LabMode.LONG_SETUP }) { Text("Sessão longa") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { notice = null; mode = LabMode.LATENCY }) { Text("Latência") }
                 }
                 Text(
                     text = "Versão ${BuildConfig.VERSION_NAME}",
@@ -420,28 +452,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             }
         }
 
-        if (mode == LabMode.TRIAL) {
-            val t = trial
-            val target = t?.currentTarget
-            TargetOverlay(target = target ?: Direction.CENTER, dim = target == null) {
-                if (t != null) {
-                    Column(modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) {
-                        Mono(
-                            "Teste de acerto — ${orientationLabel(rotation)}  alvo ${t.index + 1}/${t.targets.size}" +
-                                (if (t.discarded > 0) "  descartes ${t.discarded}" else "") +
-                                if (reading.features?.facePresent == true) "" else "  SEM ROSTO",
-                            color = Color(0xFFBBBBBB),
-                        )
-                        if (t.awaitingCenter) Mono("Olhe o ponto do centro (o alvo só aparece com centro estável; tentativa ${t.centerAttempt}/3).", color = Color(0xFFFFD54F))
-                    }
-                }
-                Button(
-                    onClick = { trial = null; mode = LabMode.LIVE; notice = "Teste cancelado." },
-                    modifier = Modifier.align(Alignment.BottomStart),
-                ) { Text("Cancelar") }
-            }
-        }
-
         if (mode == LabMode.REVIEW) {
             pending?.let { (r, result) ->
                 IncompleteCalibrationScreen(
@@ -461,10 +471,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     },
                 )
             }
-        }
-
-        if (mode == LabMode.SUMMARY) {
-            summary?.let { TrialSummaryScreen(it, onBack = { mode = LabMode.LIVE }) }
         }
 
         if (mode == LabMode.BLINK_SETUP) {
@@ -487,6 +493,50 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     onFinish = { finishBlink() },
                 )
             }
+        }
+
+        if (mode == LabMode.BENCH) {
+            BenchmarkScreen(benchControl, specs, onExit = { exitBench() })
+        }
+
+        if (mode == LabMode.LONG_SETUP) {
+            LongSessionSetupScreen(
+                configLabel = sessionConfigLabel(),
+                notice = longNotice,
+                onStart = {
+                    longNotice = null
+                    longRun = LongSessionRun(context, specs, sessionConfigLabel())
+                    mode = LabMode.LONG
+                },
+                onExit = { mode = LabMode.LIVE },
+            )
+        }
+
+        if (mode == LabMode.LONG) {
+            longRun?.let { run ->
+                LongSessionRunningScreen(run, sessionConfigLabel(), onFinish = {
+                    scope.launch {
+                        run.finish()
+                        longNotice = "Sessão salva: ${run.file.name}, ${run.minutes} min."
+                        longRun = null
+                        mode = LabMode.LONG_SETUP
+                    }
+                })
+            }
+        }
+
+        if (mode == LabMode.LATENCY) {
+            LatencyScreen(
+                probe = latencyProbe,
+                calibrated = calibration != null,
+                window = { reset -> source.pipelineWindow(reset) },
+                meta = {
+                    "${sessionConfigLabel()}  recebido ${if (stats.frameWidth > 0) "${stats.frameWidth}x${stats.frameHeight}" else "—"}  " +
+                        orientationLabel(rotation)
+                },
+                specs = specs,
+                onExit = { mode = LabMode.LIVE },
+            )
         }
 
         if (mode == LabMode.GUIDED) {
@@ -520,7 +570,7 @@ private fun IncompleteCalibrationScreen(
             Big("Lado(s) FRACO: ${weak.joinToString(", ")}")
             Big(
                 "O movimento medido nesse lado ficou abaixo do mínimo (ou do ruído do centro): essa direção não será " +
-                    "reconhecida e o teste de acerto ficaria distorcido. Recalibre com a cabeça parada, levando o olhar " +
+                    "reconhecida e os testes ficariam distorcidos. Recalibre com a cabeça parada, levando o olhar " +
                     "até o ponto de cada lado.",
             )
             calibrationLines(calibration).forEach { Mono(it) }
@@ -534,64 +584,6 @@ private fun IncompleteCalibrationScreen(
         }
     }
 }
-
-@Composable
-private fun TrialSummaryScreen(s: TrialSummary, onBack: () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        Column(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Big("Teste de acerto — resultado")
-            Big("orientação ${s.orientation}  |  modo ${s.mode} (${s.resolution})")
-            Big("fps ${fmt(s.fps, 1)}  p50 ${fmt(s.p50, 1)} ms  p95 ${fmt(s.p95, 1)} ms")
-            if (s.discarded > 0) {
-                Big(
-                    "alvos descartados (centro instável em 3 tentativas): ${s.discarded} — " +
-                        DirectionAccuracyTrial.DIRECTIONS.joinToString("  ") { d -> "${directionLabel(d)} ${s.discardedByDirection[d] ?: 0}" },
-                )
-            }
-            for (r in s.results) {
-                val name = if (r.variant == SignalVariant.BLENDSHAPES) "BLENDSHAPES" else "SÓ ÍRIS"
-                Big("")
-                Big("$name: ${r.hits}/${r.total} = ${pct(r.hitRate)}", bold = true)
-                Big(
-                    DirectionAccuracyTrial.DIRECTIONS.joinToString("  ") { d ->
-                        "${directionLabel(d)} ${r.hitsByDirection[d] ?: 0}/${r.totalByDirection[d] ?: 0}"
-                    },
-                )
-                Big(
-                    "erros ${r.errors}: " + DirectionAccuracyTrial.DIRECTIONS.joinToString("  ") { d ->
-                        "${directionLabel(d)} ${r.errorsByDirection[d] ?: 0}"
-                    },
-                )
-                if (r.errors > 0) {
-                    Big(
-                        "lido como: " + DirectionAccuracyTrial.DIRECTIONS.filter { (r.errorsTowards[it] ?: 0) > 0 }
-                            .joinToString("  ") { d -> "${directionLabel(d)} ${r.errorsTowards[d]}" },
-                    )
-                }
-                Big(
-                    "tempo médio até acertar ${if (r.meanTimeToHitMillis.isNaN()) "—" else "${r.meanTimeToHitMillis.toInt()} ms"} " +
-                        "(inclui ${DWELL_MILLIS} ms de permanência + ${TRIAL_HOLD_MILLIS} ms de confirmação)",
-                )
-            }
-            if (s.results.none { it.variant == SignalVariant.BLENDSHAPES }) Big("(sem calibração com blendshapes: só íris)")
-            Big("")
-            Mono(s.device)
-            s.calibration?.let { c -> calibrationLines(c, "calib. ").forEach { Mono(it) } }
-            Mono(
-                "Acerto = direção calibrada estável (0,3 s) igual ao alvo em até 3 s. Erro = direção errada estável " +
-                    "(0,3 s) antes do acerto (por direção do alvo). Alvo só começa com CENTRO estável. Nada foi gravado: " +
-                    "fotografe ou anote.",
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = onBack) { Text("Voltar") }
-        }
-    }
-}
-
-private fun pct(rate: Double): String = if (rate.isNaN()) "—" else "${(rate * 100).toInt()}%"
 
 @Composable
 private fun Big(text: String, bold: Boolean = false) {
@@ -661,11 +653,8 @@ private fun deviceLine(specs: io.github.takeshinishikawa.comunicador.vision.devi
         "${specs.socModel ?: "?"}  RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  " +
         "faixa ${specs.provisionalTier}"
 
-internal val CENTER_POLICY = CenterStabilityPolicy()
 internal val IRIS_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanIris
 internal val BLEND_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanBlendshapes
-private val DWELL_MILLIS = CalibratedDirectionEstimator.Config().minDwellMillis
-private val TRIAL_HOLD_MILLIS = DirectionAccuracyTrial.Config().holdMillis
 private val CLOSURE = CalibratedDirectionEstimator.Config().closure
 
 /**

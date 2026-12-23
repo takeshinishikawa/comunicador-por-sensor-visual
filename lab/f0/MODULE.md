@@ -14,8 +14,8 @@ calibração**, **sinais brutos** (h, v íris, v blend), **sinais calibrados e d
 calibrado ou fixo), neutro (com MAD)/extremos de cada eixo (com aviso `FRACO` em lado de amplitude abaixo do mínimo
 efetivo, que considera o ruído do neutro) e a ficha do aparelho (TK-038).
 A direção grande (canto superior direito) é a da variante principal: blendshapes quando calibrados, senão só íris.
-Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (TK-039, ver abaixo). Fica para depois:
-menu de experimentos, `AggregateCsvExporter`, `GRAVADOR_FFS = false`.
+Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (TK-039, ver abaixo). Botão
+**Benchmark** (TK-039), **Sessão longa** (TK-041) e **Latência** (TK-045). Fica para depois: menu de experimentos, `GRAVADOR_FFS = false`.
 
 ## Teste guiado retrato × paisagem (botão **Teste guiado**, L04) — o roteiro principal da F0
 Tudo por **voz** (`SpeechOrchestrator` de `:voice`: Piper embutido → TTS do sistema → texto + bipe; qual das duas vozes
@@ -115,6 +115,65 @@ câmera de um aparelho de entrada real continuam diferentes).
 - Trocar o modo cancela a coleta; a nova só liga câmera e Landmarker depois que a anterior desligou por completo
   (nunca dois Landmarkers nem dois quadros em voo). Desligado = configuração padrão de sempre (640×480, 30 fps, CPU).
 
+## Benchmark de configurações (botão Benchmark, TK-039)
+Usa a câmera e o Landmarker da tela ao vivo (força a configuração; nunca dois Landmarkers). 5 configurações, **ordem
+aleatória** (semente na tela e no CSV), todas a 30 fps alvo:
+
+| id | delegado | resolução | blendshapes |
+| :--- | :--- | :--- | :--- |
+| `cpu-640-blend` (padrão) | CPU | 640×480 | sim |
+| `gpu-640-blend` | GPU (cai para CPU se não criar; marcado) | 640×480 | sim |
+| `cpu-640-sem` | CPU | 640×480 | não |
+| `cpu-480-blend` | CPU | 480×360 | sim |
+| `cpu-480-sem` | CPU | 480×360 | não |
+
+**CPU 2 × 4 threads não entra:** o MediaPipe Tasks (Android) não expõe o número de threads (mesmo motivo do
+`cpuThreads` não aplicado no modo leve). O degrau "CPU 2 threads" da escada (arquitetura §5) precisa de outra via
+(LiteRT direto) se a F0 mostrar que importa.
+
+Cada configuração: abre câmera e Landmarker (mede o **1º resultado**, custo de trocar de degrau), aquece 5 s, mede
+**N s** (10/20/30, padrão 20) e **desliga a câmera 10 s** antes da próxima (esfria; ordem aleatória contra o viés
+térmico). Mede: fps, fração com rosto, p50/p95 por etapa de `:vision` (câmera, conversão, inferência, extração), PSS
+máximo (`Debug.MemoryInfo` a cada 5 s), descartes e erros no período, resolução recebida, delegado efetivo, temperatura
+da bateria no início e no fim, status térmico e headroom no fim. Girar, sair do app ou apagar a tela **interrompe** (a
+coleta muda de geração) e o resultado diz "refaça". No benchmark o painel não recompõe a cada quadro (menos ruído); a
+pré-visualização continua. Resultado em tela (fotografe) e **Exportar CSV** pela folha de compartilhamento do Android
+(`FileProvider`, sem permissão nova; arquivo em `cache/export/`, só agregados). O CSV repete em cada linha a ficha do
+aparelho (modelo, SoC, RAM, Android, versão do app) para juntar CSVs de aparelhos diferentes. Separador vírgula, ponto
+decimal.
+
+## Sessão longa (botão Sessão longa, TK-041)
+Mesma câmera/configuração da tela ao vivo (escolha modo e resolução antes). **Uma linha por minuto** até **Encerrar e
+salvar** (meta da F0: 4 h): janela real, 1º plano sim/não, resultados, **fps sustentado**, rosto %, inferência p50/p95,
+p95 de câmera e conversão, **entrega p95** (quadro chegou ao app → coletado pela tela: etapas + fila), **temperatura e
+nível da bateria** e se carrega (`ACTION_BATTERY_CHANGED` fixo, sem receptor), **status térmico** atual e **máximo do
+minuto** (`addThermalStatusListener`, API 29+), **headroom** (`getThermalHeadroom(10)`, API 30+, 1×/min), PSS,
+configuração, resolução recebida, orientação, evento e a ficha do aparelho. Em 2º plano a câmera para e as linhas seguem
+com `primeiro_plano = 0` (fps 0): o registro mostra a interrupção. Se o Android congelar o processo em 2º plano, as
+linhas param; ao voltar, a próxima linha cobre o buraco (ver `hora` e `janela_s`), sem rajada de minutos vazios.
+
+**Escrita em lote a cada 5 min** (o registro não pode aquecer o aparelho) em `files/sessoes_longas/sessao_<data>.csv`
+(armazenamento interno; `allowBackup=false`; guarda as 10 últimas). Só números. **Marcador** em `SharedPreferences`
+(`lab_long_session`), aberto ao começar e fechado ao encerrar: aberto na próxima abertura do lab = a sessão terminou sem
+encerrar; o lab avisa (com o motivo de `getHistoricalProcessExitReasons`, API 30+: falha, ANR, memória baixa, forçar
+parada…) e acrescenta uma linha de **evento** ao arquivo. Até 5 min finais se perdem nesse caso. Tela destruída ou
+recriada com a sessão aberta grava na hora e marca o evento. **Exportar última** pela folha de compartilhamento.
+Voltar (gesto) não encerra. Tela ligada pelo `keepScreenOn` da tela ao vivo.
+
+## Tela de latência (botão Latência, TK-045)
+Fundo preto; **quadrado de alto contraste** (150 dp, borda cinza) junto ao topo, perto da câmera frontal, que troca
+**branco ↔ preto** no instante em que a direção principal muda (blend calibrado se houver, senão só íris; mudanças só
+entre direções conhecidas, sem rosto não troca), com a letra da direção. Um **2º celular filma em câmera lenta**
+(240 fps) o rosto e o quadrado juntos: ponta a ponta = do olho começar a mexer até o quadrado trocar. Precisa de
+calibração na orientação atual (sem ela, aviso e o quadrado não troca).
+
+**Carimbos por etapa, p50/p95** (desde a entrada ou **Zerar**), com o orçamento da arquitetura §4 (E1, p95 ≤ 150 ms) e
+`ESTOURO` em vermelho por etapa: câmera (sensor → app, 40), conversão (8, junto com a fila), inferência (50), extração +
+estimador das duas variantes (5), **render** (mudança detectada → `drawBehind` do quadro com o marcador novo, 35; lido
+só na fase de desenho) e "app → tela" (conversão + inferência + extração + fila; fila ≈ diferença das medianas). Soma
+das p95 (pessimista). O tempo até a tela acender (≈ 1 quadro de exibição) não entra: fila e exibição = ponta a ponta do
+vídeo − soma das etapas. **Exportar CSV** (uma linha por etapa, com condições e ficha). Nada é gravado sem exportar.
+
 ## Spike de voz (TK-051, ícone "Lab F0 · Voz")
 Activity própria (`VoiceActivity`, segunda entrada no launcher; não mexe na tela ao vivo). Ao abrir, carrega a voz
 embutida (`OnnxPiperEngine` de `:voice`) e mostra carga, 1ª inferência fria, PSS antes/depois e nº de threads
@@ -156,22 +215,14 @@ Voz `pt_BR-faber-medium` (`.onnx` + `.onnx.json` + `MODEL_CARD`, TK-048): baixad
 `downloadFaceLandmarkerModel` (URL versionada + SHA-256 conferido), entra como asset gerado sem compressão
 (`noCompress += "task"`) e nunca vai para o git (`.gitignore`). O app nunca baixa nada.
 
-## Teste de acerto (botão Teste de acerto, só com calibração na rotação atual; o guiado acima é o recomendado)
-`DirectionAccuracyTrial` de `:gaze`: 20 alvos (5 de cada direção, ordem embaralhada sem repetir o mesmo seguido),
-ponto cinza no centro para descansar antes de cada alvo; o alvo só aparece com centro estável por 0,3 s (|h| e |v|
-calibrados < 0,35; a tela pede "olhe o ponto do centro"; até 3 tentativas de 3 s, depois o alvo é descartado e o teste
-segue), alvo
-branco/vermelho por até 3 s. Acerto = direção calibrada estável (0,3 s) igual ao alvo; erro = direção errada estável
-(0,3 s) antes do acerto; as duas variantes (blendshapes e só íris) são pontuadas nos mesmos quadros. Ao fim, uma tela
-de resultado para fotografar ou anotar: % total e por direção, **erros por direção do alvo e "lido como"** e tempo
-médio até acertar (inclui 150 ms de permanência + 0,3 s de confirmação) de cada variante, descartes por direção, orientação, modo (padrão/leve) e resolução pedida/recebida, fps/p50/p95 no fim, ficha do aparelho e
-neutro/extremos da calibração. **Nada é gravado**; ao
-sair da tela o resultado some. Girar, trocar o modo leve ou ir para segundo plano interrompe o teste.
+## Teste de acerto (removido)
+A tela/botão **Teste de acerto** (não guiado) saiu do lab: confundia com o **Teste guiado**, que já mede o acerto das
+duas variantes em retrato e paisagem com voz. `DirectionAccuracyTrial` de `:gaze` continua (o guiado usa).
 
 ## Resolução dos testes (TK-042)
 Seletor **Resolução 640×480 / 480×360** na tela ao vivo (só no modo padrão; o modo leve usa 320×240). Trocar recomeça
-a coleta (nunca muda durante um teste: os testes são interrompidos por troca, como na rotação). Os resumos do teste de
-acerto e do teste de piscada mostram **pedido e recebido**, com aviso quando a câmera entregou outra resolução (a
+a coleta (nunca muda durante um teste: os testes são interrompidos por troca, como na rotação). Os resumos do teste guiado e do teste de
+piscada mostram **pedido e recebido**, com aviso quando a câmera entregou outra resolução (a
 câmera escolhe a suportada mais próxima; 480×360 pode não existir e virar 640×480 — confira no resumo).
 
 ## Teste de piscada (botão Teste de piscada, TK-036)
@@ -196,7 +247,7 @@ versão).
 ## Como testar (calibração)
 Com o celular num suporte, calibrar em retrato, girar para paisagem (o painel mostra a orientação e "calibração NÃO"),
 calibrar de novo, voltar para retrato: a calibração de retrato volta sozinha. Olhar o centro deve dar CENTRO nas duas.
-Depois, o teste de acerto em cada orientação (roteiro completo no PR do L04).
+Depois, o **Teste guiado** (retrato e paisagem, por voz).
 
 ## Como testar
 `./gradlew :lab:f0:assembleDebug` e `scripts/check-permissions`. No aparelho: abrir o lab, anotar fps e p50/p95 no modo padrão por

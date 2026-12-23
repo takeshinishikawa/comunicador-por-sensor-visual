@@ -17,6 +17,8 @@ import io.github.takeshinishikawa.comunicador.vision.camera.FrontCamera
 import io.github.takeshinishikawa.comunicador.vision.features.FaceFeatureExtractor
 import io.github.takeshinishikawa.comunicador.vision.landmarker.FaceLandmarkerEngine
 import io.github.takeshinishikawa.comunicador.vision.perf.PerfMeter
+import io.github.takeshinishikawa.comunicador.vision.perf.PipelineWindow
+import io.github.takeshinishikawa.comunicador.vision.perf.StageRecorder
 import io.github.takeshinishikawa.comunicador.vision.source.conflatedFeatureFlow
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +29,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -94,6 +97,17 @@ class CameraFeatureSource(
     /** Estado da câmera (aberta, em uso por outro app, desativada, indisponível...) para mostrar na tela. */
     val cameraStatus: StateFlow<CameraStatus> = _cameraStatus.asStateFlow()
 
+    // Etapas por quadro (TK-039/041/045). Só no executor do pipeline.
+    private val stages = StageRecorder()
+
+    /**
+     * Janela de desempenho desde o início da coleta ou da última leitura com [reset] (resultados, fps, p50/p95 por
+     * etapa: câmera, conversão, inferência, extração). Só números. Lida no executor do pipeline (sem corrida com os
+     * quadros); pode chamar de qualquer thread. Sem coleta ativa, a janela só cresce sem resultados.
+     */
+    suspend fun pipelineWindow(reset: Boolean = true): PipelineWindow =
+        withContext(pipelineDispatcher) { stages.snapshot(clock.nowNanos(), reset) }
+
     /** Pré-visualização da câmera frontal, só para exibir (nunca gravada). */
     val previewView: View get() = camera.previewView
 
@@ -124,21 +138,33 @@ class CameraFeatureSource(
         // fechamento no mesmo executor serial): no máximo 1 Landmarker vivo.
         pipelineExecutor.execute {
             if (stopping.get()) return@execute
+            stages.reset(clock.nowNanos())
             val engine = try {
                 FaceLandmarkerEngine(
                     context = appContext,
                     config = sessionConfig,
                     clock = clock,
-                    onResult = { frame, token, inferenceNanos ->
+                    onResult = { frame, token, timing ->
                         // Thread do MediaPipe: só agenda; o quadro segue "em voo" até a extração terminar.
                         pipelineExecutor.execute {
                             if (!active.get()) {
                                 engineRef?.release(token)
                                 return@execute
                             }
+                            val extractStart = clock.nowNanos()
                             val features = extractor.extract(frame)
+                            val now = clock.nowNanos()
+                            // Tempos lidos antes de liberar o quadro (objeto reaproveitado pelo próximo).
+                            stages.onResult(
+                                cameraNanos = timing.cameraNanos,
+                                conversionNanos = timing.conversionNanos,
+                                inferenceNanos = timing.inferenceNanos,
+                                extractionNanos = now - extractStart,
+                                facePresent = features.facePresent,
+                                sensorTimeBase = timing.sensorTimeBase,
+                            )
+                            meter.onResult(now, timing.inferenceNanos)
                             engineRef?.release(token)
-                            meter.onResult(clock.nowNanos(), inferenceNanos)
                             sink.emit(features)
                         }
                     },

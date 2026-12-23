@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.vision.landmarker
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.camera.core.ImageProxy
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
@@ -17,6 +18,9 @@ import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.vision.camera.FrameGate
 import io.github.takeshinishikawa.comunicador.vision.landmarks.Blendshape
 import io.github.takeshinishikawa.comunicador.vision.landmarks.LandmarkFrame
+import io.github.takeshinishikawa.comunicador.vision.perf.SensorTimeBase
+import io.github.takeshinishikawa.comunicador.vision.perf.sensorLagNanos
+import io.github.takeshinishikawa.comunicador.vision.perf.sensorTimeBaseOf
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 
@@ -41,7 +45,7 @@ internal class FaceLandmarkerEngine(
     context: Context,
     config: PipelineConfig,
     private val clock: Clock,
-    private val onResult: (frame: LandmarkFrame, token: Long, inferenceNanos: Long) -> Unit,
+    private val onResult: (frame: LandmarkFrame, token: Long, timing: FrameTiming) -> Unit,
     private val onError: (EventCode) -> Unit,
 ) {
     val gate: FrameGate = FrameGate(config.targetFps)
@@ -62,6 +66,11 @@ internal class FaceLandmarkerEngine(
     @Volatile private var inputWidth: Int = 0
     @Volatile private var inputHeight: Int = 0
     @Volatile private var inFlightRotation: Int = 0
+    @Volatile private var inFlightCameraNanos: Long = -1L
+    @Volatile private var inFlightTimeBase: SensorTimeBase = SensorTimeBase.UNKNOWN
+
+    // Só no ouvinte do MediaPipe (1 quadro em voo: o consumidor lê antes de liberar o próximo).
+    private val timing = FrameTiming()
 
     // Só na thread de análise.
     private var bitmap: Bitmap? = null
@@ -128,6 +137,14 @@ internal class FaceLandmarkerEngine(
         val token = gate.tryAcquire(nowNanos / NANOS_PER_MILLI)
         if (token == FrameGate.NONE) return
         try {
+            // Atraso do sensor até aqui (etapa "câmera", TK-045). O carimbo do CameraX pode estar em elapsedRealtime ou
+            // em uptime conforme o aparelho (SENSOR_INFO_TIMESTAMP_SOURCE): escolhe a base plausível.
+            val sensorNanos = image.imageInfo.timestamp
+            val realtimeNow = SystemClock.elapsedRealtimeNanos()
+            val uptimeNow = SystemClock.uptimeMillis() * NANOS_PER_MILLI
+            val base = sensorTimeBaseOf(sensorNanos, realtimeNow, uptimeNow)
+            inFlightTimeBase = base
+            inFlightCameraNanos = sensorLagNanos(sensorNanos, realtimeNow, uptimeNow, base)
             val bmp = toBitmap(image)
             inputWidth = bmp.width
             inputHeight = bmp.height
@@ -205,6 +222,10 @@ internal class FaceLandmarkerEngine(
         }
         val inferenceNanos = clock.nowNanos() - inFlightSubmitNanos
         val ts = inFlightFrameNanos
+        timing.cameraNanos = inFlightCameraNanos
+        timing.conversionNanos = inFlightSubmitNanos - inFlightFrameNanos
+        timing.inferenceNanos = inferenceNanos
+        timing.sensorTimeBase = inFlightTimeBase
         val faces = result.faceLandmarks()
         if (faces.isEmpty()) {
             frame.setNoFace(ts)
@@ -226,7 +247,7 @@ internal class FaceLandmarkerEngine(
             copyBlendshapes(result)
             copyMatrix(result)
         }
-        onResult(frame, token, inferenceNanos)
+        onResult(frame, token, timing)
     }
 
     private fun copyBlendshapes(result: FaceLandmarkerResult) {
@@ -260,6 +281,17 @@ internal class FaceLandmarkerEngine(
         errors.incrementAndGet()
         gate.release(inFlightToken)
         onError(EventCode.LANDMARKER_ERROR)
+    }
+
+    /**
+     * Tempos por etapa do quadro entregue em [onResult] (ns; `cameraNanos` -1 sem base plausível do carimbo do sensor).
+     * Objeto reaproveitado: leia antes de [release].
+     */
+    class FrameTiming {
+        var cameraNanos: Long = -1L
+        var conversionNanos: Long = 0L
+        var inferenceNanos: Long = 0L
+        var sensorTimeBase: SensorTimeBase = SensorTimeBase.UNKNOWN
     }
 
     companion object {
