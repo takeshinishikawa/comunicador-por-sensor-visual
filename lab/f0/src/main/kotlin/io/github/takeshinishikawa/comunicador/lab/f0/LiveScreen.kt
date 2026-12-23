@@ -363,6 +363,11 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { notice = null; mode = LabMode.BLINK_SETUP }) { Text("Teste de piscada") }
                 }
+                Text(
+                    text = "Versão ${BuildConfig.VERSION_NAME}",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = lite, onCheckedChange = { lite = it })
                     Spacer(Modifier.width(8.dp))

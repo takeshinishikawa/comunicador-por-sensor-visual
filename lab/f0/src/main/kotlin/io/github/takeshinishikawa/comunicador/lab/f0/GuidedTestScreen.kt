@@ -520,6 +520,7 @@ private fun GuidedSummary(session: GuidedSession, deviceLine: String, onExit: ()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp).verticalScroll(rememberScrollState())) {
             Label("Teste guiado — resultado (fotografe esta tela)", size = 15, bold = true)
+            Mono("versão ${BuildConfig.VERSION_NAME}")
             Mono("execução nº ${session.runNumber}  ordem: " + session.order.joinToString(" → ") { orientationName(it) })
             Row(Modifier.fillMaxWidth()) {
                 for (o in listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE)) {
