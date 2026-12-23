@@ -74,7 +74,7 @@ class GridRegressionTest {
      */
     @Test
     fun bothVariantsReportErrorInCmOnSyntheticSessions() {
-        val test = gridSeries(seed = 99L, targets = GRID_3X4_CENTERS)
+        val test = gridSeries(seed = 99L, targets = GRID_3X4_CENTERS, fixationSigmaCm = 0f) // erro contra onde o olho olhou
         val testLid = portraitLid(test, seed = 99L)
         val err = HashMap<String, Double>()
         for ((name, lid) in listOf("plano" to false, "palpebra-retrato" to true)) {

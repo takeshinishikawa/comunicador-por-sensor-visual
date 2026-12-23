@@ -148,9 +148,10 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   erro médio do LOO do grau escolhido (`looMeanErrorCm`, `looMaxErrorCm`, `looMeanErrorByDegree`); com 5 pontos o LOO
   de um canto é extrapolação (pessimista). `predict(FaceFeatures | GridPointSample)` → `ScreenPoint` (cm, sem limitar à
   tela; `errorCm` = LOO); `null` sem rosto/sinal. Sem alocação além do `ScreenPoint`; uma thread por modelo.
-  **Números sintéticos** (`GridRegressionTest`, linhas `GRADE` no log): ~0,7 cm por alvo nos 12 centros 3×4 nas duas
-  variantes; com a hipótese da pálpebra do retrato (íris vertical com 40% do ganho e mais tremor na metade de baixo)
-  íris sobe a ~0,8–1,1 cm e `eyeLook*` fica em ~0,7 cm. Sanidade, não evidência: o gerador faz `eyeLook* = 2 × íris`
+  **Números sintéticos** (`GridRegressionTest`, linhas `GRADE` no log; erro por alvo contra onde o olho de fato olhou,
+  mediana das previsões, 12 centros 3×4, calibração com erro de fixação σ 0,35 cm por ponto): ~0,4 cm nas duas
+  variantes (por quadro, sem filtro, ~1,4 cm); com a hipótese da pálpebra do retrato (íris vertical com 40% do ganho e
+  mais tremor na metade de baixo) íris sobe a 0,7 (9 pontos, 2º grau) – 0,9 cm (5 pontos) e `eyeLook*` fica em ~0,5 cm. Sanidade, não evidência: o gerador faz `eyeLook* = 2 × íris`
   com o mesmo ruído, então só o aparelho (TK-064/065) diz qual variante é melhor.
 
 Fora deste recorte: compensação de pose, "melhor olho", modos
