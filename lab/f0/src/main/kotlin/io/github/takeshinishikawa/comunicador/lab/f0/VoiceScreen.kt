@@ -55,6 +55,8 @@ import io.github.takeshinishikawa.comunicador.voice.EngineKind
 import io.github.takeshinishikawa.comunicador.voice.OnnxPiperEngine
 import io.github.takeshinishikawa.comunicador.voice.SpeechOrchestrator
 import io.github.takeshinishikawa.comunicador.voice.SystemTtsEngine
+import io.github.takeshinishikawa.comunicador.voice.SystemVoiceStatus
+import io.github.takeshinishikawa.comunicador.voice.speechChainOrder
 import io.github.takeshinishikawa.comunicador.voice.TextBeepEngine
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -68,7 +70,8 @@ internal val STANDARD_PHRASES = listOf("Sim", "Não", "Estou com dor", "Quero á
 private val THREAD_OPTIONS = listOf(1, 2, 4)
 
 /**
- * Spike de voz (TK-051): fala um texto pela cadeia "nunca mudo" (embutido → TTS do sistema → texto + bipe) e mostra
+ * Spike de voz (TK-051, L07b): fala um texto pela cadeia "nunca mudo" (voz do sistema pt-BR offline → embutida →
+ * texto + bipe; sem voz do sistema offline, embutida → texto + bipe) e mostra
  * qual motor falou, tempo até a 1ª amostra audível, síntese, RTF e memória (PSS), com a câmera + Face Landmarker
  * ligados ou não (interruptor) para medir o efeito da carga. Nada é gravado; o texto digitado só aparece na tela.
  */
@@ -85,7 +88,10 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
     var threads by remember { mutableStateOf(2) }
     var embedded by remember { mutableStateOf<OnnxPiperEngine?>(null) }
     var loadInfo by remember { mutableStateOf("Carregando voz embutida…") }
-    val system = remember { SystemTtsEngine(context) }
+    // Recriado por "Verificar de novo" (o motor do sistema só lê as vozes ao iniciar).
+    var system by remember { mutableStateOf(SystemTtsEngine(context)) }
+    var systemStatus by remember { mutableStateOf<SystemVoiceStatus?>(null) }
+    var systemChecked by remember { mutableStateOf(false) }
     var shownText by remember { mutableStateOf<String?>(null) }
     val beep = remember { TextBeepEngine { shownText = it } }
     var useEmbedded by remember { mutableStateOf(true) }
@@ -124,11 +130,17 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
         }
     }
 
+    DisposableEffect(system) {
+        val current = system
+        onDispose { current.close() }
+    }
     DisposableEffect(Unit) {
-        onDispose {
-            embedded?.close()
-            system.close()
-        }
+        onDispose { embedded?.close() }
+    }
+    LaunchedEffect(system) {
+        systemChecked = false
+        systemStatus = system.awaitStatus()
+        systemChecked = true
     }
 
     // Carrega (ou recarrega ao trocar o nº de threads) a sessão ONNX, com 1ª inferência fria medida à parte.
@@ -176,8 +188,13 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
         if (phrase.isBlank() || busy) return
         busy = true
         shownText = null
-        val engines = listOfNotNull(embedded?.takeIf { useEmbedded }, system.takeIf { useSystem }, beep)
-        val orchestrator = SpeechOrchestrator(engines, Clock { System.nanoTime() })
+        val orchestrator = labSpeechChain(
+            system = system.takeIf { useSystem },
+            systemOffline = systemStatus?.usable == true,
+            embedded = embedded?.takeIf { useEmbedded },
+            beep = beep,
+            clock = Clock { System.nanoTime() },
+        )
         chain = orchestrator
         scope.launch {
             try {
@@ -219,6 +236,12 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
     ) {
         Text("Spike de voz (motor A: Piper + ONNX Runtime)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Text(loadInfo, fontSize = 13.sp)
+        Text(if (systemChecked) describeSystemVoice(systemStatus) else "Voz do sistema: verificando…", fontSize = 13.sp)
+        Text("Cadeia ativa: " + activeChainLabel(useSystem && systemStatus?.usable == true, useEmbedded && embedded != null), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { openTtsSettings(context) }) { Text("Configurar voz do sistema") }
+            OutlinedButton(onClick = { system = SystemTtsEngine(context) }, enabled = !busy) { Text("Verificar de novo") }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Threads:")
             THREAD_OPTIONS.forEach { n ->
@@ -258,7 +281,7 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
             }
         }
         cameraError?.let { Text(it) }
-        Text("Testar a cadeia (desligue motores para forçar o próximo):", fontSize = 13.sp)
+        Text("Testar a cadeia (desligue motores para forçar o próximo; a voz do sistema só entra se for offline):", fontSize = 13.sp)
         LabeledSwitch("Motor embutido", useEmbedded, enabled = !busy) { useEmbedded = it }
         LabeledSwitch("Voz do sistema", useSystem, enabled = !busy) { useSystem = it }
         Text("Último recurso sempre ativo: texto em destaque + bipe.", fontSize = 13.sp)
@@ -302,6 +325,11 @@ private fun LabeledSwitch(label: String, checked: Boolean, enabled: Boolean = tr
         Text(label)
     }
 }
+
+private fun activeChainLabel(systemOffline: Boolean, embedded: Boolean): String =
+    speechChainOrder(systemOffline, embedded).joinToString(" → ") { kind ->
+        if (kind == EngineKind.SYSTEM_TTS) "SISTEMA (offline)" else label(kind)
+    }
 
 private fun label(kind: EngineKind): String = when (kind) {
     EngineKind.EMBEDDED -> "EMBUTIDO"
