@@ -32,6 +32,11 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         val closure: EyeClosure = EyeClosure(),
         /** Capacidade do buffer por alvo (amostras acima disso são ignoradas). */
         val capacity: Int = 512,
+        /**
+         * Com `true`, cada alvo (e cada nova tentativa) só começa quando quem chama chama [beginTarget] — para falar a
+         * instrução antes e só colher depois que a fala terminou. Com `false`, os alvos seguem um atrás do outro.
+         */
+        val pacedByCaller: Boolean = false,
         /** Amplitudes mínimas usadas para escolher o horizontal da variante com blendshapes. */
         val estimator: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
     ) {
@@ -68,6 +73,49 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
     var result: DirectionCalibration? = null
         private set
 
+    /**
+     * Com [Config.pacedByCaller]: o alvo atual (ou a nova tentativa dele, ver [attempt]) está pronto e espera
+     * [beginTarget]. Enquanto isso, os quadros são ignorados.
+     */
+    var awaitingStart: Boolean = config.pacedByCaller
+        private set
+
+    /** `true` se o último [redo] não conseguiu amostras: a calibração anterior foi mantida. */
+    var lastRedoFailed: Boolean = false
+        private set
+
+    private var redoing = false
+
+    /** Começa o alvo atual (a contagem do tempo do alvo começa no próximo quadro). */
+    fun beginTarget() {
+        if (state != State.RUNNING || !awaitingStart) return
+        awaitingStart = false
+        stepStartNanos = Long.MIN_VALUE
+        progress = 0f
+    }
+
+    /** Recomeça o alvo atual do zero (pausa, interrupção); com [Config.pacedByCaller], volta a esperar [beginTarget]. */
+    fun restartCurrentTarget() {
+        if (state != State.RUNNING) return
+        restartStep()
+    }
+
+    /**
+     * Refaz só o lado [target] (cima, baixo, esquerda ou direita) de uma coleta já terminada, mantendo o resto; ao fim,
+     * [result] é recalculado e o estado volta a [State.DONE]. Se faltar amostra em todas as tentativas, mantém a
+     * calibração anterior ([lastRedoFailed]).
+     */
+    fun redo(target: Direction) {
+        require(target != Direction.CENTER && target in targets) { "só os lados podem ser refeitos" }
+        check(state == State.DONE) { "redo só depois de terminar" }
+        redoing = true
+        lastRedoFailed = false
+        state = State.RUNNING
+        targetIndex = targets.indexOf(target)
+        attempt = 1
+        restartStep()
+    }
+
     private val hs = FloatArray(config.capacity)
     private val vis = FloatArray(config.capacity)
     private val vbs = FloatArray(config.capacity)
@@ -100,7 +148,7 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
     private var madHb = Float.NaN
 
     fun onFrame(f: FaceFeatures) {
-        if (state != State.RUNNING) return
+        if (state != State.RUNNING || awaitingStart) return
         val ts = f.tsNanos
         if (stepStartNanos == Long.MIN_VALUE) stepStartNanos = ts
         val elapsed = (ts - stepStartNanos) / 1_000_000L
@@ -134,7 +182,14 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
     private fun finishStep() {
         if (nH < config.minSamples) {
             if (attempt >= config.maxAttemptsPerTarget) {
-                state = State.FAILED
+                if (redoing) {
+                    redoing = false
+                    lastRedoFailed = true
+                    state = State.DONE
+                    progress = 1f
+                } else {
+                    state = State.FAILED
+                }
             } else {
                 attempt++
                 restartStep()
@@ -158,7 +213,8 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
             downOpenness = if (nOpen >= config.minSamples) median(opens, nOpen) else Float.NaN
             downBlink = if (nBlink >= config.minSamples) median(blinks, nBlink) else Float.NaN
         }
-        if (targetIndex == targets.lastIndex) {
+        if (targetIndex == targets.lastIndex || redoing) {
+            redoing = false
             result = build()
             state = State.DONE
             progress = 1f
@@ -178,6 +234,7 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         nBlink = 0
         progress = 0f
         stepStartNanos = Long.MIN_VALUE
+        awaitingStart = config.pacedByCaller
     }
 
     private fun build(): DirectionCalibration {

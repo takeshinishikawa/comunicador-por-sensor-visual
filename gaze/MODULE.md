@@ -71,6 +71,17 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   `scoreBlendshapes` a variante de blendshapes não é acompanhada. `results()` = acertos e erros (total, por direção do
   alvo e "lido como") e tempo médio, por variante; só contadores em RAM.
 
+- `DirectionCalibrationCollector.Config.pacedByCaller` — cada alvo (e cada nova tentativa) espera `beginTarget()`
+  (`awaitingStart`), para falar a instrução antes de colher; `restartCurrentTarget()`; `redo(lado)` refaz só um lado
+  de uma coleta terminada e recalcula `result` (sem amostras: mantém a anterior, `lastRedoFailed`).
+- `GuidedOrientationProtocol(clock, output, seed, initialRotation, Config)` — roteiro guiado **retrato × paisagem**
+  por voz (L04): preparação → RETRATO (avisa/espera orientação errada, rosto visível 1 s) → calibração por voz (lado
+  fraco em `weakSides()` refeito até 2×) → 20 alvos (`CenterStabilityPolicy`, aviso "olhe para o centro" a cada
+  tentativa perdida) → PAISAGEM → recalibra → teste → fim. Fala → `GuidedOutput.say(id, GuidedPrompt)`; quem fala
+  chama `onSpeechDone(id)`; **nenhuma coleta antes do fim da fala + 300 ms** (pelo `Clock`; fala travada conta como
+  concluída em 30 s). Bipes `GuidedBeep { TARGET, HIT, MISS, END }`. Girar no meio da calibração/teste interrompe e
+  recomeça a parte; `pause()`/`resume()` recomeçam o passo atual. `results`/`orientationFinished` = `OrientationResult`
+  (só agregados). `TestOrientation`: retrato = 0°, paisagem = 90° ou 270°.
 - `LongBlinkDetector(calibration | neutralOpenness, neutralBlink, Config, downOpenness, downBlink)` (TK-035) — olhos
   fechados por ≥ `minHoldMillis`. Fechado = critério relativo ao neutro de `eyesClosed` **mais o piso do BAIXO
   calibrado** (olhar para baixo não pode virar piscada longa): abertura < `min(0,5 × neutro, 0,6 × BAIXO)`

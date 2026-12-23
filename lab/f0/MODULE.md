@@ -6,7 +6,7 @@
 Bancada da Fase 0: prova técnica no aparelho (fps, p95, RAM, térmica, 1ª sílaba, acerto de direção) usando
 `:vision`, `:gaze`, `:g2p` e `:voice`.
 
-Hoje (L03 + L04): uma tela ao vivo — pede a câmera (explica, trata negação e "não perguntar de novo" com
+Hoje (L03 + L04): o **teste guiado por voz** (abaixo) e uma tela ao vivo — pede a câmera (explica, trata negação e "não perguntar de novo" com
 atalho para as configurações), mostra a pré-visualização frontal e um painel com fps, latência de inferência p50/p95,
 rosto sim/não, contadores do pipeline (em voo, descartes, fora de ordem, erros), abertura/pose, **orientação e se há
 calibração**, **sinais brutos** (h, v íris, v blend), **sinais calibrados e direção das duas variantes** (blend e só
@@ -16,6 +16,40 @@ efetivo, que considera o ruído do neutro) e a ficha do aparelho (TK-038).
 A direção grande (canto superior direito) é a da variante principal: blendshapes quando calibrados, senão só íris.
 Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (TK-039, ver abaixo). Fica para depois:
 menu de experimentos, `AggregateCsvExporter`, `GRAVADOR_FFS = false`.
+
+## Teste guiado retrato × paisagem (botão **Teste guiado**, L04) — o roteiro principal da F0
+Tudo por **voz** (`SpeechOrchestrator` de `:voice`: Piper embutido → TTS do sistema → texto + bipe; o motor que fala é
+indiferente) e bipes curtos (`ToneGenerator`, sem permissão): **alvo apareceu** (bipe curto), **acerto** (agudo duplo),
+**erro/tempo esgotado** (grave), **fim de parte**. A máquina de estados é `GuidedOrientationProtocol` de `:gaze`
+(testada na JVM com relógio e fala falsos); a tela só fala, apita e desenha. Usa a mesma câmera e o mesmo Landmarker da
+tela ao vivo (modo e resolução escolhidos antes).
+
+Roteiro (a fala de cada instrução termina **antes** da coleta: fim da fala + 300 ms):
+1. Tela inicial (única parte com texto): aumentar o volume, ter suporte, rotação automática ligada. **Começar** fica
+   ativo quando a voz embutida carrega (ou desiste em 20 s e usa a voz do sistema).
+2. Preparação falada: suporte, 40 a 50 cm, um pouco abaixo dos olhos, cabeça parada, só os olhos mexem.
+3. Pede **RETRATO** (tela a 0°). Em outra orientação, avisa por voz (e lembra a cada 8 s, citando a rotação automática)
+   e espera; com a orientação certa, espera 1 s de rosto visível (a câmera reinicia ao girar). Sem rosto por 5 s, avisa.
+4. Calibração por voz: "olhe para o ponto do centro / de cima / de baixo / da esquerda / da direita" (mesmos tempos do
+   `DirectionCalibrationCollector`, um alvo por fala). Faltou amostra → "de novo". Lado com amplitude abaixo do mínimo
+   na variante principal → **refaz esse lado por voz** (até 2 vezes por lado); se continuar fraco, segue e o resumo
+   mostra "fracos". A calibração não é salva (não mexe na da tela ao vivo).
+5. Teste de 20 alvos (`DirectionAccuracyTrial`): centro estável = |h| e |v| **calibrados** < 0,35 por 300 ms
+   (`CenterStabilityPolicy`, variante principal); sem centro em 3 s, aviso "olhe para o ponto do centro" e nova
+   tentativa; na 3ª perdida o alvo é **descartado** e o teste segue (nunca encerra por descartes).
+6. Pede **PAISAGEM** (90° ou 270°), avisa se errado e espera → recalibra → teste.
+7. Tela final com **retrato e paisagem lado a lado**.
+
+Durante calibração e teste não há texto a ler: fundo cinza-escuro, cruz no centro, ponto grande na borda (cinza
+enquanto a voz fala, branco/vermelho durante a coleta), barra fina de progresso no topo e botão grande **Pausar**
+(canto inferior esquerdo). Pausar (ou ir para segundo plano) para a voz; **Continuar** recomeça o passo atual. Girar
+no meio da calibração ou do teste: aviso por voz, espera a orientação certa e **recomeça aquela parte**. Voltar
+(gesto) = pausar; na tela inicial ou final, sai.
+
+**O que anotar (só o resumo final; pode fotografar a tela):** para cada orientação — acerto total e por direção das
+duas variantes (BLEND e SÓ ÍRIS), erros e "lido como", tempo médio, descartes e avisos de centro, lados refeitos/fracos,
+qual horizontal a variante blend usou (íris ou `eyeLookIn/Out`) e as amplitudes da calibração, fps/p50/p95 e
+modo/resolução; uma vez, a ficha do aparelho. Diga também como apoiou o celular e a distância aproximada.
 
 ## Orientação (retrato e paisagem)
 Sem `screenOrientation`: gira com o aparelho (rotação automática ligada). `configChanges` no manifesto: girar **não
@@ -96,15 +130,15 @@ Voz `pt_BR-faber-medium` (`.onnx` + `.onnx.json` + `MODEL_CARD`, TK-048): baixad
 `downloadFaceLandmarkerModel` (URL versionada + SHA-256 conferido), entra como asset gerado sem compressão
 (`noCompress += "task"`) e nunca vai para o git (`.gitignore`). O app nunca baixa nada.
 
-## Teste de acerto (botão Teste de acerto, só com calibração na rotação atual)
+## Teste de acerto (botão Teste de acerto, só com calibração na rotação atual; o guiado acima é o recomendado)
 `DirectionAccuracyTrial` de `:gaze`: 20 alvos (5 de cada direção, ordem embaralhada sem repetir o mesmo seguido),
-ponto cinza no centro para descansar antes de cada alvo; o alvo só aparece com CENTRO estável por 0,3 s (a tela pede
-"olhe o ponto do centro"; sem centro em 3 s o alvo é descartado e repetido, 10 descartes interrompem o teste), alvo
+ponto cinza no centro para descansar antes de cada alvo; o alvo só aparece com centro estável por 0,3 s (|h| e |v|
+calibrados < 0,35; a tela pede "olhe o ponto do centro"; até 3 tentativas de 3 s, depois o alvo é descartado e o teste
+segue), alvo
 branco/vermelho por até 3 s. Acerto = direção calibrada estável (0,3 s) igual ao alvo; erro = direção errada estável
 (0,3 s) antes do acerto; as duas variantes (blendshapes e só íris) são pontuadas nos mesmos quadros. Ao fim, uma tela
 de resultado para fotografar ou anotar: % total e por direção, **erros por direção do alvo e "lido como"** e tempo
-médio até acertar (inclui 150 ms de permanência + 0,3 s de confirmação) de cada variante, descartes (ou aviso de
-teste interrompido), orientação, modo (padrão/leve) e resolução pedida/recebida, fps/p50/p95 no fim, ficha do aparelho e
+médio até acertar (inclui 150 ms de permanência + 0,3 s de confirmação) de cada variante, descartes por direção, orientação, modo (padrão/leve) e resolução pedida/recebida, fps/p50/p95 no fim, ficha do aparelho e
 neutro/extremos da calibração. **Nada é gravado**; ao
 sair da tela o resultado some. Girar, trocar o modo leve ou ir para segundo plano interrompe o teste.
 

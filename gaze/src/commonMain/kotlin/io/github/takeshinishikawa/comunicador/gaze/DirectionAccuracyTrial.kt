@@ -138,6 +138,16 @@ class DirectionAccuracyTrial(
     /** Se a [variant] acertou o último alvo terminado (para o bipe de acerto/erro). */
     fun lastHit(variant: SignalVariant): Boolean = lastHit[if (variant == SignalVariant.BLENDSHAPES) 0 else 1]
 
+    /** Recomeça o alvo atual pelo descanso (pausa ou interrupção): nada dele é contado. */
+    fun restartCurrentTarget() {
+        if (phase == Phase.DONE) return
+        phase = Phase.REST
+        centerAttempt = 1
+        awaitingCenter = false
+        phaseStartNanos = NONE
+        centerRunStart = NONE
+    }
+
     /** Com [Config.pauseForCenterPrompt]: retoma o descanso depois do aviso (a contagem recomeça no próximo quadro). */
     fun resumeAfterCenterPrompt() {
         if (phase != Phase.HOLD) return

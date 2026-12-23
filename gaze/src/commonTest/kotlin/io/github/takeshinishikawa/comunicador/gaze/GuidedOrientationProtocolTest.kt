@@ -1,0 +1,266 @@
+package io.github.takeshinishikawa.comunicador.gaze
+
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
+import io.github.takeshinishikawa.comunicador.core.testing.FakeClock
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Máquina de estados do roteiro guiado, com relógio e fala falsos e uma "pessoa" sintética. */
+class GuidedOrientationProtocolTest {
+    private class FakeOutput(private val clock: FakeClock) : GuidedOutput {
+        val prompts = mutableListOf<GuidedPrompt>()
+        val beeps = mutableListOf<GuidedBeep>()
+        val finished = mutableListOf<OrientationResult>()
+        var pendingId: Int? = null
+        var startedAt = 0L
+        var stops = 0
+
+        override fun say(id: Int, prompt: GuidedPrompt) {
+            prompts += prompt
+            pendingId = id
+            startedAt = clock.nowNanos()
+        }
+
+        override fun stopSpeech() {
+            stops++
+            pendingId = null
+        }
+
+        override fun beep(beep: GuidedBeep) {
+            beeps += beep
+        }
+
+        override fun orientationFinished(result: OrientationResult) {
+            finished += result
+        }
+    }
+
+    /** Pessoa olhando para [gaze]; [weakRight] = olha pouco para a direita (amplitude abaixo do mínimo). */
+    private fun person(ts: Long, gaze: Direction, jitter: Boolean, weakRight: Boolean = false): FaceFeatures {
+        val j = if (jitter) 0.002f else -0.002f
+        return when (gaze) {
+            Direction.UP -> face(ts, irisX = j, irisY = 0.06f, up = 0.5f, down = 0f)
+            Direction.DOWN -> face(ts, irisX = j, irisY = -0.06f, up = 0f, down = 0.5f)
+            Direction.LEFT -> face(ts, irisX = -0.06f + j, hBlend = -0.4f)
+            Direction.RIGHT -> if (weakRight) face(ts, irisX = 0.002f + j, hBlend = 0.005f) else face(ts, irisX = 0.06f + j, hBlend = 0.4f)
+            else -> face(ts, irisX = j, hBlend = j)
+        }
+    }
+
+    private inner class Harness(
+        var rotation: Int = 0,
+        private val speechMillis: Long = 800,
+        /** Decide para onde a pessoa olha: padrão = o ponto da tela (ou o centro). */
+        var look: (GuidedOrientationProtocol) -> Direction = { it.displayTarget ?: Direction.CENTER },
+        var weakRight: (GuidedOrientationProtocol) -> Boolean = { false },
+        /** Gira para a orientação pedida assim que ouve o pedido (e o aviso de orientação errada). */
+        var autoRotate: Boolean = true,
+    ) {
+        val clock = FakeClock()
+        val out = FakeOutput(clock)
+        val protocol = GuidedOrientationProtocol(clock, out, seed = 11L, initialRotation = rotation)
+        private var frame = 0
+        private var lastSpeechDone = 0L
+        private var wasCollecting = false
+
+        fun step() {
+            clock.advanceNanos(FRAME_NANOS_30FPS)
+            val id = out.pendingId
+            if (id != null && clock.nowNanos() - out.startedAt >= speechMillis * 1_000_000L) {
+                out.pendingId = null
+                lastSpeechDone = clock.nowNanos()
+                protocol.onSpeechDone(id)
+            }
+            if (autoRotate) {
+                val p = out.prompts.lastOrNull()
+                val wanted = when (p) {
+                    is GuidedPrompt.WrongOrientation -> p.expected
+                    else -> null
+                }
+                if (wanted != null && !wanted.matches(rotation)) {
+                    rotation = if (wanted == TestOrientation.PORTRAIT) 0 else 90
+                    protocol.onRotation(rotation)
+                }
+            }
+            protocol.onTick()
+            protocol.onFrame(person(clock.nowNanos(), look(protocol), frame++ % 2 == 0, weakRight(protocol)))
+            // Nunca colhe enquanto fala; a coleta só começa ≥ 300 ms depois do fim da fala.
+            val collecting = protocol.collecting
+            assertFalse(collecting && protocol.speaking, "colhendo durante a fala")
+            if (collecting && !wasCollecting) {
+                val gap = (clock.nowNanos() - lastSpeechDone) / 1_000_000L
+                assertTrue(gap >= 300L, "coleta começou $gap ms depois da fala")
+            }
+            wasCollecting = collecting
+        }
+
+        fun runUntil(maxSeconds: Int = 600, done: () -> Boolean) {
+            val maxFrames = maxSeconds * 30
+            var n = 0
+            while (!done() && n++ < maxFrames) step()
+            assertTrue(done(), "não chegou ao estado esperado; etapa ${protocol.step}, falas ${out.prompts.takeLast(5)}")
+        }
+    }
+
+    @Test
+    fun fullScriptPortraitThenLandscape() {
+        val h = Harness(rotation = 0)
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.FINISHED && !h.protocol.speaking }
+        val p = h.out.prompts
+        assertEquals(GuidedPrompt.Preparation, p[0])
+        assertEquals(GuidedPrompt.AskOrientation(TestOrientation.PORTRAIT), p[1])
+        assertEquals(GuidedPrompt.CalibrationIntro, p[2])
+        assertEquals<List<GuidedPrompt>>(
+            listOf(Direction.CENTER, Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT).map { GuidedPrompt.LookAt(it, false) },
+            p.subList(3, 8),
+        )
+        assertEquals(GuidedPrompt.TrialIntro, p[8])
+        val done = p.indexOf(GuidedPrompt.OrientationDone(TestOrientation.PORTRAIT))
+        assertEquals(GuidedPrompt.AskOrientation(TestOrientation.LANDSCAPE), p[done + 1])
+        // Ainda em retrato: avisa por voz e espera girar.
+        assertEquals(GuidedPrompt.WrongOrientation(TestOrientation.LANDSCAPE), p[done + 2])
+        assertEquals(GuidedPrompt.CalibrationIntro, p[done + 3])
+        assertEquals(GuidedPrompt.Finished, p.last())
+        assertEquals(2, h.out.finished.size)
+        assertEquals(listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE), h.protocol.results.map { it.orientation })
+        assertEquals(90, h.protocol.results[1].rotationDegrees)
+        for (r in h.protocol.results) {
+            assertEquals(0, r.discarded)
+            assertTrue(r.redoneSides.isEmpty())
+            r.results.forEach { v -> assertEquals(20, v.hits, "${r.orientation} ${v.variant}") }
+        }
+        assertEquals(40, h.out.beeps.count { it == GuidedBeep.TARGET })
+        assertEquals(40, h.out.beeps.count { it == GuidedBeep.HIT })
+        assertEquals(2, h.out.beeps.count { it == GuidedBeep.END })
+        assertEquals(1f, h.protocol.progress)
+    }
+
+    @Test
+    fun wrongOrientationAtStartIsAnnouncedRepeatedAndWaitsForRotation() {
+        val h = Harness(rotation = 90, autoRotate = false)
+        h.protocol.start()
+        h.runUntil(maxSeconds = 30) { h.out.prompts.count { it is GuidedPrompt.WrongOrientation } >= 2 }
+        assertEquals(GuidedPrompt.WrongOrientation(TestOrientation.PORTRAIT), h.out.prompts[2])
+        assertTrue(h.protocol.waitingForOrientation)
+        assertFalse(GuidedPrompt.CalibrationIntro in h.out.prompts)
+        h.rotation = 0
+        h.protocol.onRotation(0)
+        h.runUntil(maxSeconds = 10) { GuidedPrompt.CalibrationIntro in h.out.prompts }
+    }
+
+    @Test
+    fun rotationDuringCalibrationInterruptsAndRestartsThatPart() {
+        val h = Harness(rotation = 0, autoRotate = false)
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.CALIBRATING }
+        h.rotation = 90
+        h.protocol.onRotation(90)
+        assertEquals(GuidedPrompt.Interrupted(TestOrientation.PORTRAIT), h.out.prompts.last())
+        assertTrue(h.out.stops >= 1)
+        assertEquals(GuidedOrientationProtocol.Step.WAIT_ORIENTATION, h.protocol.step)
+        repeat(90) { h.step() }
+        assertEquals(1, h.out.prompts.count { it == GuidedPrompt.CalibrationIntro })
+        h.rotation = 0
+        h.protocol.onRotation(0)
+        h.runUntil(maxSeconds = 10) { h.out.prompts.count { it == GuidedPrompt.CalibrationIntro } == 2 }
+    }
+
+    @Test
+    fun weakSideIsRedoneByVoiceInsteadOfAccepted() {
+        var redone = false
+        val h = Harness(rotation = 0)
+        // Na 1ª coleta da direita a pessoa mal mexe os olhos; no "refaça" olha direito.
+        h.weakRight = { p -> !redone && p.step == GuidedOrientationProtocol.Step.CALIBRATING }
+        h.protocol.start()
+        h.runUntil { h.out.prompts.lastOrNull() == GuidedPrompt.RedoSide(Direction.RIGHT) }
+        redone = true
+        h.runUntil { h.out.finished.isNotEmpty() }
+        val r = h.out.finished.first()
+        assertEquals(mapOf(Direction.RIGHT to 1), r.redoneSides)
+        assertTrue(r.weakSides.isEmpty())
+    }
+
+    @Test
+    fun persistentWeakSideIsRedoneTwiceThenAcceptedAndReported() {
+        val h = Harness(rotation = 0)
+        h.weakRight = { true }
+        h.protocol.start()
+        h.runUntil { h.out.finished.isNotEmpty() }
+        val r = h.out.finished.first()
+        assertEquals(2, h.out.prompts.count { it == GuidedPrompt.RedoSide(Direction.RIGHT) })
+        assertEquals(mapOf(Direction.RIGHT to 2), r.redoneSides)
+        assertEquals(setOf(Direction.RIGHT), r.weakSides)
+    }
+
+    @Test
+    fun unstableCenterIsPromptedByVoiceAndDiscardsWithoutEndingTheTest() {
+        val h = Harness(rotation = 0)
+        // No teste, a pessoa só volta ao centro depois do 2º aviso por voz.
+        var trialStarted = false
+        h.look = { p ->
+            if (p.step == GuidedOrientationProtocol.Step.TRIAL) trialStarted = true
+            if (trialStarted && h.out.finished.isEmpty() && p.displayTarget == Direction.CENTER && h.out.prompts.count { it == GuidedPrompt.LookCenter } < 2) {
+                Direction.LEFT
+            } else {
+                p.displayTarget ?: Direction.CENTER
+            }
+        }
+        h.protocol.start()
+        h.runUntil { h.out.finished.isNotEmpty() }
+        val r = h.out.finished.first()
+        // Tentativas 1 e 2 perdidas (um aviso antes de cada nova tentativa); na 3ª a pessoa volta ao centro.
+        assertEquals(2, r.centerPrompts)
+        assertEquals(2, h.out.prompts.count { it == GuidedPrompt.LookCenter })
+        r.results.forEach { assertEquals(20, it.total) }
+        assertEquals(0, r.discarded)
+    }
+
+    @Test
+    fun neverCenteringDiscardsTargetsButTheTestStillEnds() {
+        val h = Harness(rotation = 0)
+        var trialStarted = false
+        // Na 1ª orientação, a pessoa olha sempre para a esquerda no teste: todos os alvos descartados, teste termina.
+        h.look = { p ->
+            if (p.step == GuidedOrientationProtocol.Step.TRIAL) trialStarted = true
+            if (trialStarted && h.out.finished.isEmpty()) Direction.LEFT else p.displayTarget ?: Direction.CENTER
+        }
+        h.protocol.start()
+        h.runUntil(maxSeconds = 1_200) { h.out.finished.isNotEmpty() }
+        val r = h.out.finished.first()
+        assertEquals(20, r.discarded)
+        assertEquals(40, r.centerPrompts) // 2 avisos por alvo (tentativas 2 e 3)
+        assertEquals(GuidedOrientationProtocol.Step.ORIENTATION_DONE, h.protocol.step)
+    }
+
+    @Test
+    fun pauseStopsSpeechAndResumeRepeatsTheCurrentTarget() {
+        val h = Harness(rotation = 0)
+        h.protocol.start()
+        h.runUntil { h.out.prompts.lastOrNull() == GuidedPrompt.LookAt(Direction.UP, false) && h.protocol.step == GuidedOrientationProtocol.Step.CALIBRATING }
+        val stopsBefore = h.out.stops
+        h.protocol.pause()
+        assertEquals(GuidedOrientationProtocol.Step.PAUSED, h.protocol.step)
+        assertEquals(stopsBefore + 1, h.out.stops)
+        val promptsBefore = h.out.prompts.size
+        repeat(300) { h.step() }
+        assertEquals(promptsBefore, h.out.prompts.size)
+        assertFalse(h.protocol.collecting)
+        h.protocol.resume()
+        assertEquals(GuidedPrompt.Resumed, h.out.prompts.last())
+        h.runUntil(maxSeconds = 10) { h.out.prompts.size == promptsBefore + 2 }
+        assertEquals(GuidedPrompt.LookAt(Direction.UP, false), h.out.prompts.last())
+        h.runUntil { h.out.finished.isNotEmpty() }
+    }
+
+    @Test
+    fun stuckSpeechTimesOutInsteadOfFreezingTheScript() {
+        val h = Harness(rotation = 0, speechMillis = 120_000)
+        h.protocol.start()
+        h.runUntil(maxSeconds = 40) { h.out.prompts.size >= 2 }
+        assertEquals(GuidedPrompt.AskOrientation(TestOrientation.PORTRAIT), h.out.prompts[1])
+    }
+}

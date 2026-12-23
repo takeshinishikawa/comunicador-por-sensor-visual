@@ -24,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.takeshinishikawa.comunicador.core.model.Direction
@@ -71,7 +73,7 @@ private data class TrialSummary(
     val discardedByDirection: Map<Direction, Int>,
 )
 
-private enum class LabMode { LIVE, CALIBRATING, REVIEW, TRIAL, SUMMARY, BLINK_SETUP, BLINK, BLINK_SUMMARY }
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, TRIAL, SUMMARY, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED }
 
 /** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
@@ -146,6 +148,23 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
+
+    // Teste guiado retrato × paisagem (L04): usa a mesma câmera e o mesmo Landmarker desta tela.
+    val scope = rememberCoroutineScope()
+    var guided by remember { mutableStateOf<GuidedSession?>(null) }
+    fun exitGuided() {
+        guided?.close()
+        guided = null
+        mode = LabMode.LIVE
+    }
+    DisposableEffect(Unit) { onDispose { guided?.close() } }
+    // Segundo plano pausa o roteiro (a câmera desliga); girar não pausa: o roteiro decide pela orientação.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) guided?.pause() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(rotation) { guided?.onRotation(rotation) }
 
     fun startCalibration() {
         notice = null
@@ -278,6 +297,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         onTrialFrame(f.tsNanos, b.direction, i.direction, centered)
                     }
                     if (mode == LabMode.BLINK) onBlinkFrame(f)
+                    if (mode == LabMode.GUIDED) guided?.onFrame(f)
                 }
             } catch (e: FeatureSourceException) {
                 failure = "Falha: ${e.code.name} (${e.code.code})"
@@ -312,6 +332,21 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    Button(onClick = {
+                        notice = null
+                        guided?.close()
+                        guided = GuidedSession(context, scope, rotation) {
+                            PerfSnapshot(
+                                fps = perf.measuredFps,
+                                p50 = perf.inferenceP50Millis,
+                                p95 = perf.inferenceP95Millis,
+                                mode = if (lite) "LEVE" else "padrão",
+                                resolution = resolutionLine(pipelineConfigFor(lite, resolution), stats.frameWidth, stats.frameHeight),
+                            )
+                        }
+                        mode = LabMode.GUIDED
+                    }) { Text("Teste guiado") }
+                    Spacer(Modifier.width(8.dp))
                     Button(onClick = { startCalibration() }) { Text(if (calibration == null) "Calibrar" else "Recalibrar") }
                     Spacer(Modifier.width(8.dp))
                     Button(
@@ -447,6 +482,10 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     onFinish = { finishBlink() },
                 )
             }
+        }
+
+        if (mode == LabMode.GUIDED) {
+            guided?.let { session -> GuidedTestScreen(session, deviceLine(specs), onExit = { exitGuided() }) }
         }
 
         if (mode == LabMode.BLINK_SUMMARY) {
