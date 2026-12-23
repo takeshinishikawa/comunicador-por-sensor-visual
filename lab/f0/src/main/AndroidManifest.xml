@@ -29,5 +29,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Spike de voz (TK-051): entrada própria no launcher, sem mexer na navegação da tela ao vivo. -->
+        <activity
+            android:name=".VoiceActivity"
+            android:exported="true"
+            android:label="@string/voice_label"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

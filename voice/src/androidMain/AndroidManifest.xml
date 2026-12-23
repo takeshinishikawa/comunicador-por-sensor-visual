@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Visibilidade de pacotes (Android 11+): sem isto o TextToSpeech não encontra o motor do sistema. Não é
+         permissão e não dá rede. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
+    <!-- Guarda para atualizações do ONNX Runtime: a partir da 1.30.0 o AAR declara rede e um provedor de telemetria.
+         A 1.28.0 (fixada) não declara nada disso; as remoções valem para todo app que use :voice (AGENTS.md §2). -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <application>
+        <provider android:name="ai.onnxruntime.TelemetryInitializer" tools:node="remove" />
+    </application>
+</manifest>

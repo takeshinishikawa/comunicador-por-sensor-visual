@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lab F0</string>
+    <string name="voice_label">Lab F0 · Voz</string>
 </resources>

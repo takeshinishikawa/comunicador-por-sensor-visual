@@ -39,12 +39,25 @@ jobs:
       - name: Permissões do manifesto mesclado (debug e release)
         run: scripts/check-permissions
 
-      # APK de debug do laboratório para o dono instalar nos aparelhos de teste (Fase 0). Assinado com a chave de debug
-      # do runner (muda a cada execução): para instalar uma versão nova, desinstale a anterior.
-      - name: Publica o APK de debug do laboratório
+      # APK de debug do laboratório para o dono instalar nos aparelhos de teste (Fase 0), um por ABI (split no
+      # lab/f0/build.gradle.kts). Principal: arm64-v8a (quase todo aparelho atual, inclusive os de teste). armeabi-v7a só
+      # para aparelho de entrada que roda Android 32 bits. Assinados com a chave de debug do runner (muda a cada
+      # execução): para instalar uma versão nova, desinstale a anterior.
+      - name: Publica o APK de debug do laboratório (arm64-v8a, principal)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lab-f0-debug-apk
-          path: lab/f0/build/outputs/apk/debug/*.apk
+          name: lab-f0-debug-apk-arm64
+          path: lab/f0/build/outputs/apk/debug/*arm64-v8a*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publica o APK de debug do laboratório (armeabi-v7a, aparelhos 32 bits)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lab-f0-debug-apk-armv7
+          path: lab/f0/build/outputs/apk/debug/*armeabi-v7a*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Tamanho dos APKs
+        run: ls -l lab/f0/build/outputs/apk/debug/*.apk

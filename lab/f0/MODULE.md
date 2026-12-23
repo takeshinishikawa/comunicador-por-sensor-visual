@@ -55,15 +55,43 @@ câmera de um aparelho de entrada real continuam diferentes).
 - Trocar o modo cancela a coleta; a nova só liga câmera e Landmarker depois que a anterior desligou por completo
   (nunca dois Landmarkers nem dois quadros em voo). Desligado = configuração padrão de sempre (640×480, 30 fps, CPU).
 
+## Spike de voz (TK-051, ícone "Lab F0 · Voz")
+Activity própria (`VoiceActivity`, segunda entrada no launcher; não mexe na tela ao vivo). Ao abrir, carrega a voz
+embutida (`OnnxPiperEngine` de `:voice`) e mostra carga, 1ª inferência fria, PSS antes/depois e nº de threads
+(seletor 1/2/4: recria a sessão; trocar durante a carga não vaza a sessão anterior). Campo de texto + frases-padrão ("Sim", "Não", "Estou com dor", "Quero água",
+"Chame alguém"), **Falar**/**Parar**. Depois de cada fala: motor que falou e tentativas da cadeia, **1ª amostra
+audível** e total (da chamada, pela cadeia), síntese da 1ª frase e total, áudio, **RTF**, PSS antes/depois, fonemas
+(G2P) do texto e fonemas fora do mapa da voz. Interruptor **câmera + Face Landmarker ligados** (640×480, 30 fps;
+pede a câmera só aqui) com fps/p50/p95 e miniatura da câmera, para medir a voz sob carga. Interruptores **Motor
+embutido** e **Voz do sistema** forçam o próximo motor da cadeia (texto + bipe sempre ativo). **Créditos**: atribuição
+da voz (Hi-Fi TTS, CC BY 4.0, com links da licença e do SLR109 abertos por `Intent`; dataset CC0), ONNX Runtime
+(copyright Microsoft e texto integral da licença MIT), MediaPipe e o MODEL_CARD empacotado. Nada é gravado.
+
+**Exportar WAVs (TK-059):** pede uma pasta pelo seletor do sistema (SAF, sem permissão) e grava as 5 frases-padrão
+na voz embutida e na voz do sistema (se houver), com nomes cegos embaralhados (`amostra_01.wav`…) e a chave
+`chave_NAO_MOSTRAR_AOS_OUVINTES.csv` (arquivo; frase; motor; RMS final em dBFS). **Volume igualado** entre motores
+(mesmo RMS dos trechos com fala, alvo -20 dBFS ou menos se alguma amostra saturaria) para não enviesar o teste cego;
+WAV do sistema fora de PCM 16-bit mono sai como veio, marcado `nao_igualado`. Só texto fixo sintetizado: nada digitado, nada da
+câmera. A versão completa do TK-059 (1.000 palavras + 50 frases, int8 × fp32) depende do int8 e da lista de frases.
+
+## Tamanho do APK (tarefas futuras)
+O APK arm64 leva a voz fp32 (63 MB, sem compressão) e o ONNX Runtime completo (~29 MB de `.so`). Ficam para tarefas
+próprias: voz **int8** (≈ ¼ do tamanho; depende do teste cego fp32 × int8, TK-059) e **build reduzido do ONNX Runtime**
+(só os operadores do Piper/VITS, formato ORT; corta boa parte da `.so`).
+
 ## API pública prevista
 Nenhuma (app final). Telas de painel de medição nos próximos lotes.
 
 ## Regras
 - Permissões: só `CAMERA` e `VIBRATE` (checado no manifesto mesclado por `scripts/check-permissions`).
-- minSdk 26; ABIs `arm64-v8a` e `armeabi-v7a`. O release do app nunca depende de `:lab:*`.
+- minSdk 26; ABIs `arm64-v8a` e `armeabi-v7a`, **um APK por ABI** (split; sem APK universal). O release do app nunca depende de `:lab:*`.
 - Sem gravação de quadros/landmarks; séries reais só pela exceção de laboratório da arquitetura.
 
-## Modelo
+## Modelos
+Voz `pt_BR-faber-medium` (`.onnx` + `.onnx.json` + `MODEL_CARD`, TK-048): baixada **no build** pelas tarefas
+`downloadPiperVoiceModel`/`downloadPiperVoiceConfig`/`downloadPiperVoiceModelCard` de um commit fixo do
+`rhasspy/piper-voices` (URL imutável + SHA-256 conferido), asset gerado com `noCompress += "onnx"`, fora do git.
+
 `face_landmarker.task` (MediaPipe, float16 v1, Apache-2.0) é baixado **no build** pela tarefa
 `downloadFaceLandmarkerModel` (URL versionada + SHA-256 conferido), entra como asset gerado sem compressão
 (`noCompress += "task"`) e nunca vai para o git (`.gitignore`). O app nunca baixa nada.
@@ -113,5 +141,5 @@ Depois, o teste de acerto em cada orientação (roteiro completo no PR do L04).
 ## Como testar
 `./gradlew :lab:f0:assembleDebug` e `scripts/check-permissions`. No aparelho: abrir o lab, anotar fps e p50/p95 no modo padrão por
 ~1 min; ligar o modo leve e conferir no painel `modo LEVE`, `recebido` perto de 320×240, `alvo/teto 15 fps`, fps medido
-≤ 15 e descartes por taxa subindo; desligar e conferir que volta a 640×480/30 fps sem erro nem "em voo" preso em 1. A CI publica o APK como artefato `lab-f0-debug-apk`
-(14 dias).
+≤ 15 e descartes por taxa subindo; desligar e conferir que volta a 640×480/30 fps sem erro nem "em voo" preso em 1. A CI publica um APK por ABI (14 dias): **`lab-f0-debug-apk-arm64`** (principal; quase todo aparelho atual) e
+`lab-f0-debug-apk-armv7` (só para aparelho de entrada com Android 32 bits).

@@ -11,3 +11,5 @@ captures/
 
 # Modelos baixados no build (nunca versionar; ver lab/f0/build.gradle.kts)
 *.task
+*.onnx
+*.onnx.json

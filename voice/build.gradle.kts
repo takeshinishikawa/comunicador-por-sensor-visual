@@ -6,7 +6,7 @@ plugins {
 }
 
 kotlin {
-    // Android: adaptadores nativos (androidMain recebe só CameraX/MediaPipe/ONNX Runtime nos próximos lotes).
+    // Android: AudioTrack, TextToSpeech do sistema e (TK-049) o runner ONNX Runtime.
     android {
         namespace = "io.github.takeshinishikawa.comunicador.voice"
         compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -23,8 +23,14 @@ kotlin {
             implementation(project(":core"))
             implementation(project(":g2p"))
         }
+        // Só aqui entra o ONNX Runtime (AGENTS.md §4).
+        androidMain.dependencies {
+            implementation(libs.onnxruntime.android)
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(project(":core:testing"))
         }
     }
 }
