@@ -4,15 +4,19 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.takeshinishikawa.comunicador.gaze.AxisCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
+import io.github.takeshinishikawa.comunicador.gaze.HorizontalSource
 import io.github.takeshinishikawa.comunicador.gaze.VariantCalibration
 
 /**
  * Calibração de direção do laboratório, **separada por rotação da tela** (0°, 90°, 180°, 270°). Guarda só agregados:
  * medianas do neutro e dos extremos, a MAD do neutro por eixo e as medianas de abertura e `eyeBlink` no centro e no
- * alvo de baixo (até 16 números por rotação); nunca séries nem quadros. `allowBackup=false` no manifesto. Versão 2:
+ * alvo de baixo (até 21 números por rotação); nunca séries nem quadros. `allowBackup=false` no manifesto. Versão 2:
  * calibrações da versão 1 (sem MAD nem abertura do neutro) são ignoradas — recalibre. Abertura/`eyeBlink` do BAIXO
  * (piso da piscada longa) são opcionais dentro da versão 2: calibração salva antes deles carrega com `NaN` (a piscada
  * longa usa só o neutro até recalibrar).
+ *
+ * Versão 3 (L04 guiado): acrescenta o eixo horizontal por blendshapes (`eyeLookIn/Out`) e qual horizontal a variante com
+ * blendshapes usa. A versão 2 continua sendo lida (horizontal só pela íris).
  */
 internal class CalibrationStore(context: Context) {
     private val prefs: SharedPreferences =
@@ -23,17 +27,23 @@ internal class CalibrationStore(context: Context) {
 
     fun load(rotation: Int): DirectionCalibration? {
         val p = "r$rotation."
-        if (prefs.getInt(p + "version", 0) != VERSION) return null
+        val version = prefs.getInt(p + "version", 0)
+        if (version != VERSION && version != 2) return null
         val h = axis(p + "h") ?: return null
         val vi = axis(p + "vi") ?: return null
         val vb = axis(p + "vb")
+        val hb = if (version == VERSION) axis(p + "hb") else null
+        val blendSource = if (hb != null && prefs.getInt(p + "hs", 0) == 1) HorizontalSource.BLENDSHAPES else HorizontalSource.IRIS
         return DirectionCalibration(
-            blendshapes = vb?.let { VariantCalibration(h, it) },
+            blendshapes = vb?.let {
+                VariantCalibration(if (blendSource == HorizontalSource.BLENDSHAPES) hb!! else h, it, blendSource)
+            },
             irisOnly = VariantCalibration(h, vi),
             neutralOpenness = prefs.getFloat(p + "open", Float.NaN),
             neutralBlink = prefs.getFloat(p + "blink", Float.NaN),
             downOpenness = prefs.getFloat(p + "dopen", Float.NaN),
             downBlink = prefs.getFloat(p + "dblink", Float.NaN),
+            horizontalBlendshapes = hb,
         )
     }
 
@@ -45,6 +55,10 @@ internal class CalibrationStore(context: Context) {
             putAxis(p + "vi", calibration.irisOnly.vertical)
             val vb = calibration.blendshapes?.vertical
             if (vb != null) putAxis(p + "vb", vb) else listOf("n", "p", "m", "d").forEach { remove("${p}vb.$it") }
+            val hb = calibration.horizontalBlendshapes
+            if (hb != null) putAxis(p + "hb", hb) else listOf("n", "p", "m", "d").forEach { remove("${p}hb.$it") }
+            val usesBlend = calibration.blendshapes?.horizontalSource == HorizontalSource.BLENDSHAPES && hb != null
+            putInt(p + "hs", if (usesBlend) 1 else 0)
             putFloat(p + "open", calibration.neutralOpenness)
             putFloat(p + "blink", calibration.neutralBlink)
             putFloat(p + "dopen", calibration.downOpenness)
@@ -71,7 +85,7 @@ internal class CalibrationStore(context: Context) {
 
     private companion object {
         const val FILE = "direction_calibration"
-        const val VERSION = 2
+        const val VERSION = 3
         val ROTATIONS = listOf(0, 90, 180, 270)
     }
 }

@@ -1,5 +1,6 @@
 package io.github.takeshinishikawa.comunicador.gaze
 
+import io.github.takeshinishikawa.comunicador.core.model.Direction
 import kotlin.math.abs
 
 /**
@@ -78,13 +79,23 @@ data class AxisCalibration(
     }
 }
 
-/** Calibração de uma [SignalVariant]: os dois eixos. */
-data class VariantCalibration(val horizontal: AxisCalibration, val vertical: AxisCalibration)
+/**
+ * Calibração de uma [SignalVariant]: os dois eixos. [horizontalSource] diz de que sinal bruto é o [horizontal] (íris ou
+ * `eyeLookIn/Out`); a variante só íris é sempre [HorizontalSource.IRIS].
+ */
+data class VariantCalibration(
+    val horizontal: AxisCalibration,
+    val vertical: AxisCalibration,
+    val horizontalSource: HorizontalSource = HorizontalSource.IRIS,
+)
 
 /**
  * Calibração do estimador de direção para **uma orientação da tela** (retrato, paisagem...): o neutro muda com a
  * posição da câmera em relação à tela, então quem guarda escolhe a calibração pela orientação atual.
- * [blendshapes] é `null` quando a coleta não teve blendshapes. O horizontal é o mesmo sinal (íris) nas duas variantes.
+ * [blendshapes] é `null` quando a coleta não teve blendshapes. O horizontal da variante só íris é a íris; o da variante
+ * com blendshapes é o de **maior amplitude calibrada** entre a íris e `eyeLookIn/Out` ([chooseHorizontal]).
+ * [horizontalBlendshapes] guarda o eixo `eyeLookIn/Out` medido (escolhido ou não), para o laboratório; `null` sem
+ * blendshapes ou em calibração antiga.
  *
  * [neutralOpenness] (mediana da abertura média dos dois olhos) e [neutralBlink] (mediana do `eyeBlink` médio) no
  * centro servem de referência para "olho fechado" relativo ([DirectionSignals.eyesClosed]): olhar para baixo abaixa a
@@ -101,9 +112,65 @@ data class DirectionCalibration(
     val neutralBlink: Float = Float.NaN,
     val downOpenness: Float = Float.NaN,
     val downBlink: Float = Float.NaN,
+    val horizontalBlendshapes: AxisCalibration? = null,
 ) {
     fun forVariant(variant: SignalVariant): VariantCalibration? = when (variant) {
         SignalVariant.BLENDSHAPES -> blendshapes
         SignalVariant.IRIS_ONLY -> irisOnly
+    }
+
+    /** Variante principal: blendshapes quando calibrada, senão só íris. */
+    val primaryVariant: SignalVariant get() = if (blendshapes != null) SignalVariant.BLENDSHAPES else SignalVariant.IRIS_ONLY
+
+    /**
+     * Lados (CIMA, BAIXO, ESQUERDA, DIREITA) que a **variante principal** não reconhece: amplitude abaixo do mínimo
+     * efetivo ([AxisCalibration.minSpanFor] com a base do sinal usado). Vazio = calibração completa. Quem coleta refaz
+     * esses lados em vez de aceitar.
+     */
+    fun weakSides(config: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config()): Set<Direction> {
+        val variant = primaryVariant
+        val cal = forVariant(variant) ?: return emptySet()
+        val out = LinkedHashSet<Direction>(4)
+        val h = cal.horizontal
+        val hMin = h.minSpanFor(minSpanBase(cal.horizontalSource, config), config.madFactor)
+        val v = cal.vertical
+        val vMin = v.minSpanFor(CalibratedDirectionEstimator.minSpanVerticalBase(variant, config), config.madFactor)
+        if (!v.positiveUsable(vMin)) out += Direction.UP
+        if (!v.negativeUsable(vMin)) out += Direction.DOWN
+        if (!h.negativeUsable(hMin)) out += Direction.LEFT
+        if (!h.positiveUsable(hMin)) out += Direction.RIGHT
+        return out
+    }
+
+    companion object {
+        /** Amplitude mínima fixa de um lado para o sinal horizontal da [source]. */
+        fun minSpanBase(source: HorizontalSource, config: CalibratedDirectionEstimator.Config): Float =
+            if (source == HorizontalSource.BLENDSHAPES) config.minSpanBlendshapes else config.minSpanIris
+
+        /**
+         * Qualidade de um eixo: o **menor** dos dois lados, em múltiplos da amplitude mínima efetiva (0 se os extremos
+         * caíram do mesmo lado do neutro ou faltam números). Compara sinais de unidades diferentes (íris × blendshape).
+         */
+        fun axisQuality(axis: AxisCalibration?, base: Float, madFactor: Float = AxisCalibration.DEFAULT_MAD_FACTOR): Float {
+            if (axis == null || !axis.isFinite()) return 0f
+            val pos = axis.positiveSpan
+            val neg = axis.negativeSpan
+            if (!((pos > 0f && neg < 0f) || (pos < 0f && neg > 0f))) return 0f
+            return minOf(abs(pos), abs(neg)) / axis.minSpanFor(base, madFactor)
+        }
+
+        /**
+         * Horizontal da variante com blendshapes: o de maior [axisQuality] entre a íris e `eyeLookIn/Out` (empate ou
+         * blendshapes ausentes → íris).
+         */
+        fun chooseHorizontal(
+            iris: AxisCalibration,
+            blendshapes: AxisCalibration?,
+            config: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
+        ): Pair<AxisCalibration, HorizontalSource> {
+            val qIris = axisQuality(iris, config.minSpanIris, config.madFactor)
+            val qBlend = axisQuality(blendshapes, config.minSpanBlendshapes, config.madFactor)
+            return if (blendshapes != null && qBlend > qIris) blendshapes to HorizontalSource.BLENDSHAPES else iris to HorizontalSource.IRIS
+        }
     }
 }

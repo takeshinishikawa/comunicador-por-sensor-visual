@@ -83,8 +83,13 @@ class CalibratedDirectionEstimator(
     private val neutralOpenness = calibration?.neutralOpenness ?: Float.NaN
     private val neutralBlink = calibration?.neutralBlink ?: Float.NaN
 
-    /** Amplitude mínima efetiva do eixo horizontal (fixa ou pela MAD do neutro). */
-    val minSpanHorizontal: Float = cal?.horizontal?.minSpanFor(config.minSpanIris, config.madFactor) ?: config.minSpanIris
+    /** Fonte do sinal horizontal (íris, ou `eyeLookIn/Out` se a calibração da variante escolheu). */
+    val horizontalSource: HorizontalSource = cal?.horizontalSource ?: HorizontalSource.IRIS
+
+    /** Amplitude mínima efetiva do eixo horizontal (fixa pela fonte ou pela MAD do neutro). */
+    val minSpanHorizontal: Float = DirectionCalibration.minSpanBase(horizontalSource, config).let { base ->
+        cal?.horizontal?.minSpanFor(base, config.madFactor) ?: base
+    }
 
     /** Amplitude mínima efetiva do eixo vertical da [variant]. */
     val minSpanVertical: Float = minSpanVerticalBase(variant, config).let { base ->
@@ -142,7 +147,7 @@ class CalibratedDirectionEstimator(
             lastEyesClosed = false
             return unknown(f)
         }
-        val h = DirectionSignals.horizontal(f)
+        val h = DirectionSignals.horizontal(f, horizontalSource)
         val v = DirectionSignals.vertical(f, variant)
         lastRawHorizontal = h
         lastRawVertical = v

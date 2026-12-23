@@ -6,8 +6,11 @@
 Transformar `FaceFeatures` em direção do olhar e posição na grade: estimadores, filtros (One Euro/EMA), deriva, piscada longa, calibração/validação e qualidade do sinal com histerese.
 
 ## API pública (L04, recorte)
-- `SignalVariant { BLENDSHAPES, IRIS_ONLY }` e `DirectionSignals` — sinais brutos sem calibração: horizontal = média da
-  íris x nas duas variantes; vertical = `(eyeLookUp L+R − eyeLookDown L+R)/2` (BLENDSHAPES) ou média da íris y
+- `SignalVariant { BLENDSHAPES, IRIS_ONLY }` e `DirectionSignals` — sinais brutos sem calibração: horizontal da íris = média
+  da íris x; horizontal por blendshapes (`horizontalBlendshapes`) = `((InLeft − OutLeft) + (OutRight − InRight))/2`
+  na convenção do ARKit (`eyeLookInLeft`/`eyeLookOutRight` = olhar para a direita do usuário; se o modelo trocar os
+  rótulos dos olhos, o sinal inverte inteiro sem se anular e a calibração absorve); `HorizontalSource { IRIS,
+  BLENDSHAPES }`; vertical = `(eyeLookUp L+R − eyeLookDown L+R)/2` (BLENDSHAPES) ou média da íris y
   (IRIS_ONLY). `eyesClosed(f, EyeClosure, neutralOpenness, neutralBlink)`: com o neutro calibrado, fechado só se as
   duas aberturas < `0,5 × abertura do neutro` **e** os dois `eyeBlink` > `neutro + 0,6 × (1 − neutro)` (só o critério
   disponível, se faltar blendshape/abertura) — olhar para baixo abaixa a pálpebra e sobe `eyeBlink` sem ser piscada;
@@ -17,8 +20,12 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   (só `base` sem MAD): lado menor que o ruído do neutro não conta. `normalize` = `(bruto − neutro)` dividido pela amplitude **do lado** correspondente: 0 no neutro,
   ±1 no extremo. Independe da convenção de sinal do bruto. Lado com amplitude < mínimo (ou do mesmo lado do outro e
   menor) é inutilizável → 0.
-- `VariantCalibration(horizontal, vertical)` e `DirectionCalibration(blendshapes?, irisOnly, neutralOpenness,
-  neutralBlink, downOpenness, downBlink)` — medianas da abertura e do `eyeBlink` no centro (referência de olho
+- `VariantCalibration(horizontal, vertical, horizontalSource)` e `DirectionCalibration(blendshapes?, irisOnly,
+  neutralOpenness, neutralBlink, downOpenness, downBlink, horizontalBlendshapes?)` — a variante só íris usa a íris nos
+  dois eixos; a com blendshapes usa no horizontal o sinal de **maior amplitude calibrada** (`chooseHorizontal`:
+  `axisQuality` = menor lado ÷ amplitude mínima efetiva, empate → íris); `horizontalBlendshapes` guarda o eixo
+  `eyeLookIn/Out` medido. `weakSides()` = lados que a variante principal não reconhece (quem coleta refaz).
+  Medianas da abertura e do `eyeBlink` no centro (referência de olho
   fechado) e no alvo de baixo (piso da piscada longa; `NaN` em calibração antiga). Uma calibração **por
   orientação da tela** (quem guarda escolhe pela orientação; o neutro muda com a posição da câmera). `blendshapes` nulo
   se a coleta não teve blendshapes.

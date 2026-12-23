@@ -48,6 +48,7 @@ import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
 import io.github.takeshinishikawa.comunicador.gaze.DirectionAccuracyTrial
 import io.github.takeshinishikawa.comunicador.gaze.DirectionSignals
+import io.github.takeshinishikawa.comunicador.gaze.HorizontalSource
 import io.github.takeshinishikawa.comunicador.gaze.LongBlinkTrial
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
@@ -75,6 +76,7 @@ private enum class LabMode { LIVE, CALIBRATING, REVIEW, TRIAL, SUMMARY, BLINK_SE
 private data class LiveReading(
     val features: FaceFeatures? = null,
     val rawH: Float = Float.NaN,
+    val rawHBlend: Float = Float.NaN,
     val rawVIris: Float = Float.NaN,
     val rawVBlend: Float = Float.NaN,
     val blend: VariantReading = VariantReading(),
@@ -261,6 +263,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     reading = LiveReading(
                         features = f,
                         rawH = if (f.facePresent) DirectionSignals.horizontal(f) else Float.NaN,
+                        rawHBlend = if (f.facePresent) DirectionSignals.horizontalBlendshapes(f) else Float.NaN,
                         rawVIris = if (f.facePresent) DirectionSignals.verticalIris(f) else Float.NaN,
                         rawVBlend = if (f.facePresent) DirectionSignals.verticalBlendshapes(f) else Float.NaN,
                         blend = VariantReading(blendEstimator.lastNormalizedHorizontal, blendEstimator.lastNormalizedVertical, b.direction),
@@ -471,9 +474,7 @@ private fun IncompleteCalibrationScreen(
                     "reconhecida e o teste de acerto ficaria distorcido. Recalibre com a cabeça parada, levando o olhar " +
                     "até o ponto de cada lado.",
             )
-            Mono("h      ${axisLabel(calibration.irisOnly.horizontal, IRIS_MIN_SPAN)}")
-            Mono("v íris ${axisLabel(calibration.irisOnly.vertical, IRIS_MIN_SPAN)}")
-            calibration.blendshapes?.let { Mono("v blend ${axisLabel(it.vertical, BLEND_MIN_SPAN)}") }
+            calibrationLines(calibration).forEach { Mono(it) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = onRecalibrate) { Text("Recalibrar") }
                 Spacer(Modifier.width(8.dp))
@@ -528,11 +529,7 @@ private fun TrialSummaryScreen(s: TrialSummary, onBack: () -> Unit) {
             if (s.results.none { it.variant == SignalVariant.BLENDSHAPES }) Big("(sem calibração com blendshapes: só íris)")
             Big("")
             Mono(s.device)
-            s.calibration?.let { c ->
-                Mono("calib. h      ${axisLabel(c.irisOnly.horizontal, IRIS_MIN_SPAN)}")
-                Mono("calib. v íris ${axisLabel(c.irisOnly.vertical, IRIS_MIN_SPAN)}")
-                c.blendshapes?.let { Mono("calib. v blend ${axisLabel(it.vertical, BLEND_MIN_SPAN)}") }
-            }
+            s.calibration?.let { c -> calibrationLines(c, "calib. ").forEach { Mono(it) } }
             Mono(
                 "Acerto = direção calibrada estável (0,3 s) igual ao alvo em até 3 s. Erro = direção errada estável " +
                     "(0,3 s) antes do acerto (por direção do alvo). Alvo só começa com CENTRO estável. Nada foi gravado: " +
@@ -592,7 +589,7 @@ private fun MeasurementPanel(
         if (f != null && face) {
             Mono("abertura E ${fmt(f.openLeft)} D ${fmt(f.openRight)}  íris ${fmt(f.irisDiameterPx, 1)} px  flags ${f.qualityFlags.bits}")
             Mono("cabeça yaw ${fmt(f.headYaw, 0)}° pitch ${fmt(f.headPitch, 0)}° roll ${fmt(f.headRoll, 0)}° z ${fmt(f.headZ, 0)} cm")
-            Mono("bruto   h ${fmt(reading.rawH, 3)}  v íris ${fmt(reading.rawVIris, 3)}  v blend ${fmt(reading.rawVBlend, 3)}")
+            Mono("bruto   h íris ${fmt(reading.rawH, 3)}  h blend ${fmt(reading.rawHBlend, 3)}  v íris ${fmt(reading.rawVIris, 3)}  v blend ${fmt(reading.rawVBlend, 3)}")
             Mono(
                 "piscada E ${fmt(f.eyeBlinkLeft)} D ${fmt(f.eyeBlinkRight)}  olho fechado ${if (reading.closed) "SIM" else "não"}  " +
                     closureLabel(calibration),
@@ -602,9 +599,7 @@ private fun MeasurementPanel(
         if (calibration != null) {
             Mono("calib. blend  h ${fmt(reading.blend.h)}  v ${fmt(reading.blend.v)}  → ${directionLabel(reading.blend.direction)}")
             Mono("calib. íris   h ${fmt(reading.iris.h)}  v ${fmt(reading.iris.v)}  → ${directionLabel(reading.iris.direction)}")
-            Mono("h      ${axisLabel(calibration.irisOnly.horizontal, IRIS_MIN_SPAN)}")
-            Mono("v íris ${axisLabel(calibration.irisOnly.vertical, IRIS_MIN_SPAN)}")
-            calibration.blendshapes?.let { Mono("v blend ${axisLabel(it.vertical, BLEND_MIN_SPAN)}") }
+            calibrationLines(calibration).forEach { Mono(it) }
         }
         notice?.let { Mono(it, color = Color(0xFF80D8FF)) }
         failure?.let { Mono(it, color = Color(0xFFFF6B6B)) }
@@ -616,29 +611,33 @@ private fun deviceLine(specs: io.github.takeshinishikawa.comunicador.vision.devi
         "${specs.socModel ?: "?"}  RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  " +
         "faixa ${specs.provisionalTier}"
 
-private val IRIS_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanIris
-private val BLEND_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanBlendshapes
+internal val IRIS_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanIris
+internal val BLEND_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanBlendshapes
 private val DWELL_MILLIS = CalibratedDirectionEstimator.Config().minDwellMillis
 private val TRIAL_HOLD_MILLIS = DirectionAccuracyTrial.Config().holdMillis
 private val CLOSURE = CalibratedDirectionEstimator.Config().closure
 
 /**
- * Lados da calibração que não serão reconhecidos (amplitude abaixo do mínimo efetivo, que considera a MAD do neutro).
- * Vazio = calibração completa.
+ * Lados da calibração que a variante principal não reconhece (amplitude abaixo do mínimo efetivo, que considera a MAD
+ * do neutro; o horizontal da variante com blendshapes é o de maior amplitude entre íris e `eyeLookIn/Out`). Vazio =
+ * calibração completa.
  */
-private fun weakSides(c: DirectionCalibration): List<String> = buildList {
-    val h = c.irisOnly.horizontal
-    val hMin = h.minSpanFor(IRIS_MIN_SPAN)
-    if (!h.negativeUsable(hMin)) add("ESQUERDA")
-    if (!h.positiveUsable(hMin)) add("DIREITA")
-    fun vertical(a: AxisCalibration, base: Float, name: String) {
-        val m = a.minSpanFor(base)
-        if (!a.positiveUsable(m)) add("CIMA ($name)")
-        if (!a.negativeUsable(m)) add("BAIXO ($name)")
-    }
-    vertical(c.irisOnly.vertical, IRIS_MIN_SPAN, "íris")
-    c.blendshapes?.let { vertical(it.vertical, BLEND_MIN_SPAN, "blend") }
+private fun weakSides(c: DirectionCalibration): List<String> {
+    val variant = if (c.blendshapes != null) "blend" else "íris"
+    return c.weakSides().map { "${directionLabel(it)} ($variant)" }
 }
+
+/** Linhas de calibração (neutro/extremos) para painel e resumos: h íris, h blend (com a escolha) e verticais. */
+internal fun calibrationLines(c: DirectionCalibration, prefix: String = ""): List<String> = buildList {
+    add("${prefix}h íris  ${axisLabel(c.irisOnly.horizontal, IRIS_MIN_SPAN)}")
+    c.horizontalBlendshapes?.let { add("${prefix}h blend ${axisLabel(it, BLEND_MIN_SPAN)}") }
+    c.blendshapes?.let { add("${prefix}h usado pela variante blend: ${horizontalSourceLabel(it.horizontalSource)}") }
+    add("${prefix}v íris  ${axisLabel(c.irisOnly.vertical, IRIS_MIN_SPAN)}")
+    c.blendshapes?.let { add("${prefix}v blend ${axisLabel(it.vertical, BLEND_MIN_SPAN)}") }
+}
+
+internal fun horizontalSourceLabel(s: HorizontalSource): String =
+    if (s == HorizontalSource.BLENDSHAPES) "eyeLookIn/Out (blend)" else "íris"
 
 /** Referência do critério de olho fechado (relativo ao neutro calibrado ou limite fixo). */
 private fun closureLabel(c: DirectionCalibration?): String {
@@ -667,7 +666,7 @@ private fun calibrationLabel(c: DirectionCalibration?): String = when {
 }
 
 /** Neutro e extremos de um eixo; avisa lado com amplitude pequena demais (mínimo efetivo, com a MAD do neutro). */
-private fun axisLabel(a: AxisCalibration, baseMinSpan: Float): String {
+internal fun axisLabel(a: AxisCalibration, baseMinSpan: Float): String {
     val minSpan = a.minSpanFor(baseMinSpan)
     val warn = buildString {
         if (!a.negativeUsable(minSpan)) append("  − FRACO")

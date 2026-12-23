@@ -18,15 +18,19 @@ internal fun face(
     blend: Boolean = true,
     open: Float = 0.3f,
     blink: Float = 0.05f,
+    /** Horizontal por blendshapes na convenção do ARKit (> 0 = direita do usuário: `eyeLookInLeft` + `eyeLookOutRight`). */
+    hBlend: Float = 0f,
 ): FaceFeatures {
     val nan = Float.NaN
     fun b(v: Float) = if (blend) v else nan
+    val toRight = maxOf(hBlend, 0f)
+    val toLeft = maxOf(-hBlend, 0f)
     return FaceFeatures(
         tsNanos = ts, facePresent = true,
         irisLeftX = irisX, irisLeftY = irisY, irisRightX = irisX, irisRightY = irisY,
         openLeft = open, openRight = open, hasBlendshapes = blend,
-        eyeLookInLeft = b(0f), eyeLookOutLeft = b(0f), eyeLookUpLeft = b(up), eyeLookDownLeft = b(down),
-        eyeLookInRight = b(0f), eyeLookOutRight = b(0f), eyeLookUpRight = b(up), eyeLookDownRight = b(down),
+        eyeLookInLeft = b(toRight), eyeLookOutLeft = b(toLeft), eyeLookUpLeft = b(up), eyeLookDownLeft = b(down),
+        eyeLookInRight = b(toLeft), eyeLookOutRight = b(toRight), eyeLookUpRight = b(up), eyeLookDownRight = b(down),
         eyeBlinkLeft = b(blink), eyeBlinkRight = b(blink),
         headYaw = 0f, headPitch = 0f, headRoll = 0f, headZ = 45f,
         irisDiameterPx = 12f, faceLuma = nan, qualityFlags = QualityFlags.NONE,
