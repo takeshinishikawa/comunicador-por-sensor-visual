@@ -129,6 +129,18 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   estimador, os filtros, a coleta ou o gerador e a saída mudou → o teste quebra e imprime as linhas novas
   (`GOLDEN nome=valor`); atualize `DirectionGoldens` só com justificativa no PR.
 
+## API pública (L08, grade — só replay/testes; tela no lab é a TK-064)
+- `GridTarget(xFrac, yFrac)` (frações da tela, origem no canto superior esquerdo) e `GridLayouts.fivePoints()`/
+  `ninePoints()` (centro primeiro; cantos/3×3 a 10% da borda). `GridSignals` = índices fixos dos sinais brutos (íris
+  h/v, `eyeLook*` h/v, de `DirectionSignals`); `indicesFor(IRIS_ONLY)` = íris, `indicesFor(BLENDSHAPES)` = íris +
+  `eyeLook*` (mesmas amostras).
+- `GridCalibrationCollector(targets, Config, neutralOpenness?, neutralBlink?)` (TK-061) — um alvo por vez
+  (`pointMillis` 1,5 s), descarta os primeiros `settleMillis` (300 ms), rejeita sem rosto, olho fechado (relativo ao
+  neutro: o do 1º alvo/centro ou o recebido, para a coleta de 1 ponto da deriva) e baixa confiança (`rejectFlags`:
+  íris instável/olho encoberto; íris ausente), guarda a **mediana** de cada sinal por alvo (`GridPointSample`;
+  blendshape só se cobriu a maioria das amostras). Alvo com < 8 amostras é refeito, até 3 tentativas (depois
+  `FAILED`). Contadores `rejectedNoFace`/`rejectedEyesClosed`/`rejectedLowConfidence`; só agregados.
+
 Fora deste recorte: compensação de pose, "melhor olho", modos
 2/3 e só vertical.
 
