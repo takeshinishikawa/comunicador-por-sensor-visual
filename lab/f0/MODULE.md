@@ -240,7 +240,7 @@ Vozes Piper pt_BR medium **faber, cadu e jeff** (TK-048, L07b): `.onnx` fp32 + `
   Runtime, pesos uint8) num venv criado por `prepareVoiceQuantVenv` com `pip --require-hashes --only-binary=:all:` a
   partir de `scripts/voice/requirements-quant.txt` (onnxruntime 1.28.0 — a mesma do AAR —, onnx 1.24.0, numpy 2.5.5 e
   dependências, todas com hash). A saída é **determinística** e o SHA-256 dela é conferido; outro resultado falha o
-  build (`-Pvoice.int8.allowHashMismatch=true` só avisa, para quem compila em outra plataforma). Precisa de `python3`
+  build (`-Pvoice.int8.allowHashMismatch=true` só avisa, para quem compila em outra plataforma; recusada com `CI=true`). Precisa de `python3`
   ≥ 3.12 com `venv` (outro: `-Pvoice.python=…`). Nada do Python vai para o APK.
 - **No APK:** `pt_BR-faber-medium.onnx` (fp32), `pt_BR-{faber,cadu,jeff}-medium.int8.onnx`, os três `.onnx.json` e
   `MODEL_CARD`s; o fp32 de cadu/jeff só alimenta a quantização. Assets gerados com `noCompress += "onnx"`, fora do git.

@@ -155,7 +155,7 @@ val downloadFaceLandmarkerModel = tasks.register<DownloadVerifiedAsset>("downloa
 // int8 = quantização dinâmica (pesos uint8) feita AQUI, no build, por scripts/voice/quantize_piper_int8.py num venv com
 // versões fixadas por hash (scripts/voice/requirements-quant.txt; onnxruntime 1.28.0, a mesma do AAR). O resultado é
 // determinístico e o SHA-256 da saída é conferido (falha se mudar; -Pvoice.int8.allowHashMismatch=true só avisa, para
-// outra plataforma de build). Precisa de python3 ≥ 3.12 com venv (Linux/macOS).
+// outra plataforma de build, e é recusada com CI=true). Precisa de python3 ≥ 3.12 com venv (Linux/macOS).
 // Licenças e atribuição (Hi-Fi TTS, CC BY 4.0, só faber; cadu/jeff base rdh CC0) em THIRD_PARTY.md; os MODEL_CARDs vão
 // junto como asset para os créditos. Para atualizar: trocar a revisão e os SHA-256 (o LFS do Hugging Face informa o do
 // .onnx; o da int8 sai no log desta tarefa).
@@ -261,9 +261,14 @@ abstract class QuantizePiperVoice : DefaultTask() {
         if (actual != expected) {
             val msg = "SHA-256 da int8 ${outputName.get()} não confere: esperado $expected, obtido $actual " +
                 "(${part.length()} bytes). Mesma entrada e mesmas versões deveriam dar o mesmo arquivo."
-            if (!allowHashMismatch.get()) {
+            // Na CI a flag é recusada: lá o hash tem de bater (senão o APK publicado leva uma int8 não conferida).
+            val onCi = System.getenv("CI").equals("true", ignoreCase = true)
+            if (!allowHashMismatch.get() || onCi) {
                 part.delete()
-                throw GradleException("$msg Em outra plataforma de build, -Pvoice.int8.allowHashMismatch=true só avisa.")
+                throw GradleException(
+                    if (onCi) "$msg Na CI (CI=true) -Pvoice.int8.allowHashMismatch não vale: atualize o SHA-256 esperado."
+                    else "$msg Em outra plataforma de build, -Pvoice.int8.allowHashMismatch=true só avisa.",
+                )
             }
             logger.warn("AVISO: $msg")
         }
