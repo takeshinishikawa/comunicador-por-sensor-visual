@@ -179,7 +179,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             delay((next - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
             // Processo congelado em 2º plano (freezer do Android): ao voltar, uma linha só cobre o buraco (janela_s e
             // hora mostram), em vez de uma rajada de minutos com janela ~0 (fps sem sentido).
-            next = maxOf(next + 60_000L, SystemClock.elapsedRealtime() + 1_000L)
+            next += 60_000L
+            val now = SystemClock.elapsedRealtime()
+            if (next <= now) next = now + 60_000L
             val w = source.pipelineWindow(reset = true)
             run.tick(
                 w = w,
