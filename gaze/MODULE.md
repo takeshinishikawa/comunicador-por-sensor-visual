@@ -146,7 +146,9 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   pontos e só se o **LOO** médio cair ≥ 10%; **λ fixo** (0,01 no 1º grau, 0,1 no 2º; penalidade `λ·n·‖β‖²` em termos
   padronizados, intercepto livre) — não escolhido por LOO, que com 5 pontos sobreajustaria a escolha. Erro estimado =
   erro médio do LOO do grau escolhido (`looMeanErrorCm`, `looMaxErrorCm`, `looMeanErrorByDegree`); com 5 pontos o LOO
-  de um canto é extrapolação (pessimista). `predict(FaceFeatures | GridPointSample)` → `ScreenPoint` (cm, sem limitar à
+  de um canto é extrapolação (pessimista); o LOO mede contra o **alvo**, então inclui o erro de fixação de cada ponto da
+  calibração (nos testes σ 0,35 cm por eixo ≈ 0,44 cm de média), e o erro 3×4 dos testes abaixo mede contra onde o olho
+  olhou — os dois números não se comparam (LOO 1,18 × 0,4 cm não é só extrapolação). `predict(FaceFeatures | GridPointSample)` → `ScreenPoint` (cm, sem limitar à
   tela; `errorCm` = LOO); `null` sem rosto/sinal. Sem alocação além do `ScreenPoint`; uma thread por modelo.
   **Números sintéticos** (`GridRegressionTest`, linhas `GRADE` no log; erro por alvo contra onde o olho de fato olhou,
   mediana das previsões, 12 centros 3×4, calibração com erro de fixação σ 0,35 cm por ponto): ~0,4 cm nas duas

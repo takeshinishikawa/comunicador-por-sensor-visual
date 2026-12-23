@@ -126,7 +126,9 @@ data class GridCalibration(
  *   adimensional: em direções ortogonais encolhe ~λ/(1+λ) (1% no 1º grau). Serve para estabilizar sinais quase
  *   colineares (íris e `eyeLook*` medem o mesmo olhar na variante com blendshapes) e o 2º grau com poucos pontos.
  * - **Erro estimado** = erro médio do LOO do grau escolhido (cada ponto previsto por um modelo ajustado sem ele, com
- *   padronização refeita no fold). Com 5 pontos o LOO de um canto é **extrapolação**: tende a ser pessimista.
+ *   padronização refeita no fold). Com 5 pontos o LOO de um canto é **extrapolação**: tende a ser pessimista. Mede
+ *   contra o alvo, então inclui o erro de fixação de cada ponto colhido (quem olhou ao lado do alvo), como o erro real
+ *   de acerto de célula.
  *
  * Aritmética em `Double`, sistemas ≤ 15×15 por Cholesky; tudo determinístico.
  */
