@@ -4,7 +4,8 @@ import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 
 /**
- * `phoneme_id_map` de uma voz Piper (lido do `.onnx.json` do modelo): símbolo (1 code point) → IDs.
+ * `phoneme_id_map` de uma voz Piper (lido do `.onnx.json` do modelo): símbolo → IDs. Quase todo símbolo é 1 code point;
+ * vozes do Piper ≥ 1.5 têm também *clusters* de 2 símbolos (ex.: `aɪ`, `oʊ`), casados primeiro pelo [PhonemeIdEncoder].
  * Constantes do Piper: pad `_`, bos `^`, eos `$` — precisam existir no mapa.
  */
 class PiperPhonemeIdMap(map: Map<String, List<Int>>) {
@@ -16,6 +17,9 @@ class PiperPhonemeIdMap(map: Map<String, List<Int>>) {
     }
 
     val symbols: Set<String> get() = ids.keys
+
+    /** Maior chave do mapa, em `Char`s (1 sem clusters; 2 com os clusters do Piper 1.5). */
+    val maxSymbolLength: Int = ids.keys.maxOf { it.length }
 
     operator fun get(symbol: String): IntArray? = ids[symbol]
 
@@ -45,8 +49,9 @@ class EncodedPhonemes(val ids: LongArray, val unknownSymbols: Int)
 
 /**
  * Fonemas → IDs Piper (TK-057), determinístico: `^ _ f1 _ f2 _ … fn _ $` (bos, pad depois de cada símbolo, eos —
- * o mesmo intercalado de pad do piper-phonemize). Cada code point do texto de fonemas é um símbolo; espaço e
- * pontuação também têm ID. A entrada é recomposta para NFC (vogal + U+0303 → vogal nasal pré-composta) e, se o mapa
+ * o mesmo intercalado de pad do piper-phonemize). **Casamento guloso pela chave mais longa:** em cada posição tenta
+ * primeiro a maior chave do mapa (ex.: o *cluster* `aɪ` do Piper 1.5, um ID só, como no treino) e só depois o code
+ * point sozinho; sem clusters no mapa, cada code point é um símbolo. Espaço e pontuação também têm ID. A entrada é recomposta para NFC (vogal + U+0303 → vogal nasal pré-composta) e, se o mapa
  * não tiver a forma composta mas tiver as partes (caso do mapa padrão do Piper, com o til combinante), volta a ser
  * decomposta só para esse símbolo: NFC ou NFD na entrada dão os mesmos IDs.
  * Símbolo fora do mapa é descartado e vira evento [EventCode.G2P_UNKNOWN_PHONEME] em [log] UMA vez por símbolo
@@ -67,6 +72,12 @@ class PhonemeIdEncoder(private val map: PiperPhonemeIdMap, private val log: Safe
         var unknown = 0
         var i = 0
         while (i < phonemes.length) {
+            val cluster = longestClusterAt(phonemes, i)
+            if (cluster != null) {
+                add(map[cluster]!!); add(pad)
+                i += cluster.length
+                continue
+            }
             val c = phonemes[i]
             val len = if (c.isHighSurrogate() && i + 1 < phonemes.length && phonemes[i + 1].isLowSurrogate()) 2 else 1
             val symbol = phonemes.substring(i, i + len)
@@ -84,6 +95,15 @@ class PhonemeIdEncoder(private val map: PiperPhonemeIdMap, private val log: Safe
         return EncodedPhonemes(out.toLongArray(), unknown)
     }
 
+    // Maior chave de 2+ Chars do mapa que começa em [i], ou null.
+    private fun longestClusterAt(phonemes: String, i: Int): String? {
+        for (len in minOf(map.maxSymbolLength, phonemes.length - i) downTo 2) {
+            val candidate = phonemes.substring(i, i + len)
+            if (map[candidate] != null) return candidate
+        }
+        return null
+    }
+
     // NFC; vogal nasal composta que o mapa não tem, mas cujas partes tem, volta a vogal + U+0303.
     private fun canonical(input: String): String {
         val nfc = PhonemeText.compose(input)
@@ -95,6 +115,51 @@ class PhonemeIdEncoder(private val map: PiperPhonemeIdMap, private val log: Safe
                 if (useParts) append(parts) else append(c)
             }
         }
+    }
+}
+
+/**
+ * Ditongos decrescentes orais no formato da voz (ADR-004, Piper ≥ 1.5). O G2P escreve ditongos com semivogal (`aj`,
+ * `ow`…, notação da regressão); vozes do Piper 1.5 foram treinadas com *clusters* de 2 símbolos e um ID só (`aɪ aʊ ɔɪ
+ * eɪ oʊ`, IDs ~161–165 no `phoneme_id_map` real). [toVoiceClusters] troca vogal + semivogal **em coda** (seguida de
+ * consoante, espaço, pontuação ou fim) pelo cluster, **só se o mapa da voz tiver esse cluster** (mapa sem clusters →
+ * texto igual). Semivogal antes de vogal (`pɾˈajɐ`, `majˈɔɾ`) é ataque da sílaba seguinte e fica; ditongo nasal
+ * (`ẽj̃`, `ɐ̃ʊ̃`) e ditongos sem cluster no mapa (`ew`, `ɛj`, `uj`…) também ficam.
+ */
+object PiperDiphthongs {
+    /** Ditongo do G2P → cluster do Piper 1.5. */
+    val CLUSTERS: Map<String, String> = mapOf(
+        "aj" to "a\u026A", "aw" to "a\u028A", "\u0254j" to "\u0254\u026A", "ej" to "e\u026A", "ow" to "o\u028A",
+    )
+
+    private const val VOWELS = "aeiouɐɛɔɪʊəãẽĩõũ"
+    private const val STRESS = "ˈˌ"
+
+    fun toVoiceClusters(phonemes: String, map: PiperPhonemeIdMap): String {
+        val available = CLUSTERS.filterValues { map[it] != null }
+        if (available.isEmpty() || phonemes.length < 2) return phonemes
+        val sb = StringBuilder(phonemes.length)
+        var i = 0
+        while (i < phonemes.length) {
+            val cluster = if (i + 1 < phonemes.length) available[phonemes.substring(i, i + 2)] else null
+            if (cluster != null && isCoda(phonemes, i + 2)) {
+                sb.append(cluster)
+                i += 2
+            } else {
+                sb.append(phonemes[i])
+                i++
+            }
+        }
+        return sb.toString()
+    }
+
+    // A semivogal que termina antes de [next] está em coda? Não se vier til (ditongo nasal) ou vogal (mesmo depois do
+    // acento): aí é ataque da sílaba seguinte.
+    private fun isCoda(s: String, next: Int): Boolean {
+        if (next < s.length && s[next] == '\u0303') return false
+        var k = next
+        while (k < s.length && s[k] in STRESS) k++
+        return k >= s.length || s[k] !in VOWELS
     }
 }
 

@@ -57,4 +57,22 @@ class PiperFrontendTest {
             assertEquals(2L, it.ids.last())
         }
     }
+
+    @Test
+    fun diphthongsUseVoiceClustersWhenTheMapHasThem() {
+        // Mapa com o cluster "aɪ" do Piper 1.5 (ID 161 no exemplo): "pai" vira p, ˈ, aɪ — um ID para o ditongo.
+        val withClusters = PiperVoiceConfig.fromOnnxJson(
+            """
+            {"audio": {"sample_rate": 22050}, "phoneme_type": "espeak",
+             "phoneme_id_map": {"_": [0], "^": [1], "${'$'}": [2], " ": [3], "a": [14], "j": [22], "p": [28],
+               "ɪ": [74], "ˈ": [120], "aɪ": [161]}}
+            """.trimIndent(),
+        )
+        val f = PiperFrontend(withClusters, G2p(Lexicon.parse("pai\tpˈaj")))
+        assertEquals("pˈaɪ", f.phonemize("pai"))
+        assertContentEquals(longArrayOf(1, 0, 28, 0, 120, 0, 161, 0, 2), f.sentences("pai").single().ids)
+        // Mapa sem clusters: fica a notação do G2P.
+        assertEquals("sˈi", PiperFrontend(config, G2p(Lexicon.parse("si\tsˈi"))).phonemize("si"))
+    }
 }
+

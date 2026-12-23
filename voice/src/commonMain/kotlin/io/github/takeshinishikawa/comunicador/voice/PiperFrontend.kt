@@ -3,6 +3,7 @@ package io.github.takeshinishikawa.comunicador.voice
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.g2p.G2p
 import io.github.takeshinishikawa.comunicador.g2p.PhonemeIdEncoder
+import io.github.takeshinishikawa.comunicador.g2p.PiperDiphthongs
 import io.github.takeshinishikawa.comunicador.g2p.PiperVoiceConfig
 
 /**
@@ -16,7 +17,7 @@ class PiperTensors(val ids: LongArray, val scales: FloatArray, val unknownSymbol
 }
 
 /**
- * Texto → tensores do Piper, uma entrada por frase (TK-049): G2P de `:g2p` → fonemas → divisão por frase
+ * Texto → tensores do Piper, uma entrada por frase (TK-049): G2P de `:g2p` → fonemas (ditongos no formato da voz) → divisão por frase
  * (`.`, `!`, `?`) → IDs pelo `phoneme_id_map` **real** do `.onnx.json` empacotado ([config]). Sintetizar por frase
  * antecipa a 1ª sílaba de textos longos. Sem estado mutável (seguro entre threads).
  */
@@ -27,8 +28,11 @@ class PiperFrontend(
 ) {
     private val encoder = PhonemeIdEncoder(config.phonemeIdMap, log)
 
-    /** Fonemas do texto inteiro (para o painel do lab). */
-    fun phonemize(text: String): String = g2p.phonemize(text)
+    /**
+     * Fonemas do texto inteiro, no formato da voz: os do G2P com os ditongos em coda trocados pelos *clusters* do
+     * Piper 1.5 que o mapa da voz tiver ([PiperDiphthongs]); o encoder os casa como um símbolo (chave mais longa).
+     */
+    fun phonemize(text: String): String = PiperDiphthongs.toVoiceClusters(g2p.phonemize(text), config.phonemeIdMap)
 
     fun sentences(text: String): List<PiperTensors> = splitSentences(phonemize(text)).map(::encode)
 
