@@ -87,15 +87,20 @@ acerto e do teste de piscada mostram **pedido e recebido**, com aviso quando a c
 câmera escolhe a suportada mais próxima; 480×360 pode não existir e virar 640×480 — confira no resumo).
 
 ## Teste de piscada (botão Teste de piscada, TK-036)
-`LongBlinkTrial` de `:gaze` sobre o `LongBlinkDetector` (olho fechado relativo ao neutro calibrado da rotação atual;
-sem calibração, limite fixo e aviso na tela). Antes de começar: fase natural **10 min** (ou 2 min de ensaio), piscada
+`LongBlinkTrial` de `:gaze` sobre o `LongBlinkDetector` (olho fechado relativo ao neutro e ao BAIXO calibrados da
+rotação atual; sem calibração, limite fixo e aviso na tela). Antes de começar: fase natural **10 min** (ou 2 min de ensaio), piscada
 mínima **700/1.000/1.500 ms** (padrão 1.000, a confirmar na F0) e **10 ou 20 pedidos**.
-1. **Natural:** cronômetro e falsos até agora; a pessoa usa o celular normalmente. Toda piscada longa detectada é falso.
+1. **Natural:** cronômetro e falsos até agora; a pessoa segue com os olhos um ponto que alterna entre os alvos
+   (`NATURAL_SCHEDULE`, ciclo de 16 s com **BAIXO sustentado de 2 s, 3 s e 1,5 s**, o cenário em que a pálpebra cai).
+   Toda piscada longa detectada é falso; os falsos com o ponto embaixo são contados à parte.
 2. **Pedidos:** ponto cinza no centro (descanso aleatório 3–6 s), depois ponto aceso e "PISQUE LONGO AGORA" por até
    5 s. Acerto = piscada longa começada depois do pedido; reação = do pedido até reabrir (inclui a piscada mínima).
 **Pular para os pedidos** e **Encerrar** não perdem o que já foi contado; girar, trocar o modo leve ou ir para segundo
-plano encerra e mostra o resumo parcial. Resumo exibido (fotografe ou anote): falsos e **falsos por 10 min** (meta ≤ 1;
-marcado como extrapolado se a fase natural durou menos), tempo sem rosto, histograma agregado das durações,
+plano encerra e mostra o resumo parcial. Resumo exibido (fotografe ou anote): tempo natural, sem rosto e **efetivo**
+(natural − sem rosto); falsos e **falsos por 10 min efetivos** da sessão (marcado como extrapolado se < 10 min); tempo
+e falsos com o ponto embaixo; **acumulado** das sessões com mesma orientação, modo, resolução, piscada mínima e
+calibração desde que o app abriu (só em RAM): a meta (≤ 1 por 10 min) **só fica verde com ≥ 30 min efetivos
+somados**; antes disso aparece "AMOSTRA INSUFICIENTE" (amarelo); vermelho se ≥ 30 min e acima da meta; histograma agregado das durações,
 acertos/pedidos, perdas, falsos na fase de pedidos, reação média/mín/máx, fechamento médio, cancelados por perda de
 rosto, orientação, modo, resolução pedida/recebida, fps/p50/p95 e ficha do aparelho. **Nada é gravado** (sem CSV nesta
 versão).

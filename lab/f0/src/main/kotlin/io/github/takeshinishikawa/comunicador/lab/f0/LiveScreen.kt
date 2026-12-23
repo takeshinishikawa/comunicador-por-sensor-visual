@@ -126,6 +126,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     var summary by remember { mutableStateOf<TrialSummary?>(null) }
     var blinkTrial by remember { mutableStateOf<LongBlinkTrial?>(null) }
     var blinkResult by remember { mutableStateOf<Pair<LongBlinkTrial.Summary, BlinkTestMeta>?>(null) }
+    // Soma das fases naturais por condições iguais (meta de falsos exige 30 min efetivos); só em RAM, some ao fechar.
+    var blinkTallies by remember { mutableStateOf(mapOf<String, LongBlinkTrial.FalseRateTally>()) }
     val blendEstimator = remember(calibration) { CalibratedDirectionEstimator(calibration, SignalVariant.BLENDSHAPES) }
     val irisEstimator = remember(calibration) { CalibratedDirectionEstimator(calibration, SignalVariant.IRIS_ONLY) }
     // A coleta roda num efeito que não recomeça ao calibrar: lê sempre os estimadores da calibração atual.
@@ -209,7 +211,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     fun finishBlink() {
         val t = blinkTrial ?: return
         t.finish()
-        blinkResult = t.summary() to BlinkTestMeta(
+        val s = t.summary()
+        val meta = BlinkTestMeta(
             orientation = orientationLabel(rotation),
             mode = if (lite) "LEVE" else "padrão",
             resolution = resolutionLine(pipelineConfigFor(lite, resolution), stats.frameWidth, stats.frameHeight),
@@ -219,6 +222,11 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             device = deviceLine(specs),
             calibrated = calibrations[rotation] != null,
         )
+        if (s.naturalEffectiveMillis > 0) {
+            val key = meta.tallyKey(s.minHoldMillis)
+            blinkTallies = blinkTallies + (key to ((blinkTallies[key] ?: LongBlinkTrial.FalseRateTally()) + s))
+        }
+        blinkResult = s to meta
         blinkTrial = null
         mode = LabMode.BLINK_SUMMARY
     }
@@ -434,7 +442,10 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         }
 
         if (mode == LabMode.BLINK_SUMMARY) {
-            blinkResult?.let { (s, meta) -> BlinkSummaryScreen(s, meta, onBack = { mode = LabMode.LIVE }) }
+            blinkResult?.let { (s, meta) ->
+                val tally = blinkTallies[meta.tallyKey(s.minHoldMillis)] ?: LongBlinkTrial.FalseRateTally()
+                BlinkSummaryScreen(s, meta, tally, onBack = { mode = LabMode.LIVE })
+            }
         }
     }
 }

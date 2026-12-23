@@ -41,7 +41,10 @@ internal data class BlinkTestMeta(
     val p95: Float,
     val device: String,
     val calibrated: Boolean,
-)
+) {
+    /** Condições que precisam ser iguais para somar sessões na meta de falsos. */
+    fun tallyKey(minHoldMillis: Long): String = "$orientation|$mode|$resolution|$minHoldMillis|$calibrated"
+}
 
 private val NATURAL_OPTIONS = listOf(600_000L to "10 min", 120_000L to "2 min (ensaio)")
 private val HOLD_OPTIONS = listOf(700L, 1_000L, 1_500L)
@@ -60,8 +63,10 @@ internal fun BlinkSetupScreen(calibrated: Boolean, onStart: (LongBlinkTrial.Conf
         ) {
             BlinkText("Teste de piscada longa", bold = true)
             BlinkText(
-                "1) Fase natural: use o celular como se estivesse conversando, sem piscar de propósito. Toda piscada " +
-                    "longa detectada aqui é FALSO acionamento. 2) Pedidos: quando a tela pedir, feche os olhos até " +
+                "1) Fase natural: siga com os olhos o ponto, que muda de lugar (fica embaixo por 1,5–3 s várias " +
+                    "vezes), sem piscar de propósito. Toda piscada longa detectada aqui é FALSO acionamento. A meta " +
+                    "(≤ 1 falso por 10 min) só vale com 30 min efetivos somados (sessões iguais desde que o app abriu). " +
+                    "2) Pedidos: quando a tela pedir, feche os olhos até " +
                     "passar a duração mínima e abra. Dá para pular a fase natural ou encerrar a qualquer momento " +
                     "sem perder o que já foi contado.",
             )
@@ -103,12 +108,13 @@ internal fun BlinkTrialOverlay(trial: LongBlinkTrial, faceOk: Boolean, onSkipNat
     val s = trial.summary()
     val phase = trial.phase
     val cue = phase == LongBlinkTrial.Phase.CUE
-    TargetOverlay(target = if (phase == LongBlinkTrial.Phase.NATURAL) null else Direction.CENTER, dim = !cue) {
+    val target = if (phase == LongBlinkTrial.Phase.NATURAL) trial.naturalTarget else Direction.CENTER
+    TargetOverlay(target = target, dim = phase != LongBlinkTrial.Phase.NATURAL && !cue) {
         Column(modifier = Modifier.align(Alignment.TopStart).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (phase == LongBlinkTrial.Phase.NATURAL) {
                 BlinkText("Fase natural — ${clock(trial.naturalElapsedMillis())} de ${clock(trial.config.naturalMillis)}", bold = true)
-                BlinkText("Use como se estivesse conversando. Não pisque de propósito.")
-                BlinkText("falsos até agora: ${s.naturalFalse}")
+                BlinkText("Siga o ponto com os olhos. Não pisque de propósito.")
+                BlinkText("falsos até agora: ${s.naturalFalse} (com o ponto embaixo: ${s.naturalFalseWhileDown})")
             } else {
                 BlinkText("Pedido ${trial.cueIndex.coerceAtLeast(1)}/${trial.config.intentionalCount}  acertos ${s.hits}  perdas ${s.misses}", bold = true)
                 if (cue) {
@@ -137,7 +143,12 @@ internal fun BlinkTrialOverlay(trial: LongBlinkTrial, faceOk: Boolean, onSkipNat
 
 /** Resumo do teste de piscada, só exibido (fotografe ou anote). */
 @Composable
-internal fun BlinkSummaryScreen(s: LongBlinkTrial.Summary, meta: BlinkTestMeta, onBack: () -> Unit) {
+internal fun BlinkSummaryScreen(
+    s: LongBlinkTrial.Summary,
+    meta: BlinkTestMeta,
+    tally: LongBlinkTrial.FalseRateTally,
+    onBack: () -> Unit,
+) {
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         Column(
             modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
@@ -149,13 +160,21 @@ internal fun BlinkSummaryScreen(s: LongBlinkTrial.Summary, meta: BlinkTestMeta, 
             BlinkText("piscada mínima ${s.minHoldMillis} ms  |  calibração ${if (meta.calibrated) "sim" else "NÃO (limite fixo)"}")
             if (s.interrupted) BlinkText("TESTE ENCERRADO ANTES DO FIM: resultado parcial.", bold = true, color = Color(0xFFFFD54F))
             BlinkText("")
-            BlinkText("Natural: ${clock(s.naturalElapsedMillis)} (sem rosto ${clock(s.naturalNoFaceMillis)})", bold = true)
-            val rate = if (s.falsePer10Min.isNaN()) "—" else "%.1f".format(s.falsePer10Min)
-            val meets = !s.falsePer10Min.isNaN() && s.falsePer10Min <= 1.0
             BlinkText(
-                "falsos ${s.naturalFalse} = $rate por 10 min (meta ≤ 1)" +
-                    if (s.naturalElapsedMillis in 1 until 600_000) "  — extrapolado de menos de 10 min" else "",
-                color = if (s.falsePer10Min.isNaN()) Color.White else if (meets) Color(0xFF7CFC00) else Color(0xFFFF6B6B),
+                "Natural: ${clock(s.naturalElapsedMillis)} − sem rosto ${clock(s.naturalNoFaceMillis)} = " +
+                    "efetivo ${clock(s.naturalEffectiveMillis)}",
+                bold = true,
+            )
+            BlinkText(
+                "sessão: falsos ${s.naturalFalse} = ${rateText(s.falsePer10Min)} por 10 min efetivos" +
+                    if (s.naturalEffectiveMillis in 1 until 600_000) "  — extrapolado de menos de 10 min" else "",
+            )
+            BlinkText("ponto embaixo ${clock(s.naturalDownMillis)}: falsos ${s.naturalFalseWhileDown}")
+            BlinkText(
+                "acumulado (${tally.sessions} sessões iguais): efetivo ${clock(tally.effectiveMillis)}, falsos " +
+                    "${tally.falses} = ${rateText(tally.falsePer10Min)} por 10 min — " + verdictText(tally.verdict),
+                bold = true,
+                color = verdictColor(tally.verdict),
             )
             val labels = histogramLabels()
             BlinkText("durações dos fechamentos: " + labels.indices.joinToString("  ") { "${labels[it]}: ${s.closureHistogram[it]}" })
@@ -171,12 +190,29 @@ internal fun BlinkSummaryScreen(s: LongBlinkTrial.Summary, meta: BlinkTestMeta, 
             BlinkText("")
             Mono(meta.device)
             Mono(
-                "Falso = piscada longa detectada na fase natural (ou fora do pedido). Reação = do pedido até reabrir " +
-                    "(inclui a piscada mínima). Nada foi gravado: fotografe ou anote.",
+                "Falso = piscada longa detectada na fase natural (ou fora do pedido). Taxa = falsos por 10 min de " +
+                    "tempo com rosto. Acumulado = sessões com mesma orientação, modo, resolução, piscada mínima e " +
+                    "calibração desde que o app abriu (só em RAM). Reação = do pedido até reabrir (inclui a piscada " +
+                    "mínima). Nada foi gravado: fotografe ou anote.",
             )
             Button(onClick = onBack) { Text("Voltar") }
         }
     }
+}
+
+private fun rateText(rate: Double): String = if (rate.isNaN()) "—" else "%.1f".format(rate)
+
+private fun verdictText(v: LongBlinkTrial.FalseRateVerdict): String = when (v) {
+    LongBlinkTrial.FalseRateVerdict.INSUFFICIENT ->
+        "AMOSTRA INSUFICIENTE (meta ≤ 1 só vale com ${LongBlinkTrial.MIN_EVIDENCE_MILLIS / 60_000} min efetivos)"
+    LongBlinkTrial.FalseRateVerdict.MEETS -> "meta ≤ 1 atingida"
+    LongBlinkTrial.FalseRateVerdict.FAILS -> "meta ≤ 1 NÃO atingida"
+}
+
+private fun verdictColor(v: LongBlinkTrial.FalseRateVerdict): Color = when (v) {
+    LongBlinkTrial.FalseRateVerdict.INSUFFICIENT -> Color(0xFFFFD54F)
+    LongBlinkTrial.FalseRateVerdict.MEETS -> Color(0xFF7CFC00)
+    LongBlinkTrial.FalseRateVerdict.FAILS -> Color(0xFFFF6B6B)
 }
 
 private fun histogramLabels(): List<String> {

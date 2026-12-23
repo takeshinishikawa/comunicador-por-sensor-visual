@@ -1,5 +1,6 @@
 package io.github.takeshinishikawa.comunicador.gaze
 
+import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.SwitchEvent
 import kotlin.random.Random
@@ -7,8 +8,11 @@ import kotlin.random.Random
 /**
  * Teste de piscada longa do laboratório (TK-036): agregador puro sobre o [LongBlinkDetector].
  *
- * 1. **Natural** ([Config.naturalMillis], padrão 10 min): a pessoa usa o celular normalmente (sem piscar de propósito);
- *    todo evento é **falso acionamento**. Guarda também o histograma de duração dos fechamentos ([HISTOGRAM_EDGES_MILLIS]).
+ * 1. **Natural** ([Config.naturalMillis], padrão 10 min): a pessoa usa o celular normalmente (sem piscar de propósito)
+ *    seguindo um ponto que alterna entre os alvos ([naturalTarget], roteiro [NATURAL_SCHEDULE], com **BAIXO sustentado
+ *    de 1,5–3 s**, o cenário em que a pálpebra cai e pode parecer olho fechado); todo evento é **falso acionamento**.
+ *    Guarda também o histograma de duração dos fechamentos ([HISTOGRAM_EDGES_MILLIS]), o tempo sem rosto (descontado
+ *    da taxa: [Summary.naturalEffectiveMillis]) e quantos falsos saíram com o alvo em BAIXO.
  * 2. **Intencional** ([Config.intentionalCount] pedidos): descanso aleatório entre [Config.restMinMillis] e
  *    [Config.restMaxMillis] (semente [seed]) e então o pedido ("pisque longo") por até [Config.responseWindowMillis].
  *    Acerto = evento cujo gesto **começou** depois do pedido; tempo de reação = do pedido até o evento (inclui a
@@ -17,6 +21,9 @@ import kotlin.random.Random
  *
  * [skipNatural] e [finish] interrompem sem perder o que já foi contado ([summary] vale a qualquer momento). Tempo pelos
  * `tsNanos`; só contadores em RAM. Uma thread por vez.
+ *
+ * **Meta de falsos (≤ 1 por 10 min):** só vale com ≥ [MIN_EVIDENCE_MILLIS] (30 min) de tempo efetivo, somando sessões
+ * nas mesmas condições ([FalseRateTally]); antes disso o veredito é [FalseRateVerdict.INSUFFICIENT].
  */
 class LongBlinkTrial(
     calibration: DirectionCalibration?,
@@ -25,6 +32,8 @@ class LongBlinkTrial(
 ) {
     data class Config(
         val naturalMillis: Long = 600_000L,
+        /** Alterna alvos na fase natural ([NATURAL_SCHEDULE]); `false` = ponto nenhum (só uso livre). */
+        val naturalTargets: Boolean = true,
         val intentionalCount: Int = 10,
         val restMinMillis: Long = 3_000L,
         val restMaxMillis: Long = 6_000L,
@@ -46,8 +55,11 @@ class LongBlinkTrial(
         val naturalElapsedMillis: Long,
         val naturalNoFaceMillis: Long,
         val naturalFalse: Int,
-        /** Falsos por 10 min de fase natural (extrapolado se a fase foi mais curta). */
+        /** Falsos por 10 min de tempo **efetivo** (natural menos sem rosto); extrapolado se foi mais curto. */
         val falsePer10Min: Double,
+        /** Tempo da fase natural com alvo em BAIXO (com rosto) e falsos nesse tempo. */
+        val naturalDownMillis: Long,
+        val naturalFalseWhileDown: Int,
         val closureHistogram: List<Int>,
         val cues: Int,
         val hits: Int,
@@ -63,6 +75,27 @@ class LongBlinkTrial(
         val interrupted: Boolean,
     ) {
         val hitRate: Double get() = if (cues == 0) Double.NaN else hits.toDouble() / cues
+
+        /** Tempo natural com rosto: base da taxa de falsos. */
+        val naturalEffectiveMillis: Long get() = (naturalElapsedMillis - naturalNoFaceMillis).coerceAtLeast(0L)
+
+        /** Veredito só desta sessão (quase sempre [FalseRateVerdict.INSUFFICIENT]: some sessões com [FalseRateTally]). */
+        val verdict: FalseRateVerdict get() = verdictFor(naturalEffectiveMillis, naturalFalse)
+    }
+
+    /** Veredito da meta de falsos (≤ 1 por 10 min). */
+    enum class FalseRateVerdict { INSUFFICIENT, MEETS, FAILS }
+
+    /**
+     * Soma de sessões da fase natural nas **mesmas condições** (orientação, modo, piscada mínima, calibração — quem
+     * soma decide a chave): tempo efetivo e falsos. Imutável; só números.
+     */
+    data class FalseRateTally(val sessions: Int = 0, val effectiveMillis: Long = 0L, val falses: Int = 0) {
+        operator fun plus(s: Summary): FalseRateTally =
+            FalseRateTally(sessions + 1, effectiveMillis + s.naturalEffectiveMillis, falses + s.naturalFalse)
+
+        val falsePer10Min: Double get() = rate(effectiveMillis, falses)
+        val verdict: FalseRateVerdict get() = verdictFor(effectiveMillis, falses)
     }
 
     private val detector = LongBlinkDetector(calibration, config.detector)
@@ -78,6 +111,10 @@ class LongBlinkTrial(
     /** `true` se o último quadro foi lido como olho fechado. */
     val isClosed: Boolean get() = detector.isClosed
 
+    /** Alvo a mostrar na fase natural (`null` fora dela ou com [Config.naturalTargets] desligado). */
+    val naturalTarget: Direction?
+        get() = if (phase != Phase.NATURAL || !config.naturalTargets) null else scheduledTarget(naturalElapsedNanos / NANOS_PER_MILLI)
+
     private var startNanos = NONE
     private var lastNanos = NONE
     private var phaseStartNanos = NONE
@@ -85,6 +122,8 @@ class LongBlinkTrial(
     private var noFaceNanos = 0L
     private var naturalElapsedNanos = 0L
     private var naturalFalse = 0
+    private var downNanos = 0L
+    private var falseWhileDown = 0
     private val histogram = IntArray(HISTOGRAM_EDGES_MILLIS.size + 1)
     private var closuresSeen = 0
     private var hits = 0
@@ -112,13 +151,17 @@ class LongBlinkTrial(
         lastNanos = t
         val event = detector.update(f)
         if (phase == Phase.NATURAL) {
+            val down = naturalTarget == Direction.DOWN
             naturalElapsedNanos = t - phaseStartNanos
-            if (!f.facePresent) noFaceNanos += dt
+            if (!f.facePresent) noFaceNanos += dt else if (down) downNanos += dt
             if (detector.closuresEnded != closuresSeen) {
                 closuresSeen = detector.closuresEnded
                 histogram[bin(detector.lastClosureMillis)]++
             }
-            if (event != null) naturalFalse++
+            if (event != null) {
+                naturalFalse++
+                if (down) falseWhileDown++
+            }
             if (naturalElapsedNanos >= config.naturalMillis * NANOS_PER_MILLI) startIntentional(t)
             return event
         }
@@ -172,11 +215,14 @@ class LongBlinkTrial(
 
     fun summary(): Summary {
         val naturalMillis = naturalElapsedNanos / NANOS_PER_MILLI
+        val noFaceMillis = noFaceNanos / NANOS_PER_MILLI
         return Summary(
             naturalElapsedMillis = naturalMillis,
-            naturalNoFaceMillis = noFaceNanos / NANOS_PER_MILLI,
+            naturalNoFaceMillis = noFaceMillis,
             naturalFalse = naturalFalse,
-            falsePer10Min = if (naturalMillis <= 0L) Double.NaN else naturalFalse * 600_000.0 / naturalMillis,
+            falsePer10Min = rate((naturalMillis - noFaceMillis).coerceAtLeast(0L), naturalFalse),
+            naturalDownMillis = downNanos / NANOS_PER_MILLI,
+            naturalFalseWhileDown = falseWhileDown,
             closureHistogram = histogram.toList(),
             cues = hits + misses,
             hits = hits,
@@ -231,6 +277,43 @@ class LongBlinkTrial(
     }
 
     companion object {
+        /**
+         * Roteiro de alvos da fase natural, repetido em ciclo (16 s): BAIXO sustentado aparece três vezes (2 s, 3 s e
+         * 1,5 s), ~40% do tempo, porque é onde a pálpebra cai e pode virar falso.
+         */
+        val NATURAL_SCHEDULE: List<Pair<Direction, Long>> = listOf(
+            Direction.CENTER to 3_000L, Direction.DOWN to 2_000L, Direction.CENTER to 2_000L, Direction.LEFT to 1_500L,
+            Direction.DOWN to 3_000L, Direction.UP to 1_500L, Direction.RIGHT to 1_500L, Direction.DOWN to 1_500L,
+        )
+        private val SCHEDULE_CYCLE_MILLIS: Long = NATURAL_SCHEDULE.sumOf { it.second }
+
+        /** Tempo efetivo mínimo (somado) para a meta de falsos valer: 30 min. */
+        const val MIN_EVIDENCE_MILLIS: Long = 1_800_000L
+
+        /** Meta: até 1 falso por 10 min efetivos. */
+        const val MAX_FALSE_PER_10_MIN: Double = 1.0
+
+        /** Alvo do roteiro aos [elapsedMillis] da fase natural. */
+        fun scheduledTarget(elapsedMillis: Long): Direction {
+            var t = elapsedMillis.coerceAtLeast(0L) % SCHEDULE_CYCLE_MILLIS
+            for ((d, ms) in NATURAL_SCHEDULE) {
+                if (t < ms) return d
+                t -= ms
+            }
+            return Direction.CENTER
+        }
+
+        /** Falsos por 10 min de [effectiveMillis]; `NaN` sem base. */
+        fun rate(effectiveMillis: Long, falses: Int): Double =
+            if (effectiveMillis <= 0L) Double.NaN else falses * 600_000.0 / effectiveMillis
+
+        /** Verde só com ≥ [MIN_EVIDENCE_MILLIS] efetivos e taxa ≤ [MAX_FALSE_PER_10_MIN]. */
+        fun verdictFor(effectiveMillis: Long, falses: Int): FalseRateVerdict = when {
+            effectiveMillis < MIN_EVIDENCE_MILLIS -> FalseRateVerdict.INSUFFICIENT
+            rate(effectiveMillis, falses) <= MAX_FALSE_PER_10_MIN -> FalseRateVerdict.MEETS
+            else -> FalseRateVerdict.FAILS
+        }
+
         /** Limites das faixas do histograma de duração (ms): <100, 100–200, 200–400, 400–700, 700–1000, ≥1000. */
         val HISTOGRAM_EDGES_MILLIS: List<Long> = listOf(100L, 200L, 400L, 700L, 1_000L)
         private val EDGES: LongArray = HISTOGRAM_EDGES_MILLIS.toLongArray()

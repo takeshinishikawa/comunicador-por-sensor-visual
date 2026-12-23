@@ -80,11 +80,14 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   tremulação, olhos iguais, abertura sem ruído): só mostra que nada óbvio quebrou. A taxa real sai do aparelho
   (TK-036/037, ≥ 30 min efetivos).
 - `LongBlinkTrial(calibration, seed, Config)` (TK-036) — agregador do teste de piscada do lab: fase **natural**
-  (padrão 10 min; todo evento = falso; histograma de duração dos fechamentos em faixas <100, 100–200, 200–400, 400–700,
-  700–1000, ≥1000 ms; tempo sem rosto) e **pedidos** (`intentionalCount`, descanso aleatório 3–6 s pela semente, janela
+  (padrão 10 min; todo evento = falso; `naturalTarget` alterna os alvos pelo `NATURAL_SCHEDULE` — ciclo de 16 s com
+  BAIXO sustentado de 2/3/1,5 s —, desligável com `naturalTargets = false`; histograma de duração dos fechamentos em
+  faixas <100, 100–200, 200–400, 400–700, 700–1000, ≥1000 ms; tempo sem rosto; tempo e falsos com alvo em BAIXO) e **pedidos** (`intentionalCount`, descanso aleatório 3–6 s pela semente, janela
   de 5 s; acerto = gesto começado depois do pedido; reação = pedido → reabertura; evento fora do pedido = falso da fase).
-  `skipNatural()`/`finish()` interrompem sem perder contagens; `summary()` com falsos por 10 min, acertos, perdas e
-  reação média/mín/máx. Só contadores em RAM.
+  `skipNatural()`/`finish()` interrompem sem perder contagens; `summary()` com falsos por 10 min **de tempo efetivo**
+  (`naturalEffectiveMillis` = natural − sem rosto), acertos, perdas e reação média/mín/máx. Meta de falsos (≤ 1 por
+  10 min): `FalseRateTally` soma sessões nas mesmas condições e `verdict` só dá `MEETS` com ≥ 30 min efetivos
+  (`MIN_EVIDENCE_MILLIS`); antes disso `INSUFFICIENT`. Só contadores em RAM.
 - **Goldens de direção (TK-032, `commonTest`)**: `DirectionGoldenTest` passa 5 cenários do gerador sintético (semente
   fixa: sustentadas com piscadas, sacadas, perda de rosto, baixo com piscadas, sem blendshapes) pelas duas variantes,
   sem filtro e com One Euro + maioria 5, e compara a saída em trechos `<letra><ms>` com `DirectionGoldens`. Mudou o

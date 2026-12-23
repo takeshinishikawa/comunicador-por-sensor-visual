@@ -1,5 +1,6 @@
 package io.github.takeshinishikawa.comunicador.gaze
 
+import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -109,5 +110,57 @@ class LongBlinkTrialTest {
         repeat(30) { trial.onFrame(FaceFeatures.noFace(ts(30 + it))) }
         repeat(30) { trial.onFrame(face(ts(60 + it))) }
         assertTrue(trial.summary().naturalNoFaceMillis in 966L..1_034L)
+    }
+
+    @Test
+    fun naturalPhaseAlternatesTargetsWithSustainedDown() {
+        // Roteiro: BAIXO aparece sustentado por ≥ 1,5 s e ocupa boa parte do ciclo.
+        val downs = LongBlinkTrial.NATURAL_SCHEDULE.filter { it.first == Direction.DOWN }
+        assertTrue(downs.size >= 2 && downs.all { it.second >= 1_500L }, "${LongBlinkTrial.NATURAL_SCHEDULE}")
+        assertTrue(LongBlinkTrial.NATURAL_SCHEDULE.map { it.first }.containsAll(Direction.entries - Direction.UNKNOWN))
+        val trial = LongBlinkTrial(calibration, seed = 4L, config = config)
+        val seen = mutableListOf<Direction?>()
+        // 16 s olhando (sem piscar) e uma piscada longa dentro do 1º BAIXO (3,2–4,4 s).
+        for (i in 0 until 480) {
+            seen += trial.naturalTarget
+            val closed = i in 96 until 132
+            trial.onFrame(if (closed) face(ts(i), open = 0.02f, blink = 0.9f) else face(ts(i)))
+        }
+        assertEquals(Direction.CENTER, seen.first())
+        assertTrue(seen.count { it == Direction.DOWN } >= 30 * 6, "BAIXO por ~6,5 s do ciclo de 16 s")
+        val s = trial.summary()
+        assertEquals(1, s.naturalFalseWhileDown)
+        assertEquals(1, s.naturalFalse)
+        assertTrue(s.naturalDownMillis in 6_300L..6_600L, "tempo em BAIXO ${s.naturalDownMillis}")
+        assertEquals(null, LongBlinkTrial(calibration, seed = 4L, config = config.copy(naturalTargets = false)).naturalTarget)
+    }
+
+    @Test
+    fun falseRateUsesEffectiveTimeAndNeedsThirtyMinutesToMeetGoal() {
+        // 20 s naturais, 10 s deles sem rosto: base efetiva = 10 s.
+        val trial = LongBlinkTrial(calibration, seed = 5L, config = config)
+        var i = 0
+        repeat(300) { trial.onFrame(face(ts(i++))) }
+        repeat(300) { trial.onFrame(FaceFeatures.noFace(ts(i++))) }
+        repeat(36) { trial.onFrame(face(ts(i++), open = 0.02f, blink = 0.9f)) }
+        repeat(10) { trial.onFrame(face(ts(i++))) }
+        val s = trial.summary()
+        assertEquals(1, s.naturalFalse)
+        assertTrue(s.naturalEffectiveMillis in 11_000L..11_600L, "efetivo ${s.naturalEffectiveMillis}")
+        assertEquals(600_000.0 / s.naturalEffectiveMillis, s.falsePer10Min, 1e-9)
+        assertEquals(LongBlinkTrial.FalseRateVerdict.INSUFFICIENT, s.verdict, "uma sessão curta nunca fica verde")
+
+        fun session(effectiveMin: Long, falses: Int) = s.copy(
+            naturalElapsedMillis = effectiveMin * 60_000L, naturalNoFaceMillis = 0L, naturalFalse = falses,
+        )
+        var tally = LongBlinkTrial.FalseRateTally()
+        tally += session(10, 0)
+        tally += session(10, 0)
+        assertEquals(LongBlinkTrial.FalseRateVerdict.INSUFFICIENT, tally.verdict, "20 min: amostra insuficiente")
+        tally += session(10, 1)
+        assertEquals(3, tally.sessions)
+        assertEquals(1_800_000L, tally.effectiveMillis)
+        assertEquals(LongBlinkTrial.FalseRateVerdict.MEETS, tally.verdict)
+        assertEquals(LongBlinkTrial.FalseRateVerdict.FAILS, (tally + session(5, 4)).verdict)
     }
 }
