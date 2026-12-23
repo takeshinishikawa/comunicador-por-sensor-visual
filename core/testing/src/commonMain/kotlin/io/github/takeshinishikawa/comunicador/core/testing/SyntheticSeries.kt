@@ -50,6 +50,21 @@ data class SyntheticParams(
     val targets: List<TargetStep> = emptyList(),
     val blendshapes: Boolean = true,
     val baseOpen: Float = 0.30f,
+    /**
+     * Rampa da piscada (0 = degrau, comportamento original): a pálpebra fecha em [blinkRampMillis] e reabre em
+     * `2 × blinkRampMillis` (reabrir é mais lento), dentro da duração sorteada; piscada curta pode nem fechar de todo.
+     * Abertura e `eyeBlink*` seguem a mesma fração.
+     */
+    val blinkRampMillis: Long = 0L,
+    /**
+     * Pálpebra caindo com o olhar para baixo: com `d = clamp((lidNeutralY − olhar y) / lidDownFullY, 0, 1)`, a abertura
+     * vira `baseOpen × (1 − (1 − lidDownOpenFactor) × d)` e `eyeBlink*` vai de 0,05 até [lidDownBlink] (`NaN` = não
+     * muda). Padrões (fator 1, `NaN`) = sem efeito.
+     */
+    val lidDownOpenFactor: Float = 1f,
+    val lidDownBlink: Float = Float.NaN,
+    val lidNeutralY: Float = 0f,
+    val lidDownFullY: Float = 0.15f,
     val headZ: Float = 45f,
     val irisDiameterPx: Float = 14f,
     val faceLuma: Float = 0.6f,
@@ -60,6 +75,9 @@ data class SyntheticParams(
         require(blinksPerMinute >= 0 && saccadesPerMinute >= 0 && faceLossPerMinute >= 0) { "taxa negativa" }
         require(blinksPerMinute == 0.0 || blinkHistogram.isNotEmpty()) { "histograma de piscadas vazio" }
         require(saccadeHoldMillis > 0 && faceLossMillis > 0) { "duração de evento deve ser > 0" }
+        require(blinkRampMillis >= 0) { "rampa negativa" }
+        require(lidDownOpenFactor in 0f..1f && lidDownFullY > 0f) { "pálpebra para baixo inválida" }
+        require(lidDownBlink.isNaN() || lidDownBlink in 0f..1f) { "lidDownBlink fora de 0..1" }
     }
 }
 
@@ -69,9 +87,14 @@ data class SyntheticParams(
  * Mudar o algoritmo muda as séries: suba [GENERATOR_VERSION] e justifique a troca dos goldens no PR.
  *
  * **Limitações conhecidas da F0 (v1):**
- * - **Piscada sem rampa:** a abertura salta de `baseOpen` para fechado (0,02) e volta em degrau, num único quadro, e
- *   `eyeBlink*` alterna entre dois valores fixos. Piscadas reais fecham em ~70–100 ms e reabrem mais devagar; um
- *   detector afinado só nesta série pode ficar otimista quanto a limiares e histerese.
+ * - **Piscada sem rampa (padrão):** a abertura salta de `baseOpen` para fechado (0,02) e volta em degrau, num único
+ *   quadro, e `eyeBlink*` alterna entre dois valores fixos. Piscadas reais fecham em ~70–100 ms e reabrem mais devagar;
+ *   um detector afinado só nesta série pode ficar otimista quanto a limiares e histerese. Opcional:
+ *   [SyntheticParams.blinkRampMillis] (rampa linear) e [SyntheticParams.lidDownOpenFactor]/[SyntheticParams.lidDownBlink]
+ *   (pálpebra caindo com o olhar para baixo). Com os padrões a série é a mesma da v1 (mesmos sorteios e valores).
+ * - **Sanidade, não evidência:** mesmo com rampa e pálpebra, é um modelo simples (sem tremulação, sem assimetria entre
+ *   olhos, abertura sem ruído). Taxas de falso medidas aqui só mostram que nada óbvio quebrou; a taxa real vem do
+ *   aparelho (TK-036/037).
  * - **Íris mantida durante a piscada:** com o olho fechado, a íris (e os blendshapes de olhar) continuam seguindo o
  *   alvo com ruído normal, como se o rastreio não piorasse. No rastreador real a íris some ou salta com o olho
  *   fechado; filtros que dependem de descartar esses quadros não são exercitados aqui.
@@ -97,6 +120,10 @@ object SyntheticSeries {
         val scriptEnds = p.targets.runningFold(0L) { acc, s -> acc + s.durationMillis }.drop(1)
 
         var blinkLeft = 0
+        var blinkTotal = 0
+        val closeRamp = if (p.blinkRampMillis > 0) framesFor(p.blinkRampMillis, p.fps) else 0
+        val openRamp = if (p.blinkRampMillis > 0) framesFor(2 * p.blinkRampMillis, p.fps) else 0
+        val lidDrop = p.lidDownOpenFactor < 1f || !p.lidDownBlink.isNaN()
         var lossLeft = 0
         var saccadeLeft = 0
         var saccadeX = 0.0
@@ -125,6 +152,7 @@ object SyntheticSeries {
             lostLastFrame = false
             if (blinkLeft == 0 && rng.nextDouble() < blinkHazard && !blinkedLastFrame) {
                 blinkLeft = framesFor(blinkMillis(p, rng, totalWeight), p.fps)
+                blinkTotal = blinkLeft
             }
             if (saccadeLeft == 0 && rng.nextDouble() < saccadeHazard && !saccadeLastFrame) {
                 saccadeLeft = framesFor(p.saccadeHoldMillis, p.fps)
@@ -137,6 +165,12 @@ object SyntheticSeries {
                 }
             }
             val blinking = blinkLeft > 0
+            // Fração fechada (1 = fechado): degrau sem rampa; com rampa, fecha em closeRamp e reabre em openRamp.
+            var closedFrac = 1.0
+            if (blinking && closeRamp > 0) {
+                val k = blinkTotal - blinkLeft
+                closedFrac = minOf(1.0, (k + 1).toDouble() / closeRamp, (blinkTotal - k).toDouble() / openRamp)
+            }
             if (blinking) blinkLeft--
             blinkedLastFrame = blinking
             val inSaccade = saccadeLeft > 0
@@ -152,8 +186,26 @@ object SyntheticSeries {
             val yaw = p.headSigmaYaw * rng.nextGaussian()
             val pitch = p.headSigmaPitch * rng.nextGaussian()
             val roll = p.headSigmaRoll * rng.nextGaussian()
-            val open = if (blinking) CLOSED_OPEN else p.baseOpen.toDouble()
-            yield(frame(p, ts, gx, gy, open, blinking, yaw, pitch, roll))
+            var restOpen = p.baseOpen.toDouble()
+            var restBlink = OPEN_BLINK_SCORE
+            if (lidDrop) {
+                val d = ((p.lidNeutralY - gy) / p.lidDownFullY).coerceIn(0.0, 1.0)
+                restOpen *= 1.0 - (1.0 - p.lidDownOpenFactor) * d
+                if (!p.lidDownBlink.isNaN()) restBlink += (p.lidDownBlink - OPEN_BLINK_SCORE) * d
+            }
+            val open: Double
+            val blinkScore: Double
+            if (!blinking) {
+                open = restOpen
+                blinkScore = restBlink
+            } else if (closedFrac >= 1.0) {
+                open = CLOSED_OPEN
+                blinkScore = BLINK_SCORE
+            } else {
+                open = restOpen + (CLOSED_OPEN - restOpen) * closedFrac
+                blinkScore = restBlink + (BLINK_SCORE - restBlink) * closedFrac
+            }
+            yield(frame(p, ts, gx, gy, open, blinkScore, yaw, pitch, roll))
         }
     }
 
@@ -179,12 +231,12 @@ object SyntheticSeries {
 
     @Suppress("LongParameterList")
     private fun frame(
-        p: SyntheticParams, ts: Long, gx: Double, gy: Double, open: Double, blinking: Boolean,
+        p: SyntheticParams, ts: Long, gx: Double, gy: Double, open: Double, blinkScore: Double,
         yaw: Double, pitch: Double, roll: Double,
     ): FaceFeatures {
         val bs = p.blendshapes
         fun shape(v: Double): Float = if (bs) clamp01(v * BLENDSHAPE_GAIN) else Float.NaN
-        val blink = if (!bs) Float.NaN else if (blinking) BLINK_SCORE.toFloat() else OPEN_BLINK_SCORE.toFloat()
+        val blink = if (!bs) Float.NaN else blinkScore.toFloat()
         return FaceFeatures(
             tsNanos = ts, facePresent = true,
             irisLeftX = gx.toFloat(), irisLeftY = gy.toFloat(), irisRightX = gx.toFloat(), irisRightY = gy.toFloat(),

@@ -32,7 +32,8 @@ mediana dos sinais das duas variantes, rejeita sem rosto/olhos fechados (relativ
 refaz o alvo se faltar amostra (até 3 tentativas). **Calibração incompleta** (algum lado `FRACO`: esquerda, direita,
 cima ou baixo de uma variante) não é salva direto: a tela avisa quais lados e oferece **Recalibrar**, **Usar mesmo
 assim** ou **Descartar**. Guardada **por rotação** (0°, 90°, 180°, 270°) em `SharedPreferences` (`CalibrationStore`,
-versão 2): só agregados — medianas, MAD do neutro por eixo e abertura/`eyeBlink` do centro (até 14 números por
+versão 2): só agregados — medianas, MAD do neutro por eixo e abertura/`eyeBlink` do centro e do alvo de baixo (piso da
+piscada longa; opcional, calibração salva antes carrega sem ele) (até 16 números por
 rotação), nunca séries nem quadros; `allowBackup=false`. Calibrações da versão anterior são ignoradas (recalibre). A
 mesma calibração vale para os modos padrão e leve.
 

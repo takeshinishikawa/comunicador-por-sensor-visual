@@ -12,7 +12,8 @@ import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
  * No centro também guarda a mediana da abertura e do `eyeBlink` (referência de olho fechado relativo) e a MAD de cada
  * sinal (ruído do neutro, ver [AxisCalibration.neutralMad]). Do segundo alvo em diante, "olho fechado" é relativo a
  * esse neutro: olhar para baixo abaixa a pálpebra e não pode virar rejeição (senão o alvo de baixo perde amostras ou
- * fica só com os quadros menos para baixo).
+ * fica só com os quadros menos para baixo). No alvo de baixo guarda também as medianas de abertura e `eyeBlink`
+ * ([DirectionCalibration.downOpenness]/[DirectionCalibration.downBlink]: piso do fechamento da piscada longa).
  *
  * Só números agregados saem daqui ([result]); as amostras ficam num buffer fixo em RAM, reaproveitado a cada alvo.
  * O tempo é o `tsNanos` dos quadros: quem usa só repassa cada [FaceFeatures] a [onFrame]. Uma thread por vez.
@@ -82,6 +83,9 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
     // Referências do centro: abertura e eyeBlink (medianas) e MAD de cada sinal.
     private var neutralOpenness = Float.NaN
     private var neutralBlink = Float.NaN
+    private var downOpenness = Float.NaN
+    private var downBlink = Float.NaN
+    private val downIndex = targets.indexOf(Direction.DOWN)
     private var madH = Float.NaN
     private var madVi = Float.NaN
     private var madVb = Float.NaN
@@ -106,7 +110,7 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         if (nH < config.capacity) hs[nH++] = h
         if (nVi < config.capacity) vis[nVi++] = vi
         if (!vb.isNaN() && nVb < config.capacity) vbs[nVb++] = vb
-        if (targetIndex == 0) {
+        if (targetIndex == 0 || targetIndex == downIndex) {
             val open = DirectionSignals.mean(f.openLeft, f.openRight)
             if (!open.isNaN() && nOpen < config.capacity) opens[nOpen++] = open
             if (f.hasBlendshapes) {
@@ -136,6 +140,10 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
             madVb = if (medVb[0].isNaN()) Float.NaN else mad(vbs, nVb, medVb[0])
             neutralOpenness = if (nOpen >= config.minSamples) median(opens, nOpen) else Float.NaN
             neutralBlink = if (nBlink >= config.minSamples) median(blinks, nBlink) else Float.NaN
+        }
+        if (targetIndex == downIndex) {
+            downOpenness = if (nOpen >= config.minSamples) median(opens, nOpen) else Float.NaN
+            downBlink = if (nBlink >= config.minSamples) median(blinks, nBlink) else Float.NaN
         }
         if (targetIndex == targets.lastIndex) {
             result = build()
@@ -183,6 +191,8 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
             irisOnly = iris,
             neutralOpenness = neutralOpenness,
             neutralBlink = if (blend != null) neutralBlink else Float.NaN,
+            downOpenness = downOpenness,
+            downBlink = if (blend != null) downBlink else Float.NaN,
         )
     }
 

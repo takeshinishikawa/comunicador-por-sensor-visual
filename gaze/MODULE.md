@@ -18,7 +18,8 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   ±1 no extremo. Independe da convenção de sinal do bruto. Lado com amplitude < mínimo (ou do mesmo lado do outro e
   menor) é inutilizável → 0.
 - `VariantCalibration(horizontal, vertical)` e `DirectionCalibration(blendshapes?, irisOnly, neutralOpenness,
-  neutralBlink)` — as duas últimas são medianas da abertura e do `eyeBlink` no centro (referência de olho fechado). Uma calibração **por
+  neutralBlink, downOpenness, downBlink)` — medianas da abertura e do `eyeBlink` no centro (referência de olho
+  fechado) e no alvo de baixo (piso da piscada longa; `NaN` em calibração antiga). Uma calibração **por
   orientação da tela** (quem guarda escolhe pela orientação; o neutro muda com a posição da câmera). `blendshapes` nulo
   se a coleta não teve blendshapes.
 - `CalibratedDirectionEstimator(calibration, variant, Config)` — sinal normalizado, limiar de entrada 0,5 e saída 0,3
@@ -47,7 +48,7 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   cada; descarta os primeiros 0,5 s de cada alvo; rejeita sem rosto/olhos fechados; mediana por sinal (as duas
   variantes sobre as mesmas amostras); no centro guarda também MAD de cada sinal e medianas de abertura/`eyeBlink`, e
   dos alvos seguintes em diante "olho fechado" é relativo a esse neutro (o alvo de baixo não perde amostras por causa
-  da pálpebra); refaz o alvo com < 8 amostras, até 3 tentativas (depois `FAILED`). Tempo pelos
+  da pálpebra); no alvo de baixo guarda as medianas de abertura/`eyeBlink` (`downOpenness`/`downBlink`); refaz o alvo com < 8 amostras, até 3 tentativas (depois `FAILED`). Tempo pelos
   `tsNanos`; só agregados em `result`.
 - `DirectionAccuracyTrial(seed, scoreBlendshapes, Config)` — teste de acerto (TK-033 simplificado): 5 alvos de cada
   direção embaralhados **sem o mesmo alvo duas vezes seguidas**, descanso no centro antes de cada um (2 s o primeiro,
@@ -60,16 +61,24 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   `scoreBlendshapes` a variante de blendshapes não é acompanhada. `results()` = acertos e erros (total, por direção do
   alvo e "lido como") e tempo médio, por variante; só contadores em RAM.
 
-- `LongBlinkDetector(calibration | neutralOpenness, neutralBlink, Config)` (TK-035) — olhos fechados (mesmo critério
-  relativo ao neutro de `eyesClosed`; fixo sem calibração) por ≥ `minHoldMillis` (500–3.000, **padrão 1.000 ms, a
-  confirmar na F0**) emitem `SwitchEvent(LONG_BLINK, holdMillis)` **ao reabrir**. Sem rosto no meio cancela; fechamento
+- `LongBlinkDetector(calibration | neutralOpenness, neutralBlink, Config, downOpenness, downBlink)` (TK-035) — olhos
+  fechados por ≥ `minHoldMillis`. Fechado = critério relativo ao neutro de `eyesClosed` **mais o piso do BAIXO
+  calibrado** (olhar para baixo não pode virar piscada longa): abertura < `min(0,5 × neutro, 0,6 × BAIXO)`
+  (`downOpennessRatio`) **e** `eyeBlink` > `max(limiar do neutro, BAIXO + 0,3 × (1 − BAIXO))` (`downBlinkMargin`), com
+  **histerese**: depois de fechado, reabre a `releaseFraction` (0,25) do caminho entre o limite de entrada e a
+  referência (BAIXO, ou neutro) — maior que isso prendia fechada uma piscada feita olhando mais fundo para baixo que o
+  calibrado. Fixo e sem histerese sem calibração. `minHoldMillis` vale 500–3.000 (**padrão 1.000 ms, a
+  confirmar na F0**); o gesto emite `SwitchEvent(LONG_BLINK, holdMillis)` **ao reabrir**. Sem rosto no meio cancela; fechamento
   > `maxHoldMillis` (5 s) é descanso e é ignorado; gesto que começa < `refractoryMillis` (1 s) depois do último evento é
   ignorado; `gapToleranceMillis` (reabertura curta tratada como ruído) vem **desligada** (0): com 100 ms emendou duas
   piscadas lentas seguidas em 3 falsos/10 min na série de estresse. Contadores para o lab: `closuresEnded`,
   `lastClosureMillis`, `cancelledByFaceLoss`, `ignoredRefractory`, `ignoredTooLong`, `isClosed`, `currentHoldMillis`.
-  **Taxa de falsos medida (sintético, gerador v1):** 0 em 10 min (129 piscadas naturais de 100–400 ms, sacadas, perdas
-  de rosto; 0 em 60 min/838 piscadas, fora da CI) e 0 em 10 min de estresse com 20% de piscadas lentas (400–800 ms).
-  Otimista: a piscada sintética não tem rampa nem tremulação (ver limitações do gerador); a taxa real sai do TK-036/037.
+  **Séries sintéticas de 10 min = teste de SANIDADE, não evidência:** 0 falsos em 10 min (129 piscadas naturais de
+  100–400 ms, sacadas, perdas de rosto), em 10 min de estresse com 20% de piscadas lentas (400–800 ms) e em 10 min
+  "mais realistas" (piscada com rampa de 80/160 ms, pálpebra caindo com o olhar para baixo, BAIXO sustentado de 1,5–3 s
+  mais fundo que o calibrado; o controle sem o piso do BAIXO dá falsos nessa série). O gerador continua simples (sem
+  tremulação, olhos iguais, abertura sem ruído): só mostra que nada óbvio quebrou. A taxa real sai do aparelho
+  (TK-036/037, ≥ 30 min efetivos).
 - `LongBlinkTrial(calibration, seed, Config)` (TK-036) — agregador do teste de piscada do lab: fase **natural**
   (padrão 10 min; todo evento = falso; histograma de duração dos fechamentos em faixas <100, 100–200, 200–400, 400–700,
   700–1000, ≥1000 ms; tempo sem rosto) e **pedidos** (`intentionalCount`, descanso aleatório 3–6 s pela semente, janela

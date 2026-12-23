@@ -6,6 +6,7 @@ import io.github.takeshinishikawa.comunicador.core.model.SwitchSource
 import io.github.takeshinishikawa.comunicador.core.testing.BlinkBin
 import io.github.takeshinishikawa.comunicador.core.testing.SyntheticParams
 import io.github.takeshinishikawa.comunicador.core.testing.SyntheticSeries
+import io.github.takeshinishikawa.comunicador.core.testing.TargetStep
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -50,6 +51,11 @@ class LongBlinkDetectorTest {
 
     private fun closureRuns(frames: List<FaceFeatures>): List<Long> = closures(frames).map { (a, b) -> (b - a) / 1_000_000L }
 
+    /*
+     * As séries sintéticas de 10 min abaixo são teste de SANIDADE, não evidência: o gerador é um modelo simples (sem
+     * tremulação, olhos iguais, abertura sem ruído). "0 falsos" aqui só mostra que nada óbvio quebrou; a taxa real de
+     * falsos sai do aparelho (TK-036/037, ≥ 30 min efetivos).
+     */
     @Test
     fun naturalBlinksNeverFireInTenMinutes() {
         // 10 min a 30 fps: 15 piscadas/min de 100–400 ms (histograma padrão), sacadas e perdas de rosto.
@@ -176,5 +182,99 @@ class LongBlinkDetectorTest {
         assertFailsWith<IllegalArgumentException> { LongBlinkDetector.Config(minHoldMillis = 3_500) }
         assertFailsWith<IllegalArgumentException> { LongBlinkDetector.Config(maxHoldMillis = 1_000) }
         assertFailsWith<IllegalArgumentException> { LongBlinkDetector.Config(gapToleranceMillis = 300) }
+    }
+
+    /** Calibração do caso da revisão: neutro 0,30/0,05 e BAIXO com a pálpebra caída (0,17/0,60). */
+    private val droopyDown = calibration.copy(neutralOpenness = 0.30f, neutralBlink = 0.05f, downOpenness = 0.17f, downBlink = 0.60f)
+
+    @Test
+    fun lookingFurtherDownThanCalibratedDoesNotFireWithDownFloor() {
+        // Caso da revisão: olhar um pouco mais para baixo que no alvo calibrado — abertura 0,14 (< 0,5 × neutro) e
+        // eyeBlink 0,65 (> limiar do neutro 0,62) por 1,5 s. Só pelo neutro, vira "olho fechado" e dispara.
+        val down = List(45) { face(ts(it), open = 0.14f, blink = 0.65f) } + List(10) { face(ts(45 + it)) }
+        val d = LongBlinkDetector(droopyDown)
+        assertEquals(0, run(down, d).size, "com o piso do BAIXO calibrado não é piscada")
+        assertEquals(0, d.closuresEnded, "nem conta como fechamento")
+        // Controle: mesma calibração sem o BAIXO (calibração antiga) reproduz o falso.
+        val noFloor = droopyDown.copy(downOpenness = Float.NaN, downBlink = Float.NaN)
+        assertEquals(1, run(down, LongBlinkDetector(noFloor)).size, "controle: só o neutro confunde")
+        // Piscada longa de verdade continua disparando com o piso.
+        assertEquals(1, run(frames(10 to 'o', 36 to 'c', 10 to 'o'), LongBlinkDetector(droopyDown)).size)
+    }
+
+    @Test
+    fun closureHasHysteresis() {
+        // Limites com o BAIXO 0,17/0,60: entrada abertura < 0,102 e eyeBlink > 0,72; reabre com abertura ≥ 0,119 ou
+        // eyeBlink ≤ 0,69. Um quadro "meio aberto" (0,11/0,71) no meio do fechamento não parte o gesto...
+        val half = { t: Long -> face(t, open = 0.11f, blink = 0.71f) }
+        val series = List(5) { face(ts(it)) } +
+            List(18) { face(ts(5 + it), open = 0.02f, blink = 0.9f) } +
+            listOf(half(ts(23)), half(ts(24))) +
+            List(18) { face(ts(25 + it), open = 0.02f, blink = 0.9f) } +
+            List(10) { face(ts(43 + it)) }
+        val d = LongBlinkDetector(droopyDown)
+        val e = run(series, d)
+        assertEquals(1, e.size, "meio aberto dentro do fechamento é ruído da rampa")
+        assertEquals(1_266L, e.single().holdMillis)
+        // ...mas o mesmo quadro partindo do olho aberto não fecha.
+        val fromOpen = List(5) { face(ts(it)) } + List(45) { half(ts(5 + it)) } + List(10) { face(ts(50 + it)) }
+        assertEquals(0, run(fromOpen, LongBlinkDetector(droopyDown)).size)
+        assertEquals(0, LongBlinkDetector(droopyDown).also { dd -> fromOpen.forEach { dd.update(it) } }.closuresEnded)
+    }
+
+    /** Parâmetros "mais realistas" do gerador: piscada com rampa e pálpebra caindo com o olhar para baixo. */
+    private fun SyntheticParams.realistic() = copy(
+        blinkRampMillis = 80,
+        lidDownOpenFactor = 0.45f,
+        lidDownBlink = 0.68f,
+        lidDownFullY = 0.2f,
+    )
+
+    /** 10 min alternando alvos, com BAIXO sustentado (1,5–3 s) mais fundo que o calibrado (−0,2 x −0,15). */
+    private fun lookingAroundTenMinutes(): List<TargetStep> {
+        val a = 0.15f
+        val cycle = listOf(
+            TargetStep(0f, 0f, 3_000), TargetStep(0f, -0.2f, 2_000), TargetStep(0f, 0f, 2_000),
+            TargetStep(-a, 0f, 1_500), TargetStep(0f, -0.2f, 3_000), TargetStep(0f, a, 1_500),
+            TargetStep(a, 0f, 1_500), TargetStep(0f, -a, 1_500),
+        )
+        val cycleMillis = cycle.sumOf { it.durationMillis }
+        return List((600_000 / cycleMillis).toInt() + 1) { cycle }.flatten()
+    }
+
+    @Test
+    fun realisticSeriesWithRampsAndDroopyLidDoesNotFire() {
+        // Sanidade (ver nota acima). Calibração e uso com a mesma pálpebra: o BAIXO calibrado (−0,15) já baixa a
+        // pálpebra; olhar mais fundo (−0,2) baixa mais (abertura 0,135, eyeBlink 0,68) e passa do critério só do neutro.
+        val calSteps = listOf(
+            TargetStep(0f, 0f, 2_000), TargetStep(0f, 0.15f, 1_500), TargetStep(0f, -0.15f, 1_500),
+            TargetStep(-0.15f, 0f, 1_500), TargetStep(0.15f, 0f, 1_500), TargetStep(0f, 0f, 1_000),
+        )
+        val cal = collect(
+            SyntheticSeries.generate(
+                SyntheticParams(seed = 8L, durationMillis = calSteps.sumOf { it.durationMillis }, targets = calSteps).realistic(),
+            ).toList(),
+        ).result!!
+        assertTrue(cal.downOpenness < 0.2f && cal.downBlink > 0.4f, "BAIXO calibrado com pálpebra caída: $cal")
+        val series = SyntheticSeries.generate(
+            SyntheticParams(
+                seed = 2027L, durationMillis = 600_000, blinksPerMinute = 20.0, saccadesPerMinute = 10.0,
+                faceLossPerMinute = 1.0, targets = lookingAroundTenMinutes(),
+                blinkHistogram = listOf(BlinkBin(100, 400, 0.8), BlinkBin(400, 800, 0.2)),
+            ).realistic(),
+        ).toList()
+        assertEquals(0, run(series, LongBlinkDetector(cal)).size, "falsos com rampa e pálpebra caída")
+        // Controle: sem o piso do BAIXO, olhar mais fundo para baixo vira piscada longa (a série exercita o caso).
+        val noFloor = cal.copy(downOpenness = Float.NaN, downBlink = Float.NaN)
+        assertTrue(run(series, LongBlinkDetector(noFloor)).isNotEmpty(), "controle: só o neutro deveria dar falsos aqui")
+        // E piscadas longas de propósito, com rampa, continuam disparando.
+        val intentional = SyntheticSeries.generate(
+            SyntheticParams(
+                seed = 32L, durationMillis = 120_000, blinksPerMinute = 6.0, targets = lookingAroundTenMinutes(),
+                blinkHistogram = listOf(BlinkBin(1_300, 1_800, 1.0)),
+            ).realistic(),
+        ).toList()
+        val long = closures(intentional).size
+        assertTrue(run(intentional, LongBlinkDetector(cal)).size >= long - 2, "piscadas longas com rampa: $long")
     }
 }

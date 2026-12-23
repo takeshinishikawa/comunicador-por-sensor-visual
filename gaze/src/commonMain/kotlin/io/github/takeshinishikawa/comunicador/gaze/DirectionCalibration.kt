@@ -89,12 +89,18 @@ data class VariantCalibration(val horizontal: AxisCalibration, val vertical: Axi
  * [neutralOpenness] (mediana da abertura média dos dois olhos) e [neutralBlink] (mediana do `eyeBlink` médio) no
  * centro servem de referência para "olho fechado" relativo ([DirectionSignals.eyesClosed]): olhar para baixo abaixa a
  * pálpebra e sobe `eyeBlink` sem ser piscada. `NaN` = desconhecido (vale o limite fixo).
+ *
+ * [downOpenness]/[downBlink]: as mesmas medianas no alvo de **baixo** — o quanto a pálpebra cai só por olhar para
+ * baixo. O [LongBlinkDetector] usa como piso: fechamento precisa ficar claramente abaixo disso. `NaN` = desconhecido
+ * (calibração antiga ou sem amostras; vale só o neutro).
  */
 data class DirectionCalibration(
     val blendshapes: VariantCalibration?,
     val irisOnly: VariantCalibration,
     val neutralOpenness: Float = Float.NaN,
     val neutralBlink: Float = Float.NaN,
+    val downOpenness: Float = Float.NaN,
+    val downBlink: Float = Float.NaN,
 ) {
     fun forVariant(variant: SignalVariant): VariantCalibration? = when (variant) {
         SignalVariant.BLENDSHAPES -> blendshapes
