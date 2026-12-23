@@ -74,12 +74,17 @@ na voz embutida e na voz do sistema (se houver), com nomes cegos embaralhados (`
 WAV do sistema fora de PCM 16-bit mono sai como veio, marcado `nao_igualado`. Só texto fixo sintetizado: nada digitado, nada da
 câmera. A versão completa do TK-059 (1.000 palavras + 50 frases, int8 × fp32) depende do int8 e da lista de frases.
 
+## Tamanho do APK (tarefas futuras)
+O APK arm64 leva a voz fp32 (63 MB, sem compressão) e o ONNX Runtime completo (~29 MB de `.so`). Ficam para tarefas
+próprias: voz **int8** (≈ ¼ do tamanho; depende do teste cego fp32 × int8, TK-059) e **build reduzido do ONNX Runtime**
+(só os operadores do Piper/VITS, formato ORT; corta boa parte da `.so`).
+
 ## API pública prevista
 Nenhuma (app final). Telas de painel de medição nos próximos lotes.
 
 ## Regras
 - Permissões: só `CAMERA` e `VIBRATE` (checado no manifesto mesclado por `scripts/check-permissions`).
-- minSdk 26; ABIs `arm64-v8a` e `armeabi-v7a`. O release do app nunca depende de `:lab:*`.
+- minSdk 26; ABIs `arm64-v8a` e `armeabi-v7a`, **um APK por ABI** (split; sem APK universal). O release do app nunca depende de `:lab:*`.
 - Sem gravação de quadros/landmarks; séries reais só pela exceção de laboratório da arquitetura.
 
 ## Modelos
@@ -136,5 +141,5 @@ Depois, o teste de acerto em cada orientação (roteiro completo no PR do L04).
 ## Como testar
 `./gradlew :lab:f0:assembleDebug` e `scripts/check-permissions`. No aparelho: abrir o lab, anotar fps e p50/p95 no modo padrão por
 ~1 min; ligar o modo leve e conferir no painel `modo LEVE`, `recebido` perto de 320×240, `alvo/teto 15 fps`, fps medido
-≤ 15 e descartes por taxa subindo; desligar e conferir que volta a 640×480/30 fps sem erro nem "em voo" preso em 1. A CI publica o APK como artefato `lab-f0-debug-apk`
-(14 dias).
+≤ 15 e descartes por taxa subindo; desligar e conferir que volta a 640×480/30 fps sem erro nem "em voo" preso em 1. A CI publica um APK por ABI (14 dias): **`lab-f0-debug-apk-arm64`** (principal; quase todo aparelho atual) e
+`lab-f0-debug-apk-armv7` (só para aparelho de entrada com Android 32 bits).

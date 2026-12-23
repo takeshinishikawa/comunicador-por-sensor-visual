@@ -23,8 +23,18 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.0.1"
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
+
+    // Um APK por ABI (só arm64-v8a e armeabi-v7a; sem universal): o ONNX Runtime sozinho tem ~29 MB de .so em arm64
+    // e ~20 MB em armv7, e o APK com as duas ABIs carregava as duas. A CI publica o arm64 como artefato principal
+    // (aparelhos de 2017 em diante) e o armv7 à parte (aparelhos de entrada só 32 bits). Substitui ndk.abiFilters
+    // (o AGP não aceita os dois juntos).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
 
@@ -32,8 +42,8 @@ android {
         compose = true
     }
 
-    // Modelos sem compressão no APK: o MediaPipe mapeia o .task do asset; o .onnx da voz é copiado uma vez para o
-    // armazenamento do app (cópia direta e tamanho conferível por openFd).
+    // Modelos sem compressão no APK: o MediaPipe mapeia o .task do asset e o motor de voz mapeia o .onnx direto do APK
+    // (openFd + FileChannel.map) para o ONNX Runtime, sem cópia no armazenamento do app.
     androidResources {
         noCompress += listOf("task", "onnx")
     }
