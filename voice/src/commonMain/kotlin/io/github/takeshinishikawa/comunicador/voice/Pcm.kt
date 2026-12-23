@@ -30,6 +30,23 @@ object Pcm {
         }
     }
 
+    /** Arquivo WAV (RIFF, PCM 16-bit little-endian, mono) com [pcm] a [sampleRate] Hz. */
+    fun wav(pcm: ShortArray, sampleRate: Int): ByteArray {
+        val dataBytes = pcm.size * 2
+        val out = ByteArray(WAV_HEADER_BYTES + dataBytes)
+        var p = 0
+        fun ascii(s: String) { for (c in s) out[p++] = c.code.toByte() }
+        fun le32(v: Int) { for (k in 0 until 4) out[p++] = (v ushr (8 * k)).toByte() }
+        fun le16(v: Int) { for (k in 0 until 2) out[p++] = (v ushr (8 * k)).toByte() }
+        ascii("RIFF"); le32(36 + dataBytes); ascii("WAVE")
+        ascii("fmt "); le32(16); le16(1); le16(1); le32(sampleRate); le32(sampleRate * 2); le16(2); le16(16)
+        ascii("data"); le32(dataBytes)
+        for (s in pcm) le16(s.toInt())
+        return out
+    }
+
+    private const val WAV_HEADER_BYTES = 44
+
     /** Duração em ms de [samples] amostras mono a [sampleRate] Hz. */
     fun durationMillis(samples: Long, sampleRate: Int): Long = samples * 1_000L / sampleRate
 

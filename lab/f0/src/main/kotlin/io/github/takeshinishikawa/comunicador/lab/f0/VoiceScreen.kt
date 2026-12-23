@@ -101,6 +101,25 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
         if (!granted) cameraError = "Câmera negada: o teste com carga precisa dela."
     }
 
+    // TK-059: exporta as frases-padrão (WAV) para a pasta escolhida no seletor do sistema (SAF, sem permissão).
+    val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null || busy) return@rememberLauncherForActivityResult
+        busy = true
+        report = "Exportando WAVs…"
+        scope.launch {
+            report = try {
+                val n = WavExporter.export(context, uri, embedded, system.takeIf { it.awaitReady() })
+                "Exportados $n WAVs (nomes cegos) + ${WavExporter.KEY_FILE}. Não mostre a chave aos ouvintes."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Exportação falhou (${e.javaClass.simpleName})."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             embedded?.close()
@@ -205,6 +224,7 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
             OutlinedButton(onClick = { chain?.stop() }, enabled = busy) { Text("Parar") }
             OutlinedButton(onClick = { showCredits = true }) { Text("Créditos") }
         }
+        OutlinedButton(onClick = { exportFolder.launch(null) }, enabled = !busy) { Text("Exportar WAVs das frases-padrão (teste cego)") }
         embedded?.let { e ->
             if (text.isNotBlank()) Text("Fonemas: ${e.phonemize(text)}", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         }

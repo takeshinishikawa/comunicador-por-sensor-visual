@@ -35,4 +35,24 @@ class PcmTest {
         assertEquals(0.25, Pcm.realTimeFactor(synthNanos = 500_000_000L, samples = 44_100, sampleRate = 22_050), 1e-9)
         assertEquals(0.0, Pcm.realTimeFactor(1L, 0, 22_050))
     }
+
+    @Test
+    fun wavHeaderIsPcm16Mono() {
+        val wav = Pcm.wav(shortArrayOf(1, -2), sampleRate = 22_050)
+        assertEquals(48, wav.size)
+        assertEquals("RIFF", wav.decodeToString(0, 4))
+        assertEquals("WAVE", wav.decodeToString(8, 12))
+        assertEquals("data", wav.decodeToString(36, 40))
+        fun le32(at: Int) = (0 until 4).sumOf { (wav[at + it].toInt() and 0xFF) shl (8 * it) }
+        fun le16(at: Int) = (wav[at].toInt() and 0xFF) or (wav[at + 1].toInt() shl 8)
+        assertEquals(40, le32(4)) // 36 + dados
+        assertEquals(1, le16(20)) // PCM
+        assertEquals(1, le16(22)) // mono
+        assertEquals(22_050, le32(24))
+        assertEquals(44_100, le32(28))
+        assertEquals(16, le16(34))
+        assertEquals(4, le32(40))
+        assertEquals(1, le16(44))
+        assertEquals(-2, le16(46).toShort().toInt())
+    }
 }

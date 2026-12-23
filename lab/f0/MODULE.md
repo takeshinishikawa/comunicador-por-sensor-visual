@@ -66,6 +66,11 @@ pede a câmera só aqui) com fps/p50/p95 e miniatura da câmera, para medir a vo
 embutido** e **Voz do sistema** forçam o próximo motor da cadeia (texto + bipe sempre ativo). **Créditos**: atribuição
 da voz (Hi-Fi TTS, CC BY 4.0; dataset CC0), ONNX Runtime (MIT), MediaPipe e o MODEL_CARD empacotado. Nada é gravado.
 
+**Exportar WAVs (TK-059):** pede uma pasta pelo seletor do sistema (SAF, sem permissão) e grava as 5 frases-padrão
+na voz embutida e na voz do sistema (se houver), com nomes cegos embaralhados (`amostra_01.wav`…) e a chave
+`chave_NAO_MOSTRAR_AOS_OUVINTES.csv` (arquivo; frase; motor). Só texto fixo sintetizado: nada digitado, nada da
+câmera. A versão completa do TK-059 (1.000 palavras + 50 frases, int8 × fp32) depende do int8 e da lista de frases.
+
 ## API pública prevista
 Nenhuma (app final). Telas de painel de medição nos próximos lotes.
 
