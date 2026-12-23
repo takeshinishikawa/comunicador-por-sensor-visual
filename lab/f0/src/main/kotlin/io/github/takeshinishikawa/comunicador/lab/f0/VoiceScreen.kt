@@ -1,0 +1,275 @@
+package io.github.takeshinishikawa.comunicador.lab.f0
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Debug
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.takeshinishikawa.comunicador.core.port.Clock
+import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
+import io.github.takeshinishikawa.comunicador.core.port.SpeechResult
+import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
+import io.github.takeshinishikawa.comunicador.voice.EngineKind
+import io.github.takeshinishikawa.comunicador.voice.OnnxPiperEngine
+import io.github.takeshinishikawa.comunicador.voice.SpeechOrchestrator
+import io.github.takeshinishikawa.comunicador.voice.SystemTtsEngine
+import io.github.takeshinishikawa.comunicador.voice.TextBeepEngine
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Frases-padrão curtas do spike (também exportadas para o teste de ouvintes). */
+internal val STANDARD_PHRASES = listOf("Sim", "Não", "Estou com dor", "Quero água", "Chame alguém")
+
+private val THREAD_OPTIONS = listOf(1, 2, 4)
+
+/**
+ * Spike de voz (TK-051): fala um texto pela cadeia "nunca mudo" (embutido → TTS do sistema → texto + bipe) e mostra
+ * qual motor falou, tempo até a 1ª amostra audível, síntese, RTF e memória (PSS), com a câmera + Face Landmarker
+ * ligados ou não (interruptor) para medir o efeito da carga. Nada é gravado; o texto digitado só aparece na tela.
+ */
+@Composable
+fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+
+    var threads by remember { mutableStateOf(2) }
+    var embedded by remember { mutableStateOf<OnnxPiperEngine?>(null) }
+    var loadInfo by remember { mutableStateOf("Carregando voz embutida…") }
+    val system = remember { SystemTtsEngine(context) }
+    var shownText by remember { mutableStateOf<String?>(null) }
+    val beep = remember { TextBeepEngine { shownText = it } }
+    var useEmbedded by remember { mutableStateOf(true) }
+    var useSystem by remember { mutableStateOf(true) }
+    var text by remember { mutableStateOf(STANDARD_PHRASES[2]) }
+    var busy by remember { mutableStateOf(false) }
+    var chain by remember { mutableStateOf<SpeechOrchestrator?>(null) }
+    var report by remember { mutableStateOf("") }
+    var showCredits by remember { mutableStateOf(false) }
+
+    var cameraOn by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    val source = remember { CameraFeatureSource(context, lifecycleOwner) }
+    val perf by source.perf.collectAsState()
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraOn = granted
+        if (!granted) cameraError = "Câmera negada: o teste com carga precisa dela."
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            embedded?.close()
+            system.close()
+        }
+    }
+
+    // Carrega (ou recarrega ao trocar o nº de threads) a sessão ONNX, com 1ª inferência fria medida à parte.
+    LaunchedEffect(threads) {
+        embedded?.close()
+        embedded = null
+        loadInfo = "Carregando voz embutida ($threads threads)…"
+        try {
+            val pssBefore = pssMb()
+            val t0 = System.nanoTime()
+            val engine = OnnxPiperEngine.load(context.applicationContext, threads)
+            val loadMs = (System.nanoTime() - t0) / 1_000_000
+            val warmMs = engine.warmUp()
+            embedded = engine
+            loadInfo = "Voz embutida pronta: carga $loadMs ms · 1ª inferência (fria) $warmMs ms · " +
+                "PSS ${pssBefore} → ${pssMb()} MB · $threads threads · ${engine.sampleRate} Hz"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            loadInfo = "Voz embutida INDISPONÍVEL (${e.javaClass.simpleName}); a cadeia segue sem ela."
+        }
+    }
+
+    LaunchedEffect(cameraOn) {
+        if (!cameraOn) return@LaunchedEffect
+        cameraError = null
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            source.config = CameraFeatureSource.DEFAULT_CONFIG
+            try {
+                source.features.collect { }
+            } catch (e: FeatureSourceException) {
+                cameraError = "Falha da câmera: ${e.code.name}"
+            }
+        }
+    }
+
+    fun speak(phrase: String) {
+        if (phrase.isBlank() || busy) return
+        busy = true
+        shownText = null
+        val engines = listOfNotNull(embedded?.takeIf { useEmbedded }, system.takeIf { useSystem }, beep)
+        val orchestrator = SpeechOrchestrator(engines, Clock { System.nanoTime() })
+        chain = orchestrator
+        scope.launch {
+            try {
+                val pssBefore = withContext(Dispatchers.Default) { pssMb() }
+                val out = orchestrator.speakDetailed(phrase)
+                val pssAfter = withContext(Dispatchers.Default) { pssMb() }
+                val lines = ArrayList<String>()
+                lines += "Motor que falou: ${out.spokenBy?.let(::label) ?: "nenhum"}"
+                lines += "Tentativas: " + out.attempts.joinToString(" → ") { "${label(it.engine)} ${it.outcome}" }
+                when (val r = out.result) {
+                    is SpeechResult.Completed -> lines += "1ª amostra audível: ${r.firstAudioMillis} ms · total ${r.totalMillis} ms"
+                    is SpeechResult.Stopped -> lines += "Interrompida"
+                    is SpeechResult.Failed -> lines += "Falhou: ${r.code.name}"
+                }
+                val stats = embedded?.lastStats
+                if (out.spokenBy == EngineKind.EMBEDDED && stats != null) {
+                    lines += "Síntese: 1ª frase ${stats.firstSentenceSynthMillis} ms · total ${stats.synthMillis} ms · " +
+                        "áudio ${stats.audioMillis} ms · RTF ${"%.2f".format(Locale.ROOT, stats.rtf)} · " +
+                        "${stats.sentences} frase(s) · ${stats.threads} threads"
+                    if (stats.unknownSymbols > 0) lines += "Fonemas fora do mapa da voz: ${stats.unknownSymbols}"
+                }
+                lines += "Câmera: " + if (cameraOn) {
+                    "LIGADA ${"%.1f".format(Locale.ROOT, perf.measuredFps)} fps · p95 ${"%.1f".format(Locale.ROOT, perf.inferenceP95Millis)} ms"
+                } else {
+                    "desligada"
+                }
+                lines += "PSS do app: $pssBefore → $pssAfter MB"
+                report = lines.joinToString("\n")
+            } finally {
+                busy = false
+                chain = null
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.safeDrawingPadding().padding(12.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Spike de voz (motor A: Piper + ONNX Runtime)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text(loadInfo, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Threads:")
+            THREAD_OPTIONS.forEach { n ->
+                if (n == threads) Button(onClick = {}, enabled = !busy) { Text("$n") }
+                else OutlinedButton(onClick = { threads = n }, enabled = !busy) { Text("$n") }
+            }
+        }
+        OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Texto") }, modifier = Modifier.fillMaxWidth())
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            STANDARD_PHRASES.forEach { p -> OutlinedButton(onClick = { text = p; speak(p) }, enabled = !busy) { Text(p) } }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { speak(text) }, enabled = !busy) { Text("Falar") }
+            OutlinedButton(onClick = { chain?.stop() }, enabled = busy) { Text("Parar") }
+            OutlinedButton(onClick = { showCredits = true }) { Text("Créditos") }
+        }
+        embedded?.let { e ->
+            if (text.isNotBlank()) Text("Fonemas: ${e.phonemize(text)}", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        }
+        shownText?.let { Text(it, fontSize = 40.sp, fontWeight = FontWeight.Bold) }
+        if (report.isNotEmpty()) Text(report, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+
+        LabeledSwitch("Câmera + Face Landmarker ligados (carga)", cameraOn, enabled = !busy) { on ->
+            if (!on) cameraOn = false
+            else if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) cameraOn = true
+            else cameraPermission.launch(Manifest.permission.CAMERA)
+        }
+        if (cameraOn) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AndroidView(factory = { source.previewView }, modifier = Modifier.size(96.dp, 128.dp))
+                Text(
+                    "${"%.1f".format(Locale.ROOT, perf.measuredFps)} fps · p50 ${"%.1f".format(Locale.ROOT, perf.inferenceP50Millis)} ms · " +
+                        "p95 ${"%.1f".format(Locale.ROOT, perf.inferenceP95Millis)} ms",
+                    fontSize = 13.sp,
+                )
+            }
+        }
+        cameraError?.let { Text(it) }
+        Text("Testar a cadeia (desligue motores para forçar o próximo):", fontSize = 13.sp)
+        LabeledSwitch("Motor embutido", useEmbedded, enabled = !busy) { useEmbedded = it }
+        LabeledSwitch("Voz do sistema", useSystem, enabled = !busy) { useSystem = it }
+        Text("Último recurso sempre ativo: texto em destaque + bipe.", fontSize = 13.sp)
+    }
+
+    if (showCredits) {
+        val card = remember { OnnxPiperEngine.readModelCard(context) }
+        AlertDialog(
+            onDismissRequest = { showCredits = false },
+            confirmButton = { TextButton(onClick = { showCredits = false }) { Text("Fechar") } },
+            title = { Text("Sobre / Créditos") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(CREDITS, fontSize = 13.sp)
+                    Text("\nMODEL_CARD da voz (como publicado):", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(card ?: "(MODEL_CARD não encontrado no APK)", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LabeledSwitch(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        Text(label)
+    }
+}
+
+private fun label(kind: EngineKind): String = when (kind) {
+    EngineKind.EMBEDDED -> "EMBUTIDO"
+    EngineKind.SYSTEM_TTS -> "SISTEMA"
+    EngineKind.TEXT_AND_BEEP -> "TEXTO+BIPE"
+}
+
+/** PSS total do processo, em MB (aproximado; `Debug.getPss` leva alguns ms). */
+private fun pssMb(): Long = Debug.getPss() / 1024
+
+private const val CREDITS = """Voz embutida: Piper pt_BR-faber-medium (repositório rhasspy/piper-voices, MIT).
+Dataset de fala faber: CC0 (OHF-Voice, voice-datasets).
+O modelo é um ajuste fino (fine-tune) da voz base hifi_tts_92 (leitora 92 do Hi-Fi TTS, Cori Samuel), treinada no Hi-Fi TTS — Bakhturina et al., OpenSLR SLR109 — licença CC BY 4.0 (exige atribuição).
+Motor: ONNX Runtime (Microsoft), licença MIT. Pronúncia: G2P próprio deste projeto (sem espeak-ng).
+Rastreamento: MediaPipe Face Landmarker (Google), Apache-2.0.
+App: MIT."""

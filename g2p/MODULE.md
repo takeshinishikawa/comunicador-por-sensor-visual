@@ -29,7 +29,9 @@ consoante sonora); `ɡ` = U+0261. `e`/`o` tônicos abertos sem acento gráfico s
   porcentagem exata). O relatório (`-Pg2p.report`) traz também a divergência só das regras (palavras fora do léxico).
 - Chaves do léxico e do "como se fala" são recompostas para NFC; o `PhonemeIdEncoder` aceita fonemas em NFC ou NFD.
 - O mapa de IDs real vem do `.onnx.json` da voz (`:voice` lê o arquivo). `SyntheticPiperPhonemeIdMap` (teste) é um mapa
-  **sintético** (o esperado), **não conferido** com o arquivo oficial (download bloqueado ao escrever).
+  **sintético**; conferido no L07 com o `.onnx.json` oficial (commit `97f21836`): as 154 entradas são iguais. O real
+  tem mais 12 (166): `g ʦ X ̝ ̊ ɝ ʷ` e os *clusters* de vogais do Piper 1.5 `aɪ aʊ ɔɪ eɪ oʊ` (IDs 161–165, chaves de
+  2 símbolos que o `PhonemeIdEncoder` ainda não usa; o G2P escreve ditongos com `j`/`w`, o treino usou os clusters).
 
 ## Regras
 - Depende só de `:core` — `G2pDependencyGuardTest` (jvmTest) falha se ganhar outra dependência.
