@@ -159,6 +159,15 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
             notInstalled = features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true,
             quality = quality,
             latency = latency,
+            engineAlias = name.endsWith(ALIAS_SUFFIX, ignoreCase = true) || features?.contains(ALIAS_FEATURE) == true,
+            networkCapable = features?.let {
+                TextToSpeech.Engine.KEY_FEATURE_NETWORK_TIMEOUT_MS in it ||
+                    TextToSpeech.Engine.KEY_FEATURE_NETWORK_RETRIES_COUNT in it
+            } == true,
         )
+
+        // Voz "apelido" do Google TTS (a que setLanguage usa): o motor decide qual voz real e se usa rede.
+        const val ALIAS_SUFFIX = "-language"
+        const val ALIAS_FEATURE = "legacySetLanguageVoice"
     }
 }

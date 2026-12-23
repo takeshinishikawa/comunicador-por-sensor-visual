@@ -3,7 +3,9 @@ package io.github.takeshinishikawa.comunicador.voice
 import io.github.takeshinishikawa.comunicador.core.port.SpeechResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class SystemVoicePolicyTest {
     private fun v(
@@ -66,6 +68,34 @@ class SystemVoicePolicyTest {
         // Só pt sem país: aceita.
         val bare = SystemVoicePolicy.choose(listOf(v("pt-bare", country = "")))
         assertEquals("pt-bare", assertIs<SystemVoiceChoice.Offline>(bare).voice.name)
+    }
+
+    @Test
+    fun neverPicksEngineAliasVoice() {
+        // Google: "pt-BR-language" ordena antes de "pt-br-x-…" pelo nome; o motor decide se ela usa rede.
+        val alias = SystemVoiceInfo("pt-BR-language", "pt", "BR", false, false, 400, 200, engineAlias = true)
+        val local = v("pt-br-x-afs-local", quality = 400, latency = 200)
+        assertEquals("pt-br-x-afs-local", assertIs<SystemVoiceChoice.Offline>(SystemVoicePolicy.choose(listOf(alias, local))).voice.name)
+        assertEquals(SystemVoiceChoice.OnlyNetworkOrNotInstalled, SystemVoicePolicy.choose(listOf(alias)))
+        assertFalse(SystemVoicePolicy.isUsable(alias))
+    }
+
+    @Test
+    fun prefersVoiceWithoutNetworkFeaturesEvenWithLowerQuality() {
+        val hybrid = SystemVoiceInfo("a-hybrid", "pt", "BR", false, false, 500, 100, networkCapable = true)
+        val local = v("z-local", quality = 300)
+        assertEquals("z-local", assertIs<SystemVoiceChoice.Offline>(SystemVoicePolicy.choose(listOf(hybrid, local))).voice.name)
+        // Sozinha, ainda é aceita (não exige rede).
+        assertEquals("a-hybrid", assertIs<SystemVoiceChoice.Offline>(SystemVoicePolicy.choose(listOf(hybrid))).voice.name)
+    }
+
+    @Test
+    fun isUsableRejectsEveryUnsafeOrWrongVoice() {
+        assertTrue(SystemVoicePolicy.isUsable(v("ok")))
+        assertFalse(SystemVoicePolicy.isUsable(v("net", network = true)))
+        assertFalse(SystemVoicePolicy.isUsable(v("missing", notInstalled = true)))
+        assertFalse(SystemVoicePolicy.isUsable(v("pt-pt", country = "PT")))
+        assertFalse(SystemVoicePolicy.isUsable(v("en", lang = "en", country = "US")))
     }
 
     @Test

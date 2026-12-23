@@ -5,6 +5,10 @@ package io.github.takeshinishikawa.comunicador.voice
  * [language]/[country] como o motor informa (`pt`/`por`, `BR`/`BRA`; maiúsculas e minúsculas tanto faz).
  * [networkRequired] = `Voice.isNetworkConnectionRequired`; [notInstalled] = `KEY_FEATURE_NOT_INSTALLED` nas features.
  * [quality]/[latency] como as constantes do Android (`QUALITY_*` maior = melhor; `LATENCY_*` menor = melhor).
+ * [engineAlias] = voz "apelido" que o motor resolve por conta própria (Google: `<idioma>-language` / feature
+ * `legacySetLanguageVoice`): não dá para saber se ela sintetiza local ou em rede, então fica fora.
+ * [networkCapable] = a voz declara recursos de síntese em rede (`networkTimeoutMs`/`networkRetriesCount`) mesmo sem
+ * exigir rede: aceita, mas só se não houver outra.
  */
 data class SystemVoiceInfo(
     val name: String,
@@ -14,6 +18,8 @@ data class SystemVoiceInfo(
     val notInstalled: Boolean,
     val quality: Int = 0,
     val latency: Int = 0,
+    val engineAlias: Boolean = false,
+    val networkCapable: Boolean = false,
 )
 
 /** Resultado da escolha da voz do sistema. */
@@ -31,22 +37,31 @@ sealed interface SystemVoiceChoice {
 /**
  * Escolhe a voz do sistema (TK do L07b). Regra de privacidade: **nunca** voz de rede — o motor mandaria a frase do
  * usuário para um servidor. Também descarta voz não instalada (falaria com outra voz ou baixaria na hora) e
- * português de Portugal (sotaque errado para o público). Entre as que sobram: `pt-BR` antes de `pt` sem país, depois
- * maior qualidade, menor latência e nome (desempate estável).
+ * português de Portugal (sotaque errado para o público) e voz "apelido" do motor ([SystemVoiceInfo.engineAlias]).
+ * Entre as que sobram: `pt-BR` antes de `pt` sem país, sem recurso de rede antes de com, depois maior qualidade, menor
+ * latência e nome (desempate estável).
  */
 object SystemVoicePolicy {
     fun choose(voices: List<SystemVoiceInfo>): SystemVoiceChoice {
         val portuguese = voices.filter { isPortuguese(it) && acceptableCountry(it) }
         if (portuguese.isEmpty()) return SystemVoiceChoice.NoPortuguese
-        val usable = portuguese.filter { !it.networkRequired && !it.notInstalled }
+        val usable = portuguese.filter { isUsable(it) }
         val best = usable.minWithOrNull(
             compareBy<SystemVoiceInfo> { if (isBrazil(it)) 0 else 1 }
+                .thenBy { if (it.networkCapable) 1 else 0 }
                 .thenByDescending { it.quality }
                 .thenBy { it.latency }
                 .thenBy { it.name },
         ) ?: return SystemVoiceChoice.OnlyNetworkOrNotInstalled
         return SystemVoiceChoice.Offline(best)
     }
+
+    /**
+     * A voz pode receber a frase do usuário: português do Brasil (ou sem país), instalada, sem rede e não "apelido".
+     * Conferida de novo antes de cada fala (a voz pode ser desinstalada ou trocada com o app aberto).
+     */
+    fun isUsable(v: SystemVoiceInfo): Boolean =
+        isPortuguese(v) && acceptableCountry(v) && !v.networkRequired && !v.notInstalled && !v.engineAlias
 
     private fun isPortuguese(v: SystemVoiceInfo): Boolean = v.language.lowercase() in setOf("pt", "por")
 
