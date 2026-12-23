@@ -26,8 +26,15 @@ sealed interface GuidedPrompt {
     data object NoFace : GuidedPrompt
     data object CalibrationIntro : GuidedPrompt
 
-    /** Alvo da calibração; [repeat] = nova tentativa porque faltaram amostras (rosto fora, olhos fechados). */
+    /**
+     * Alvo da calibração ou do teste. [Direction.CENTER] = o ponto no meio da tela; os lados pedem o olhar **além da
+     * borda** ("para fora do celular"), como no modo por direção do produto. [repeat] = nova tentativa da calibração
+     * porque faltaram amostras (rosto fora, olhos fechados).
+     */
     data class LookAt(val target: Direction, val repeat: Boolean) : GuidedPrompt
+
+    /** Depois de um lado (calibração e cada alvo do teste): volte ao ponto do centro. */
+    data object ReturnToCenter : GuidedPrompt
 
     /** Lado com amplitude abaixo do mínimo: refazer só ele. */
     data class RedoSide(val target: Direction) : GuidedPrompt
@@ -108,10 +115,15 @@ data class OrientationResult(
  * Roteiro guiado **retrato × paisagem** (L04): tudo por voz, para a pessoa não desviar o olhar para ler.
  *
  * Sequência: preparação → pedir a 1ª orientação de [order] (avisa e espera se estiver em outra) → calibração guiada por
- * voz (centro, cima, baixo, esquerda, direita; lado fraco da variante principal é refeito por voz até
+ * voz (centro, cima, baixo, esquerda, direita, com "volte ao centro" depois de cada lado; lado fraco da variante principal é refeito por voz até
  * [Config.maxRedoPerSide] vezes; mais de [Config.maxCalibrationRestarts] falhas → aviso e a parte fica sem medida) →
- * teste de 20 alvos ([DirectionAccuracyTrial], até 3 tentativas de centro por alvo com aviso por voz) → 2ª orientação
+ * teste de 20 alvos ([DirectionAccuracyTrial], até 3 tentativas de centro por alvo com aviso por voz; cada alvo é falado
+ * antes de o tempo dele correr e seguido de "volte ao centro") → 2ª orientação
  * → recalibrar → teste → fim. Quem usa alterna [order] entre execuções (retrato→paisagem / paisagem→retrato).
+ *
+ * **Alvos além da borda:** os lados não são pontos na tela; a voz pede "olhe para a esquerda, para fora do celular" e a
+ * tela só mostra uma seta na borda daquele lado (pontos na tela ficavam a ~3° do centro, perto do ruído). O centro
+ * continua sendo o ponto no meio da tela.
  *
  * **Centro neutro:** o alvo só aparece com centro estável nas **duas** variantes pontuadas ([CenterStabilityPolicy]
  * sobre o sinal calibrado de cada uma), para a regra não favorecer nenhuma; a fração de quadros de descanso em que
@@ -157,20 +169,21 @@ class GuidedOrientationProtocol(
         /** Fala sem conclusão por este tempo conta como concluída (proteção contra motor travado). */
         val speechTimeoutMillis: Long = 30_000L,
         val estimator: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
-        val trial: DirectionAccuracyTrial.Config = DirectionAccuracyTrial.Config(pauseForCenterPrompt = true),
+        val trial: DirectionAccuracyTrial.Config = DirectionAccuracyTrial.Config(pauseForCenterPrompt = true, pauseBeforeTarget = true),
         val centerPolicy: CenterStabilityPolicy = CenterStabilityPolicy(),
     ) {
         init {
             require(gapAfterSpeechMillis >= 0 && orientationSettleMillis >= 0 && reminderMillis > 0) { "tempos inválidos" }
             require(maxRedoPerSide >= 0 && maxCalibrationRestarts >= 0) { "limites negativos" }
             require(trial.pauseForCenterPrompt) { "o roteiro avisa o centro por voz: pauseForCenterPrompt obrigatório" }
+            require(trial.pauseBeforeTarget) { "o roteiro fala cada alvo antes: pauseBeforeTarget obrigatório" }
         }
     }
 
     /** Etapa atual (para a interface e os testes). */
     enum class Step {
         NOT_STARTED, PREPARATION, ASK_ORIENTATION, WAIT_ORIENTATION, CALIBRATION_INTRO, CALIBRATION_PROMPT,
-        CALIBRATING, TRIAL_INTRO, TRIAL, TRIAL_CENTER_PROMPT, ORIENTATION_DONE, PAUSED, FINISHED,
+        CALIBRATING, TRIAL_INTRO, TRIAL, TRIAL_CUE, TRIAL_CENTER_PROMPT, ORIENTATION_DONE, PAUSED, FINISHED,
     }
 
     /** Por que está em [Step.PAUSED]. */
@@ -197,11 +210,12 @@ class GuidedOrientationProtocol(
     /** Resultados das orientações já terminadas, na ordem. */
     val results: List<OrientationResult> get() = finished
 
-    /** Ponto a desenhar: alvo da calibração/teste, centro no descanso; `null` fora da coleta. */
+    /** Lado pedido (seta na borda) ou [Direction.CENTER] (ponto do centro) na calibração/teste; `null` fora da coleta. */
     val displayTarget: Direction?
         get() = when (step) {
-            Step.CALIBRATION_PROMPT, Step.CALIBRATING -> collector?.currentTarget?.takeIf { it != Direction.UNKNOWN }
-            Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CENTER_PROMPT -> trial?.currentTarget ?: Direction.CENTER
+            Step.CALIBRATION_PROMPT, Step.CALIBRATING ->
+                if (lastPrompt == GuidedPrompt.ReturnToCenter) Direction.CENTER else collector?.currentTarget?.takeIf { it != Direction.UNKNOWN }
+            Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT -> trial?.currentTarget ?: Direction.CENTER
             else -> null
         }
 
@@ -217,7 +231,7 @@ class GuidedOrientationProtocol(
         get() {
             val perOrientation = when (step) {
                 Step.CALIBRATION_PROMPT, Step.CALIBRATING -> 0.25f * ((collector?.targetIndex ?: 0) / 5f)
-                Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CENTER_PROMPT ->
+                Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT ->
                     0.25f + 0.75f * ((trial?.let { it.finishedTargets + it.discarded } ?: 0) / 20f)
                 Step.ORIENTATION_DONE -> 1f
                 else -> 0f
@@ -232,6 +246,7 @@ class GuidedOrientationProtocol(
     private var speechStartNanos = 0L
     private var speechDoneNanos = 0L
     private var afterSpeech: (() -> Unit)? = null
+    private var lastPrompt: GuidedPrompt? = null
 
     private var settleStartNanos = NONE
     private var lastReminderNanos = NONE
@@ -363,12 +378,13 @@ class GuidedOrientationProtocol(
                 }
             }
             Step.TRIAL_INTRO -> startTrial()
-            Step.TRIAL, Step.TRIAL_CENTER_PROMPT -> {
+            Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT -> {
                 val t = trial
                 if (t == null) {
                     startTrial()
                 } else {
                     t.restartCurrentTarget()
+                    lastTrialPhase = t.phase
                     resetEstimators()
                     step = Step.TRIAL_INTRO
                     speak(GuidedPrompt.Resumed) { step = Step.TRIAL }
@@ -386,6 +402,7 @@ class GuidedOrientationProtocol(
         speaking = true
         speechStartNanos = clock.nowNanos()
         afterSpeech = then
+        lastPrompt = prompt
         output.say(speechId, prompt)
     }
 
@@ -474,8 +491,15 @@ class GuidedOrientationProtocol(
         val c = collector ?: return
         c.onFrame(f)
         when (c.state) {
-            DirectionCalibrationCollector.State.RUNNING ->
-                if (c.awaitingStart) promptCalibrationTarget(repeat = c.attempt > 1)
+            DirectionCalibrationCollector.State.RUNNING -> if (c.awaitingStart) {
+                val afterSide = c.attempt == 1 && c.targetIndex > 0 && c.targets[c.targetIndex - 1] != Direction.CENTER
+                if (afterSide) {
+                    step = Step.CALIBRATION_PROMPT
+                    speak(GuidedPrompt.ReturnToCenter) { promptCalibrationTarget(repeat = false) }
+                } else {
+                    promptCalibrationTarget(repeat = c.attempt > 1)
+                }
+            }
             DirectionCalibrationCollector.State.FAILED -> {
                 collector = null
                 if (calibrationRestarts >= config.maxCalibrationRestarts) {
@@ -552,8 +576,24 @@ class GuidedOrientationProtocol(
         if (phase == DirectionAccuracyTrial.Phase.TARGET && lastTrialPhase != DirectionAccuracyTrial.Phase.TARGET) {
             output.beep(GuidedBeep.TARGET)
         }
+        val targetEnded = lastTrialPhase == DirectionAccuracyTrial.Phase.TARGET && phase == DirectionAccuracyTrial.Phase.REST
         lastTrialPhase = phase
         when (phase) {
+            DirectionAccuracyTrial.Phase.CUE -> {
+                // O lado é falado antes; o tempo do alvo só corre depois da fala (+ intervalo), com bipe.
+                val target = t.currentTarget ?: return
+                step = Step.TRIAL_CUE
+                speak(GuidedPrompt.LookAt(target, repeat = false)) {
+                    t.beginTargetAfterCue()
+                    output.beep(GuidedBeep.TARGET)
+                    lastTrialPhase = t.phase
+                    step = Step.TRIAL
+                }
+            }
+            DirectionAccuracyTrial.Phase.REST -> if (targetEnded) {
+                step = Step.TRIAL_CENTER_PROMPT
+                speak(GuidedPrompt.ReturnToCenter) { step = Step.TRIAL }
+            }
             DirectionAccuracyTrial.Phase.HOLD -> {
                 centerPrompts++
                 step = Step.TRIAL_CENTER_PROMPT
@@ -626,7 +666,7 @@ class GuidedOrientationProtocol(
         const val MILLI = 1_000_000L
         val COLLECTION_STEPS = setOf(
             Step.CALIBRATION_INTRO, Step.CALIBRATION_PROMPT, Step.CALIBRATING,
-            Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CENTER_PROMPT,
+            Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT,
         )
     }
 }

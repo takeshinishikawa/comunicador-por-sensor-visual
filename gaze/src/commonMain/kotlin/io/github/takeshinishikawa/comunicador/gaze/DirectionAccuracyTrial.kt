@@ -17,6 +17,9 @@ import kotlin.random.Random
  *   [Phase.HOLD] até [resumeAfterCenterPrompt], para quem chama pedir "olhe para o centro"). Esgotadas as tentativas, o
  *   alvo é **descartado** ([discarded], [discardedByDirection]) e o teste **segue** para o próximo; nunca encerra por
  *   descartes. Alvo descartado não entra no total das variantes.
+ * - **Aviso antes do alvo** (com [Config.pauseBeforeTarget]): com o centro estável, o teste para em [Phase.CUE] (alvo já
+ *   conhecido em [currentTarget], tempo parado) até [beginTargetAfterCue], para quem chama falar o lado pedido; o tempo
+ *   do alvo só começa no quadro seguinte.
  * - **Acerto** = a direção calibrada fica igual ao alvo, sem interrupção, por [Config.holdMillis] ("estável"); o tempo
  *   até acertar vai do aparecimento do alvo até o fim dessa confirmação (inclui [Config.holdMillis] e, antes dele, a
  *   permanência mínima do estimador).
@@ -50,6 +53,8 @@ class DirectionAccuracyTrial(
         val maxCenterAttempts: Int = 3,
         /** Para em [Phase.HOLD] depois de cada tentativa perdida até [resumeAfterCenterPrompt] (aviso por voz). */
         val pauseForCenterPrompt: Boolean = false,
+        /** Para em [Phase.CUE] antes de cada alvo até [beginTargetAfterCue] (o lado é falado antes do tempo correr). */
+        val pauseBeforeTarget: Boolean = false,
     ) {
         init {
             require(perDirection >= 1) { "perDirection deve ser ≥ 1" }
@@ -60,8 +65,11 @@ class DirectionAccuracyTrial(
         }
     }
 
-    /** [HOLD] = parado depois de uma tentativa de centro perdida, à espera de [resumeAfterCenterPrompt]. */
-    enum class Phase { REST, HOLD, TARGET, DONE }
+    /**
+     * [HOLD] = parado depois de uma tentativa de centro perdida, à espera de [resumeAfterCenterPrompt]; [CUE] = centro
+     * estável, alvo escolhido, à espera de [beginTargetAfterCue].
+     */
+    enum class Phase { REST, HOLD, CUE, TARGET, DONE }
 
     /**
      * Resultado de uma variante. [meanTimeToHitMillis] é `NaN` sem acertos. [errors] conta alvos com direção errada
@@ -116,8 +124,8 @@ class DirectionAccuracyTrial(
     var awaitingCenter: Boolean = false
         private set
 
-    /** Alvo na tela: `null` no descanso (ponto apagado no centro) e no fim. */
-    val currentTarget: Direction? get() = if (phase == Phase.TARGET) targets[index] else null
+    /** Alvo pedido: `null` no descanso (ponto apagado no centro) e no fim; já definido em [Phase.CUE]. */
+    val currentTarget: Direction? get() = if (phase == Phase.TARGET || phase == Phase.CUE) targets[index] else null
 
     private var phaseStartNanos = NONE
     private var centerRunStart = NONE
@@ -160,6 +168,14 @@ class DirectionAccuracyTrial(
         phaseStartNanos = NONE
         centerRunStart = NONE
     }
+    /** Com [Config.pauseBeforeTarget]: o alvo começa; o tempo dele conta a partir do próximo quadro. */
+    fun beginTargetAfterCue() {
+        if (phase != Phase.CUE) return
+        phase = Phase.TARGET
+        phaseStartNanos = NONE
+        resetTargetTracking()
+    }
+
     private val timeSumMillis = LongArray(2)
 
     /**
@@ -167,7 +183,7 @@ class DirectionAccuracyTrial(
      * opcionalmente, se o olhar está no centro ([centered]; `null` = CENTRO em todas as variantes pontuadas).
      */
     fun onFrame(tsNanos: Long, blendshapes: Direction, irisOnly: Direction, centered: Boolean? = null) {
-        if (phase == Phase.DONE || phase == Phase.HOLD) return
+        if (phase == Phase.DONE || phase == Phase.HOLD || phase == Phase.CUE) return
         if (phaseStartNanos == NONE) phaseStartNanos = tsNanos
         val elapsedMillis = (tsNanos - phaseStartNanos) / 1_000_000L
         when (phase) {
@@ -178,7 +194,7 @@ class DirectionAccuracyTrial(
                 val allHit = (!scoreBlendshapes || hitAt[0] != NONE) && hitAt[1] != NONE
                 if (allHit || elapsedMillis >= config.timeoutMillis) finishTarget()
             }
-            Phase.DONE, Phase.HOLD -> Unit
+            Phase.DONE, Phase.HOLD, Phase.CUE -> Unit
         }
     }
 
@@ -194,7 +210,13 @@ class DirectionAccuracyTrial(
         val centerStable = centerRunStart != NONE && (ts - centerRunStart) / 1_000_000L >= config.centerHoldMillis
         awaitingCenter = elapsedMillis >= rest && !centerStable
         when {
-            elapsedMillis >= rest && centerStable -> startTarget(ts, blendshapes, irisOnly)
+            elapsedMillis >= rest && centerStable -> if (config.pauseBeforeTarget) {
+                phase = Phase.CUE
+                phaseStartNanos = NONE
+                centerRunStart = NONE
+            } else {
+                startTarget(ts, blendshapes, irisOnly)
+            }
             elapsedMillis >= rest + config.maxCenterWaitMillis -> {
                 awaitingCenter = false
                 centerRunStart = NONE
@@ -218,6 +240,12 @@ class DirectionAccuracyTrial(
     private fun startTarget(ts: Long, blendshapes: Direction, irisOnly: Direction) {
         phase = Phase.TARGET
         phaseStartNanos = ts
+        resetTargetTracking()
+        if (scoreBlendshapes) track(0, ts, blendshapes)
+        track(1, ts, irisOnly)
+    }
+
+    private fun resetTargetTracking() {
         awaitingCenter = false
         centerRunStart = NONE
         runStart.fill(NONE)
@@ -225,8 +253,6 @@ class DirectionAccuracyTrial(
         wrongDir.fill(null)
         wrongRunStart.fill(NONE)
         errorTowards.fill(null)
-        if (scoreBlendshapes) track(0, ts, blendshapes)
-        track(1, ts, irisOnly)
     }
 
     private fun track(v: Int, ts: Long, d: Direction) {

@@ -132,12 +132,21 @@ class GuidedOrientationProtocolTest {
         assertEquals(GuidedPrompt.Preparation, p[0])
         assertEquals(GuidedPrompt.AskOrientation(TestOrientation.PORTRAIT, part = 1), p[1])
         assertEquals(GuidedPrompt.CalibrationIntro, p[2])
+        // Calibração: centro e os lados além da borda, com "volte ao centro" entre um lado e outro.
         assertEquals<List<GuidedPrompt>>(
-            listOf(Direction.CENTER, Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT).map { GuidedPrompt.LookAt(it, false) },
-            p.subList(3, 8),
+            listOf(
+                GuidedPrompt.LookAt(Direction.CENTER, false), GuidedPrompt.LookAt(Direction.UP, false), GuidedPrompt.ReturnToCenter,
+                GuidedPrompt.LookAt(Direction.DOWN, false), GuidedPrompt.ReturnToCenter, GuidedPrompt.LookAt(Direction.LEFT, false),
+                GuidedPrompt.ReturnToCenter, GuidedPrompt.LookAt(Direction.RIGHT, false),
+            ),
+            p.subList(3, 11),
         )
-        assertEquals(GuidedPrompt.TrialIntro, p[8])
+        assertEquals(GuidedPrompt.TrialIntro, p[11])
         val done = p.indexOf(GuidedPrompt.OrientationDone(TestOrientation.PORTRAIT))
+        // Teste: cada alvo é falado (além da borda) e seguido de "volte ao centro", menos o último.
+        val expectedTrial = DirectionAccuracyTrial(11L, scoreBlendshapes = true).targets
+            .flatMap { listOf(GuidedPrompt.LookAt(it, false), GuidedPrompt.ReturnToCenter) }.dropLast(1)
+        assertEquals<List<GuidedPrompt>>(expectedTrial, p.subList(12, done))
         assertEquals(GuidedPrompt.AskOrientation(TestOrientation.LANDSCAPE, part = 2), p[done + 1])
         // Ainda em retrato: avisa por voz e espera girar.
         assertEquals(GuidedPrompt.WrongOrientation(TestOrientation.LANDSCAPE), p[done + 2])
@@ -166,6 +175,24 @@ class GuidedOrientationProtocolTest {
         assertEquals(40, h.out.beeps.count { it == GuidedBeep.HIT })
         assertEquals(2, h.out.beeps.count { it == GuidedBeep.END })
         assertEquals(1f, h.protocol.progress)
+    }
+
+    @Test
+    fun trialTargetIsSpokenBeforeItsTimeStartsAndShownAsASideNotAPoint() {
+        val h = Harness(rotation = 0)
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.TRIAL_CUE }
+        val target = DirectionAccuracyTrial(11L, scoreBlendshapes = true).targets[0]
+        assertEquals(GuidedPrompt.LookAt(target, false), h.out.prompts.last())
+        assertEquals(target, h.protocol.displayTarget)
+        assertFalse(h.protocol.collecting)
+        assertEquals(0, h.out.beeps.count { it == GuidedBeep.TARGET })
+        // A pessoa olha para o centro enquanto a voz fala: nada conta até o bipe do alvo.
+        h.look = { Direction.CENTER }
+        h.runUntil(maxSeconds = 5) { GuidedBeep.TARGET in h.out.beeps }
+        assertEquals(GuidedOrientationProtocol.Step.TRIAL, h.protocol.step)
+        h.runUntil(maxSeconds = 5) { GuidedBeep.MISS in h.out.beeps }
+        assertEquals(GuidedPrompt.ReturnToCenter, h.out.prompts.last())
     }
 
     @Test

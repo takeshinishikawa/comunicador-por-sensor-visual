@@ -220,6 +220,27 @@ class DirectionAccuracyTrialTest {
     }
 
     @Test
+    fun cueHoldsTheTargetUntilBegunAndTimeStartsAfterIt() {
+        val t = DirectionAccuracyTrial(seed = 7L, scoreBlendshapes = false, config = DirectionAccuracyTrial.Config(pauseBeforeTarget = true))
+        var ts = 0L
+        fun step(i: Direction) { t.onFrame(ts, Direction.UNKNOWN, i); ts += frame }
+        while (t.phase != DirectionAccuracyTrial.Phase.CUE) step(Direction.CENTER)
+        val target = t.targets[0]
+        assertEquals(target, t.currentTarget)
+        // Parado no aviso: olhar para o alvo (ou ficar muito tempo) não conta nem esgota o tempo.
+        repeat(200) { step(target) }
+        assertEquals(DirectionAccuracyTrial.Phase.CUE, t.phase)
+        assertEquals(0, t.finishedTargets)
+        t.beginTargetAfterCue()
+        assertEquals(DirectionAccuracyTrial.Phase.TARGET, t.phase)
+        while (t.finishedTargets == 0) step(target)
+        val r = t.results().single()
+        assertEquals(1, r.hits)
+        // Tempo a partir do 1º quadro depois do aviso: só a confirmação de 300 ms (arredondada em quadros).
+        assertTrue(r.meanTimeToHitMillis in 300.0..400.0, "tempo ${r.meanTimeToHitMillis}")
+    }
+
+    @Test
     fun lastHitReportsTheOutcomeOfTheFinishedTarget() {
         val t = DirectionAccuracyTrial(seed = 6L, scoreBlendshapes = true)
         var ts = 0L

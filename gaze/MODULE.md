@@ -65,7 +65,9 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   principal); sem ele, CENTRO em todas as variantes pontuadas. Sem centro em 3 s extras = tentativa perdida; até 3
   tentativas por alvo (`centerAttempt`; com `pauseForCenterPrompt` para em `HOLD` até `resumeAfterCenterPrompt()`, para o
   aviso por voz); depois o alvo é **descartado** (`discarded`, `discardedByDirection`, fora do total) e o teste **segue**
-  — nunca encerra por descartes. `finishedTargets`/`lastHit(variante)` servem ao bipe de acerto/erro. Acerto = direção calibrada igual ao alvo por 0,3 s sem interrupção; tempo
+  — nunca encerra por descartes. Com `pauseBeforeTarget`, o centro estável leva a `CUE` (alvo já em `currentTarget`,
+  tempo parado) até `beginTargetAfterCue()`, para falar o lado antes; o tempo do alvo começa no quadro seguinte.
+  `finishedTargets`/`lastHit(variante)` servem ao bipe de acerto/erro. Acerto = direção calibrada igual ao alvo por 0,3 s sem interrupção; tempo
   até acertar inclui esses 0,3 s e a permanência de 150 ms do estimador. **Erro** = antes do acerto, direção errada
   (não centro) estável por 0,3 s — no máximo um por alvo e variante, guardando para onde foi lido. As duas variantes
   são pontuadas sobre os mesmos quadros e o alvo só avança quando todas acertaram ou deu o tempo; sem
@@ -81,6 +83,9 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   execuções; avisa/espera orientação errada, rosto visível 1 s) → calibração por voz (lado fraco da variante principal
   refeito até 2×; coleta que falha recomeça até `maxCalibrationRestarts` = 3 vezes, depois aviso por voz e a parte fica
   **sem medida**, `OrientationResult.calibration = null`) → 20 alvos → 2ª orientação → recalibra → teste → fim.
+  **Alvos além da borda:** `GuidedPrompt.LookAt(lado)` pede o olhar para fora do celular (calibração e cada alvo do
+  teste, falado antes de o tempo do alvo correr, etapa `TRIAL_CUE`), seguido de `GuidedPrompt.ReturnToCenter`;
+  `displayTarget` = lado pedido (a tela desenha uma seta na borda) ou `CENTER` (ponto no meio da tela).
   **Centro neutro:** o alvo só aparece com `CenterStabilityPolicy` satisfeita nas **duas** variantes pontuadas (nenhuma
   decide sozinha); a fração dos quadros de descanso em que cada uma estava no centro sai em `centerFractionByVariant`.
   Fala → `GuidedOutput.say(id, GuidedPrompt)`; quem fala chama `onSpeechDone(id, audible)`; **nenhuma coleta antes do

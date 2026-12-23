@@ -33,14 +33,17 @@ Roteiro (a fala de cada instrução termina **antes** da coleta: fim da fala + 3
 2. Preparação falada: suporte, 40 a 50 cm, um pouco abaixo dos olhos, cabeça parada, só os olhos mexem.
 3. Pede a orientação da 1ª parte (abaixo, retrato = tela a 0°). Em outra orientação, avisa por voz (e lembra a cada 8 s, citando a rotação automática)
    e espera; com a orientação certa, espera 1 s de rosto visível (a câmera reinicia ao girar). Sem rosto por 5 s, avisa.
-4. Calibração por voz: "olhe para o ponto do centro / de cima / de baixo / da esquerda / da direita" (mesmos tempos do
+4. Calibração por voz: "olhe para o ponto do centro", depois "olhe para cima / para baixo / para a esquerda / para a
+   direita, **para fora do celular**", com "volte a olhar para o centro" entre um lado e outro (mesmos tempos do
    `DirectionCalibrationCollector`, um alvo por fala). Faltou amostra → "de novo". Lado com amplitude abaixo do mínimo
    na variante principal → **refaz esse lado por voz** (até 2 vezes por lado); se continuar fraco, segue e o resumo
    mostra "fracos" **das duas variantes** (o refazer segue a principal: lado fraco só na íris é limite do sinal, não
    do olhar). Coleta que falha recomeça a calibração até **3 vezes**; na 4ª falha, aviso por voz ("confira a luz e o
    rosto inteiro") e a parte fica **sem medida** (resumo: "CALIBRAÇÃO FALHOU"), seguindo para a outra orientação.
    A calibração não é salva (não mexe na da tela ao vivo).
-5. Teste de 20 alvos (`DirectionAccuracyTrial`): centro estável = |h| e |v| **calibrados** < 0,35 por 300 ms
+5. Teste de 20 alvos (`DirectionAccuracyTrial`, com `pauseBeforeTarget`): com o centro estável, a voz fala o lado
+   ("olhe para a esquerda, para fora do celular"); só depois da fala (+ 300 ms) toca o bipe e o tempo do alvo (3 s)
+   começa; depois do acerto/erro, "volte a olhar para o centro". Centro estável = |h| e |v| **calibrados** < 0,35 por 300 ms
    (`CenterStabilityPolicy`) **nas duas variantes** — regra neutra: nem BLEND nem SÓ ÍRIS decide sozinha o início do
    alvo (antes só a BLEND decidia, o que prejudicava a SÓ ÍRIS); o resumo mostra, por variante, a fração dos quadros
    de descanso em que ela estava no centro. Sem centro em 3 s, aviso "olhe para o ponto do centro" e nova tentativa;
@@ -48,20 +51,20 @@ Roteiro (a fala de cada instrução termina **antes** da coleta: fim da fala + 3
 6. Pede a outra orientação (paisagem = 90° ou 270°), avisa se errado e espera → recalibra → teste.
 7. Tela final com **retrato e paisagem lado a lado**.
 
-**Alvos à mesma distância nas duas orientações:** os 4 alvos (e os da calibração) ficam à **mesma distância do
-centro nos dois eixos**: metade do **lado menor da tela física** (independe da rotação) menos 32 dp (barras do sistema)
-e meio alvo. Só encolhem se a área útil daquela orientação não couber (resumo: "REDUZIDO"). Antes, em retrato o alvo
-de cima/baixo ficava ~2,5× mais longe que o da esquerda/direita, e a comparação media a geometria da tela. O resumo
-mostra a distância em **mm** e o **ângulo aproximado** a 45 cm (estimativa: `xdpi`/`ydpi` da tela e distância nominal;
-a distância real está na mediana de `headZ`). No A56 (1080 px no lado menor, ~385 ppi) dá ≈ 25 mm ≈ 3,2°.
+**Alvos além da borda:** os lados (calibração e teste) **não são pontos na tela**: a voz pede o olhar para fora do
+celular, como no modo por direção do produto (o guia do Look to Speak diz "look all the way to the left, right and up"
+e que "it's not enough to just look at the edges of the screen"). Pontos na tela, à mesma distância do centro, ficavam
+a ≈ 25 mm ≈ 3,2° a 45 cm no A56 — perto do ruído, a medida não servia. Na tela fica só uma **seta grande na borda** do
+lado pedido e o **ponto do centro**; o centro continua sendo o ponto no meio da tela. O resumo mostra "alvo: além da
+borda" (sem distância/ângulo: a amplitude real está na calibração e a distância na mediana de `headZ`).
 
 **Sem voz:** se a fala de uma etapa de coleta (calibração ou teste) cair em texto + bipe, o roteiro **pausa** e mostra
 "Sem voz: ative a voz do sistema e toque para continuar" (com atalho para as configurações de voz); Continuar recria a
 voz do sistema e repete o passo. Nunca há coleta com texto novo na tela, e nenhum texto aparece sobre a área dos
 alvos (o texto de recurso só aparece fora da coleta: preparação, espera de orientação, fim de parte).
 
-Durante calibração e teste não há texto a ler: fundo cinza-escuro, cruz no centro, ponto grande na borda (cinza
-enquanto a voz fala, branco/vermelho durante a coleta), barra fina de progresso no topo e botão grande **Pausar**
+Durante calibração e teste não há texto a ler: fundo cinza-escuro, ponto no centro (aceso quando é o alvo ou no
+descanso do teste), seta grande na borda do lado pedido (cinza enquanto a voz fala, amarela durante a coleta), barra fina de progresso no topo e botão grande **Pausar**
 (canto inferior esquerdo). Pausar (ou ir para segundo plano) para a voz; **Continuar** recomeça o passo atual. **Qualquer
 giro** no meio da calibração ou do teste — inclusive 90° ↔ 270° (continua paisagem, mas a câmera muda de lado) — é
 interrupção: para, aviso por voz, espera a orientação certa e **refaz a calibração daquela parte** (girou durante a
@@ -70,7 +73,7 @@ pausa: o mesmo). Interrupções e pausas são contadas no resumo. Voltar (gesto)
 **O que anotar (só o resumo final; pode fotografar a tela):** nº da execução e ordem; para cada orientação — acerto
 das duas variantes (BLEND e SÓ ÍRIS) **sobre os 20 alvos** (descarte = não acerto) e sobre os válidos, por direção,
 erros e "lido como", tempo médio, fração no centro no descanso, descartes e avisos de centro, interrupções/pausas,
-lados refeitos, fracos de cada variante, recomeços, distância/ângulo dos alvos, **medianas de `headZ` (cm), yaw e
+lados refeitos, fracos de cada variante, recomeços, **medianas de `headZ` (cm), yaw e
 pitch**, qual horizontal a variante blend usou e as amplitudes da calibração, fps/p50/p95 e modo/resolução; uma vez,
 a ficha do aparelho. Diga também como apoiou o celular. Só agregados: nada é gravado além do contador de execuções.
 
