@@ -156,22 +156,14 @@ Voz `pt_BR-faber-medium` (`.onnx` + `.onnx.json` + `MODEL_CARD`, TK-048): baixad
 `downloadFaceLandmarkerModel` (URL versionada + SHA-256 conferido), entra como asset gerado sem compressão
 (`noCompress += "task"`) e nunca vai para o git (`.gitignore`). O app nunca baixa nada.
 
-## Teste de acerto (botão Teste de acerto, só com calibração na rotação atual; o guiado acima é o recomendado)
-`DirectionAccuracyTrial` de `:gaze`: 20 alvos (5 de cada direção, ordem embaralhada sem repetir o mesmo seguido),
-ponto cinza no centro para descansar antes de cada alvo; o alvo só aparece com centro estável por 0,3 s (|h| e |v|
-calibrados < 0,35; a tela pede "olhe o ponto do centro"; até 3 tentativas de 3 s, depois o alvo é descartado e o teste
-segue), alvo
-branco/vermelho por até 3 s. Acerto = direção calibrada estável (0,3 s) igual ao alvo; erro = direção errada estável
-(0,3 s) antes do acerto; as duas variantes (blendshapes e só íris) são pontuadas nos mesmos quadros. Ao fim, uma tela
-de resultado para fotografar ou anotar: % total e por direção, **erros por direção do alvo e "lido como"** e tempo
-médio até acertar (inclui 150 ms de permanência + 0,3 s de confirmação) de cada variante, descartes por direção, orientação, modo (padrão/leve) e resolução pedida/recebida, fps/p50/p95 no fim, ficha do aparelho e
-neutro/extremos da calibração. **Nada é gravado**; ao
-sair da tela o resultado some. Girar, trocar o modo leve ou ir para segundo plano interrompe o teste.
+## Teste de acerto (removido)
+A tela/botão **Teste de acerto** (não guiado) saiu do lab: confundia com o **Teste guiado**, que já mede o acerto das
+duas variantes em retrato e paisagem com voz. `DirectionAccuracyTrial` de `:gaze` continua (o guiado usa).
 
 ## Resolução dos testes (TK-042)
 Seletor **Resolução 640×480 / 480×360** na tela ao vivo (só no modo padrão; o modo leve usa 320×240). Trocar recomeça
-a coleta (nunca muda durante um teste: os testes são interrompidos por troca, como na rotação). Os resumos do teste de
-acerto e do teste de piscada mostram **pedido e recebido**, com aviso quando a câmera entregou outra resolução (a
+a coleta (nunca muda durante um teste: os testes são interrompidos por troca, como na rotação). Os resumos do teste guiado e do teste de
+piscada mostram **pedido e recebido**, com aviso quando a câmera entregou outra resolução (a
 câmera escolhe a suportada mais próxima; 480×360 pode não existir e virar 640×480 — confira no resumo).
 
 ## Teste de piscada (botão Teste de piscada, TK-036)
@@ -196,7 +188,7 @@ versão).
 ## Como testar (calibração)
 Com o celular num suporte, calibrar em retrato, girar para paisagem (o painel mostra a orientação e "calibração NÃO"),
 calibrar de novo, voltar para retrato: a calibração de retrato volta sozinha. Olhar o centro deve dar CENTRO nas duas.
-Depois, o teste de acerto em cada orientação (roteiro completo no PR do L04).
+Depois, o **Teste guiado** (retrato e paisagem, por voz).
 
 ## Como testar
 `./gradlew :lab:f0:assembleDebug` e `scripts/check-permissions`. No aparelho: abrir o lab, anotar fps e p50/p95 no modo padrão por

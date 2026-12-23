@@ -46,10 +46,8 @@ import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
 import io.github.takeshinishikawa.comunicador.gaze.AxisCalibration
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
-import io.github.takeshinishikawa.comunicador.gaze.CenterStabilityPolicy
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
-import io.github.takeshinishikawa.comunicador.gaze.DirectionAccuracyTrial
 import io.github.takeshinishikawa.comunicador.gaze.DirectionSignals
 import io.github.takeshinishikawa.comunicador.gaze.HorizontalSource
 import io.github.takeshinishikawa.comunicador.gaze.LongBlinkTrial
@@ -58,22 +56,7 @@ import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceProbe
 
-/** Resumo do teste de acerto, só exibido (nada é gravado). */
-private data class TrialSummary(
-    val results: List<DirectionAccuracyTrial.VariantResult>,
-    val orientation: String,
-    val mode: String,
-    val resolution: String,
-    val fps: Float,
-    val p50: Float,
-    val p95: Float,
-    val device: String,
-    val calibration: DirectionCalibration?,
-    val discarded: Int,
-    val discardedByDirection: Map<Direction, Int>,
-)
-
-private enum class LabMode { LIVE, CALIBRATING, REVIEW, TRIAL, SUMMARY, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED }
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED }
 
 /** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
@@ -127,8 +110,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     // Calibração incompleta (algum lado FRACO) aguardando decisão: recalibrar, usar mesmo assim ou descartar.
     var pending by remember { mutableStateOf<Pair<Int, DirectionCalibration>?>(null) }
     var calibrationStartNanos by remember { mutableStateOf(Long.MIN_VALUE) }
-    var trial by remember { mutableStateOf<DirectionAccuracyTrial?>(null) }
-    var summary by remember { mutableStateOf<TrialSummary?>(null) }
     var blinkTrial by remember { mutableStateOf<LongBlinkTrial?>(null) }
     var blinkResult by remember { mutableStateOf<Pair<LongBlinkTrial.Summary, BlinkTestMeta>?>(null) }
     // Soma das fases naturais por condições iguais (meta de falsos exige 30 min efetivos); só em RAM, some ao fechar.
@@ -207,28 +188,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         }
     }
 
-    fun onTrialFrame(tsNanos: Long, blend: Direction, iris: Direction, centered: Boolean) {
-        val t = trial ?: return
-        t.onFrame(tsNanos, blend, iris, centered)
-        if (t.phase == DirectionAccuracyTrial.Phase.DONE) {
-            summary = TrialSummary(
-                results = t.results(),
-                orientation = orientationLabel(rotation),
-                mode = if (lite) "LEVE" else "padrão",
-                resolution = resolutionLine(pipelineConfigFor(lite, resolution), stats.frameWidth, stats.frameHeight),
-                fps = perf.measuredFps,
-                p50 = perf.inferenceP50Millis,
-                p95 = perf.inferenceP95Millis,
-                device = deviceLine(specs),
-                calibration = calibrations[rotation],
-                discarded = t.discarded,
-                discardedByDirection = t.discardedByDirection,
-            )
-            trial = null
-            mode = LabMode.SUMMARY
-        }
-    }
-
     // Teste de piscada (TK-036): ao terminar ou ser interrompido, mostra o resumo do que foi contado.
     fun finishBlink() {
         val t = blinkTrial ?: return
@@ -263,10 +222,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     // Landmarker; ao voltar, uma nova coleta liga tudo de novo. Também recomeça ao trocar o modo leve ou a rotação.
     LaunchedEffect(source, lite, resolution, rotation, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (mode == LabMode.CALIBRATING || mode == LabMode.TRIAL) {
+            if (mode == LabMode.CALIBRATING) {
                 notice = "Interrompido (rotação, modo leve ou app em segundo plano). Refaça."
                 collector = null
-                trial = null
                 mode = LabMode.LIVE
             }
             if (mode == LabMode.BLINK) finishBlink() // parcial: interrompido por rotação, modo leve ou segundo plano
@@ -291,11 +249,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         closed = irisEstimator.lastEyesClosed,
                     )
                     if (mode == LabMode.CALIBRATING) onCalibrationFrame(f)
-                    if (mode == LabMode.TRIAL) {
-                        val primary = if (blendEstimator.isCalibrated && f.hasBlendshapes) blendEstimator else irisEstimator
-                        val centered = CENTER_POLICY.isCentered(primary.lastNormalizedHorizontal, primary.lastNormalizedVertical)
-                        onTrialFrame(f.tsNanos, b.direction, i.direction, centered)
-                    }
                     if (mode == LabMode.BLINK) onBlinkFrame(f)
                     if (mode == LabMode.GUIDED) guided?.onFrame(f)
                 }
@@ -348,18 +301,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     }) { Text("Teste guiado") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { startCalibration() }) { Text(if (calibration == null) "Calibrar" else "Recalibrar") }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        enabled = calibration != null,
-                        onClick = {
-                            notice = null
-                            trial = DirectionAccuracyTrial(
-                                seed = System.nanoTime(),
-                                scoreBlendshapes = calibration?.blendshapes != null,
-                            )
-                            mode = LabMode.TRIAL
-                        },
-                    ) { Text("Teste de acerto") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { notice = null; mode = LabMode.BLINK_SETUP }) { Text("Teste de piscada") }
                 }
@@ -420,28 +361,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             }
         }
 
-        if (mode == LabMode.TRIAL) {
-            val t = trial
-            val target = t?.currentTarget
-            TargetOverlay(target = target ?: Direction.CENTER, dim = target == null) {
-                if (t != null) {
-                    Column(modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) {
-                        Mono(
-                            "Teste de acerto — ${orientationLabel(rotation)}  alvo ${t.index + 1}/${t.targets.size}" +
-                                (if (t.discarded > 0) "  descartes ${t.discarded}" else "") +
-                                if (reading.features?.facePresent == true) "" else "  SEM ROSTO",
-                            color = Color(0xFFBBBBBB),
-                        )
-                        if (t.awaitingCenter) Mono("Olhe o ponto do centro (o alvo só aparece com centro estável; tentativa ${t.centerAttempt}/3).", color = Color(0xFFFFD54F))
-                    }
-                }
-                Button(
-                    onClick = { trial = null; mode = LabMode.LIVE; notice = "Teste cancelado." },
-                    modifier = Modifier.align(Alignment.BottomStart),
-                ) { Text("Cancelar") }
-            }
-        }
-
         if (mode == LabMode.REVIEW) {
             pending?.let { (r, result) ->
                 IncompleteCalibrationScreen(
@@ -461,10 +380,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     },
                 )
             }
-        }
-
-        if (mode == LabMode.SUMMARY) {
-            summary?.let { TrialSummaryScreen(it, onBack = { mode = LabMode.LIVE }) }
         }
 
         if (mode == LabMode.BLINK_SETUP) {
@@ -520,7 +435,7 @@ private fun IncompleteCalibrationScreen(
             Big("Lado(s) FRACO: ${weak.joinToString(", ")}")
             Big(
                 "O movimento medido nesse lado ficou abaixo do mínimo (ou do ruído do centro): essa direção não será " +
-                    "reconhecida e o teste de acerto ficaria distorcido. Recalibre com a cabeça parada, levando o olhar " +
+                    "reconhecida e os testes ficariam distorcidos. Recalibre com a cabeça parada, levando o olhar " +
                     "até o ponto de cada lado.",
             )
             calibrationLines(calibration).forEach { Mono(it) }
@@ -534,64 +449,6 @@ private fun IncompleteCalibrationScreen(
         }
     }
 }
-
-@Composable
-private fun TrialSummaryScreen(s: TrialSummary, onBack: () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        Column(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Big("Teste de acerto — resultado")
-            Big("orientação ${s.orientation}  |  modo ${s.mode} (${s.resolution})")
-            Big("fps ${fmt(s.fps, 1)}  p50 ${fmt(s.p50, 1)} ms  p95 ${fmt(s.p95, 1)} ms")
-            if (s.discarded > 0) {
-                Big(
-                    "alvos descartados (centro instável em 3 tentativas): ${s.discarded} — " +
-                        DirectionAccuracyTrial.DIRECTIONS.joinToString("  ") { d -> "${directionLabel(d)} ${s.discardedByDirection[d] ?: 0}" },
-                )
-            }
-            for (r in s.results) {
-                val name = if (r.variant == SignalVariant.BLENDSHAPES) "BLENDSHAPES" else "SÓ ÍRIS"
-                Big("")
-                Big("$name: ${r.hits}/${r.total} = ${pct(r.hitRate)}", bold = true)
-                Big(
-                    DirectionAccuracyTrial.DIRECTIONS.joinToString("  ") { d ->
-                        "${directionLabel(d)} ${r.hitsByDirection[d] ?: 0}/${r.totalByDirection[d] ?: 0}"
-                    },
-                )
-                Big(
-                    "erros ${r.errors}: " + DirectionAccuracyTrial.DIRECTIONS.joinToString("  ") { d ->
-                        "${directionLabel(d)} ${r.errorsByDirection[d] ?: 0}"
-                    },
-                )
-                if (r.errors > 0) {
-                    Big(
-                        "lido como: " + DirectionAccuracyTrial.DIRECTIONS.filter { (r.errorsTowards[it] ?: 0) > 0 }
-                            .joinToString("  ") { d -> "${directionLabel(d)} ${r.errorsTowards[d]}" },
-                    )
-                }
-                Big(
-                    "tempo médio até acertar ${if (r.meanTimeToHitMillis.isNaN()) "—" else "${r.meanTimeToHitMillis.toInt()} ms"} " +
-                        "(inclui ${DWELL_MILLIS} ms de permanência + ${TRIAL_HOLD_MILLIS} ms de confirmação)",
-                )
-            }
-            if (s.results.none { it.variant == SignalVariant.BLENDSHAPES }) Big("(sem calibração com blendshapes: só íris)")
-            Big("")
-            Mono(s.device)
-            s.calibration?.let { c -> calibrationLines(c, "calib. ").forEach { Mono(it) } }
-            Mono(
-                "Acerto = direção calibrada estável (0,3 s) igual ao alvo em até 3 s. Erro = direção errada estável " +
-                    "(0,3 s) antes do acerto (por direção do alvo). Alvo só começa com CENTRO estável. Nada foi gravado: " +
-                    "fotografe ou anote.",
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = onBack) { Text("Voltar") }
-        }
-    }
-}
-
-private fun pct(rate: Double): String = if (rate.isNaN()) "—" else "${(rate * 100).toInt()}%"
 
 @Composable
 private fun Big(text: String, bold: Boolean = false) {
@@ -661,11 +518,8 @@ private fun deviceLine(specs: io.github.takeshinishikawa.comunicador.vision.devi
         "${specs.socModel ?: "?"}  RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  " +
         "faixa ${specs.provisionalTier}"
 
-internal val CENTER_POLICY = CenterStabilityPolicy()
 internal val IRIS_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanIris
 internal val BLEND_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanBlendshapes
-private val DWELL_MILLIS = CalibratedDirectionEstimator.Config().minDwellMillis
-private val TRIAL_HOLD_MILLIS = DirectionAccuracyTrial.Config().holdMillis
 private val CLOSURE = CalibratedDirectionEstimator.Config().closure
 
 /**
