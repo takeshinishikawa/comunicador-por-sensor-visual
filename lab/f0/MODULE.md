@@ -149,7 +149,8 @@ p95 de câmera e conversão, **entrega p95** (quadro chegou ao app → coletado 
 nível da bateria** e se carrega (`ACTION_BATTERY_CHANGED` fixo, sem receptor), **status térmico** atual e **máximo do
 minuto** (`addThermalStatusListener`, API 29+), **headroom** (`getThermalHeadroom(10)`, API 30+, 1×/min), PSS,
 configuração, resolução recebida, orientação, evento e a ficha do aparelho. Em 2º plano a câmera para e as linhas seguem
-com `primeiro_plano = 0` (fps 0): o registro mostra a interrupção.
+com `primeiro_plano = 0` (fps 0): o registro mostra a interrupção. Se o Android congelar o processo em 2º plano, as
+linhas param; ao voltar, a próxima linha cobre o buraco (ver `hora` e `janela_s`), sem rajada de minutos vazios.
 
 **Escrita em lote a cada 5 min** (o registro não pode aquecer o aparelho) em `files/sessoes_longas/sessao_<data>.csv`
 (armazenamento interno; `allowBackup=false`; guarda as 10 últimas). Só números. **Marcador** em `SharedPreferences`
