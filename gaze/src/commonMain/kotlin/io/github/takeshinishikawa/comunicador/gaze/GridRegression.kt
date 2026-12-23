@@ -362,3 +362,26 @@ internal class RidgeFit private constructor(
         }
     }
 }
+
+/**
+ * Correção de deriva por 1 ponto (TK-063; RF-07; arquitetura §3 "Deriva"). Com as medianas de **um** ponto colhido de
+ * novo (ex.: o centro, por um [GridCalibrationCollector] de 1 alvo com o neutro da calibração), desloca o modelo para a
+ * previsão desse ponto cair no alvo: `deslocamento novo = deslocamento atual + (alvo − previsão atual)`. Só translação
+ * (corrige a cabeça que escorregou ou o celular que mexeu um pouco; mudança de postura grande pede recalibrar). O ponto
+ * herda o erro de fixação daquele único olhar: por isso a meta é voltar a ≤ 1,2 × o erro original, não a 1 ×.
+ */
+object DriftCorrection {
+    /** Modelo deslocado; `null` se a [sample] não tiver os sinais da variante. */
+    fun correct(model: CalibrationModel, sample: GridPointSample): CalibrationModel? {
+        val p = model.predict(sample) ?: return null
+        val dx = model.screen.xCm(sample.target.xFrac) - p.xCm
+        val dy = model.screen.yCm(sample.target.yFrac) - p.yCm
+        return model.withOffset(model.offsetXCm + dx, model.offsetYCm + dy)
+    }
+
+    /** As duas variantes com o mesmo ponto; variante sem os sinais na [sample] fica como estava. */
+    fun correct(calibration: GridCalibration, sample: GridPointSample): GridCalibration = calibration.copy(
+        blendshapes = calibration.blendshapes?.let { correct(it, sample) ?: it },
+        irisOnly = correct(calibration.irisOnly, sample) ?: calibration.irisOnly,
+    )
+}

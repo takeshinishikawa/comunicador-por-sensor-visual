@@ -34,6 +34,9 @@ internal fun gridSeries(
     fixationSigmaCm: Float = 0.35f,
     irisSigma: Float = 0.01f,
     blendshapes: Boolean = true,
+    /** Deslocamento constante do olhar (unidades de íris), como cabeça que escorregou depois da calibração. */
+    gazeOffsetX: Float = 0f,
+    gazeOffsetY: Float = 0f,
 ): List<FaceFeatures> {
     val rng = SplitMix64(seed * 31L + 7L)
     // Alvo por 1 quadro a mais que o coletor: o quadro que fecha cada alvo ainda olha para ele.
@@ -41,7 +44,7 @@ internal fun gridSeries(
         val fx = (fixationSigmaCm * rng.nextGaussian()).toFloat()
         val fy = (fixationSigmaCm * rng.nextGaussian()).toFloat()
         val (gx, gy) = gazeAt(screen, screen.xCm(t.xFrac) + fx, screen.yCm(t.yFrac) + fy)
-        TargetStep(gx, gy, pointMillis + 67L)
+        TargetStep(gx + gazeOffsetX, gy + gazeOffsetY, pointMillis + 67L)
     }
     return SyntheticSeries.generate(
         SyntheticParams(
@@ -69,8 +72,14 @@ internal fun portraitLid(frames: List<FaceFeatures>, seed: Long, gain: Float = 0
 internal val GRID_3X4_CENTERS: List<GridTarget> =
     (0 until 4).flatMap { r -> (0 until 3).map { c -> GridTarget((c + 0.5f) / 3f, (r + 0.5f) / 4f) } }
 
-internal fun collectGrid(frames: List<FaceFeatures>, targets: List<GridTarget>, neutralOpenness: Float = Float.NaN, neutralBlink: Float = Float.NaN): GridCalibrationCollector {
-    val c = GridCalibrationCollector(targets, neutralOpenness = neutralOpenness, neutralBlink = neutralBlink)
+internal fun collectGrid(
+    frames: List<FaceFeatures>,
+    targets: List<GridTarget>,
+    neutralOpenness: Float = Float.NaN,
+    neutralBlink: Float = Float.NaN,
+    config: GridCalibrationCollector.Config = GridCalibrationCollector.Config(),
+): GridCalibrationCollector {
+    val c = GridCalibrationCollector(targets, config, neutralOpenness, neutralBlink)
     frames.forEach(c::onFrame)
     return c
 }

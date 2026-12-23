@@ -153,6 +153,14 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   variantes (por quadro, sem filtro, ~1,4 cm); com a hipótese da pálpebra do retrato (íris vertical com 40% do ganho e
   mais tremor na metade de baixo) íris sobe a 0,7 (9 pontos, 2º grau) – 0,9 cm (5 pontos) e `eyeLook*` fica em ~0,5 cm. Sanidade, não evidência: o gerador faz `eyeLook* = 2 × íris`
   com o mesmo ruído, então só o aparelho (TK-064/065) diz qual variante é melhor.
+- `DriftCorrection.correct(model | calibration, sample)` (TK-063) — 1 ponto colhido de novo (ex.: centro, por um
+  `GridCalibrationCollector` de 1 alvo com o neutro da calibração) → `withOffset`: `deslocamento += alvo − previsão`.
+  Só translação. `DriftCorrectionTest` (linhas `DERIVA`, 20 sementes, deriva de ~1,3 × 1,1 cm): corrigir sempre
+  melhora em relação a não corrigir; com o ponto bem medido (sem erro de fixação, 3 s) a razão média corrigido/original
+  fica em 0,9–1,05 (**DoD ≤ 1,2 × vale na média, não por semente**: 15–35% das sementes passam de 1,2, pior ~1,5); com
+  o erro de fixação realista no ponto (σ 0,35 cm, 1,5 s) o erro absoluto vai de ~0,4–0,5 para ~0,65 cm (abaixo de meia
+  célula 3×4), razão média 1,35–1,57. **Risco para o portão:** o erro de um único olhar vira viés da grade inteira;
+  a TK-064 deve medir isso no aparelho (e considerar 2–3 fixações no ponto de deriva) antes de fixar o critério.
 
 Fora deste recorte: compensação de pose, "melhor olho", modos
 2/3 e só vertical.
