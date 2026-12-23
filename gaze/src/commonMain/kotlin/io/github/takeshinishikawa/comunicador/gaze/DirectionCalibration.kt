@@ -127,8 +127,11 @@ data class DirectionCalibration(
      * efetivo ([AxisCalibration.minSpanFor] com a base do sinal usado). Vazio = calibração completa. Quem coleta refaz
      * esses lados em vez de aceitar.
      */
-    fun weakSides(config: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config()): Set<Direction> {
-        val variant = primaryVariant
+    fun weakSides(config: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config()): Set<Direction> =
+        weakSides(primaryVariant, config)
+
+    /** Lados que a [variant] não reconhece (mesma regra); vazio se a variante não foi calibrada. */
+    fun weakSides(variant: SignalVariant, config: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config()): Set<Direction> {
         val cal = forVariant(variant) ?: return emptySet()
         val out = LinkedHashSet<Direction>(4)
         val h = cal.horizontal

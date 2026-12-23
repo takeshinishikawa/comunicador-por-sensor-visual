@@ -118,6 +118,23 @@ class HorizontalSignalTest {
     }
 
     @Test
+    fun weakSidesAreReportedPerVariant() {
+        // Íris com a direita fraca, eyeLookIn/Out completo: só a variante só íris reporta a direita.
+        val axisV = AxisCalibration(0f, positive = 0.1f, negative = -0.1f, neutralMad = 0.001f)
+        val irisH = AxisCalibration(0f, positive = 0.001f, negative = -0.08f, neutralMad = 0.001f)
+        val blendH = AxisCalibration(0f, positive = 0.4f, negative = -0.4f, neutralMad = 0.01f)
+        val cal = DirectionCalibration(
+            blendshapes = VariantCalibration(blendH, axisV, HorizontalSource.BLENDSHAPES),
+            irisOnly = VariantCalibration(irisH, axisV),
+        )
+        assertTrue(cal.weakSides(SignalVariant.BLENDSHAPES).isEmpty())
+        assertEquals(cal.weakSides(), cal.weakSides(SignalVariant.BLENDSHAPES))
+        assertEquals(setOf(Direction.RIGHT), cal.weakSides(SignalVariant.IRIS_ONLY))
+        // Variante não calibrada: nada a reportar.
+        assertTrue(calibration(0.08f, -0.08f).weakSides(SignalVariant.BLENDSHAPES).isEmpty())
+    }
+
+    @Test
     fun weakSidesReportsTheSidesThePrimaryVariantCannotSee() {
         val cal = calibration(right = 0.002f, left = -0.08f)
         assertEquals(setOf(Direction.RIGHT), cal.weakSides())
