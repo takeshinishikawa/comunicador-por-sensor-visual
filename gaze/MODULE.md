@@ -59,9 +59,12 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   `tsNanos`; só agregados em `result`.
 - `DirectionAccuracyTrial(seed, scoreBlendshapes, Config)` — teste de acerto (TK-033 simplificado): 5 alvos de cada
   direção embaralhados **sem o mesmo alvo duas vezes seguidas**, descanso no centro antes de cada um (2 s o primeiro,
-  1 s os demais), até 3 s por alvo. O alvo só aparece depois do descanso **e** de CENTRO estável por 0,3 s (todas as
-  variantes pontuadas); sem isso em 3 s extras, o alvo é descartado e repetido (`discarded`); com 10 descartes o teste
-  termina como `aborted` (resultado parcial). Acerto = direção calibrada igual ao alvo por 0,3 s sem interrupção; tempo
+  1 s os demais), até 3 s por alvo. O alvo só aparece depois do descanso **e** de centro estável por 0,3 s: `onFrame(..., centered)`
+  recebe o "centro" de quem chama — no lab, `CenterStabilityPolicy` (|h| e |v| **calibrados** < 0,35 na variante
+  principal); sem ele, CENTRO em todas as variantes pontuadas. Sem centro em 3 s extras = tentativa perdida; até 3
+  tentativas por alvo (`centerAttempt`; com `pauseForCenterPrompt` para em `HOLD` até `resumeAfterCenterPrompt()`, para o
+  aviso por voz); depois o alvo é **descartado** (`discarded`, `discardedByDirection`, fora do total) e o teste **segue**
+  — nunca encerra por descartes. `finishedTargets`/`lastHit(variante)` servem ao bipe de acerto/erro. Acerto = direção calibrada igual ao alvo por 0,3 s sem interrupção; tempo
   até acertar inclui esses 0,3 s e a permanência de 150 ms do estimador. **Erro** = antes do acerto, direção errada
   (não centro) estável por 0,3 s — no máximo um por alvo e variante, guardando para onde foi lido. As duas variantes
   são pontuadas sobre os mesmos quadros e o alvo só avança quando todas acertaram ou deu o tempo; sem

@@ -44,6 +44,7 @@ import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
 import io.github.takeshinishikawa.comunicador.gaze.AxisCalibration
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
+import io.github.takeshinishikawa.comunicador.gaze.CenterStabilityPolicy
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
 import io.github.takeshinishikawa.comunicador.gaze.DirectionAccuracyTrial
@@ -67,7 +68,7 @@ private data class TrialSummary(
     val device: String,
     val calibration: DirectionCalibration?,
     val discarded: Int,
-    val aborted: Boolean,
+    val discardedByDirection: Map<Direction, Int>,
 )
 
 private enum class LabMode { LIVE, CALIBRATING, REVIEW, TRIAL, SUMMARY, BLINK_SETUP, BLINK, BLINK_SUMMARY }
@@ -187,9 +188,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         }
     }
 
-    fun onTrialFrame(tsNanos: Long, blend: Direction, iris: Direction) {
+    fun onTrialFrame(tsNanos: Long, blend: Direction, iris: Direction, centered: Boolean) {
         val t = trial ?: return
-        t.onFrame(tsNanos, blend, iris)
+        t.onFrame(tsNanos, blend, iris, centered)
         if (t.phase == DirectionAccuracyTrial.Phase.DONE) {
             summary = TrialSummary(
                 results = t.results(),
@@ -202,7 +203,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 device = deviceLine(specs),
                 calibration = calibrations[rotation],
                 discarded = t.discarded,
-                aborted = t.aborted,
+                discardedByDirection = t.discardedByDirection,
             )
             trial = null
             mode = LabMode.SUMMARY
@@ -271,7 +272,11 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         closed = irisEstimator.lastEyesClosed,
                     )
                     if (mode == LabMode.CALIBRATING) onCalibrationFrame(f)
-                    if (mode == LabMode.TRIAL) onTrialFrame(f.tsNanos, b.direction, i.direction)
+                    if (mode == LabMode.TRIAL) {
+                        val primary = if (blendEstimator.isCalibrated && f.hasBlendshapes) blendEstimator else irisEstimator
+                        val centered = CENTER_POLICY.isCentered(primary.lastNormalizedHorizontal, primary.lastNormalizedVertical)
+                        onTrialFrame(f.tsNanos, b.direction, i.direction, centered)
+                    }
                     if (mode == LabMode.BLINK) onBlinkFrame(f)
                 }
             } catch (e: FeatureSourceException) {
@@ -387,7 +392,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                                 if (reading.features?.facePresent == true) "" else "  SEM ROSTO",
                             color = Color(0xFFBBBBBB),
                         )
-                        if (t.awaitingCenter) Mono("Olhe o ponto do centro (o alvo só aparece com CENTRO estável).", color = Color(0xFFFFD54F))
+                        if (t.awaitingCenter) Mono("Olhe o ponto do centro (o alvo só aparece com centro estável; tentativa ${t.centerAttempt}/3).", color = Color(0xFFFFD54F))
                     }
                 }
                 Button(
@@ -496,10 +501,11 @@ private fun TrialSummaryScreen(s: TrialSummary, onBack: () -> Unit) {
             Big("Teste de acerto — resultado")
             Big("orientação ${s.orientation}  |  modo ${s.mode} (${s.resolution})")
             Big("fps ${fmt(s.fps, 1)}  p50 ${fmt(s.p50, 1)} ms  p95 ${fmt(s.p95, 1)} ms")
-            if (s.aborted) {
-                Big("TESTE INTERROMPIDO: centro instável (${s.discarded} descartes). Resultado parcial — recalibre.", bold = true)
-            } else if (s.discarded > 0) {
-                Big("alvos descartados e repetidos (centro instável): ${s.discarded}")
+            if (s.discarded > 0) {
+                Big(
+                    "alvos descartados (centro instável em 3 tentativas): ${s.discarded} — " +
+                        DirectionAccuracyTrial.DIRECTIONS.joinToString("  ") { d -> "${directionLabel(d)} ${s.discardedByDirection[d] ?: 0}" },
+                )
             }
             for (r in s.results) {
                 val name = if (r.variant == SignalVariant.BLENDSHAPES) "BLENDSHAPES" else "SÓ ÍRIS"
@@ -611,6 +617,7 @@ private fun deviceLine(specs: io.github.takeshinishikawa.comunicador.vision.devi
         "${specs.socModel ?: "?"}  RAM ${"%.1f".format(specs.totalRamBytes / 1_073_741_824.0)} GiB  " +
         "faixa ${specs.provisionalTier}"
 
+internal val CENTER_POLICY = CenterStabilityPolicy()
 internal val IRIS_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanIris
 internal val BLEND_MIN_SPAN = CalibratedDirectionEstimator.Config().minSpanBlendshapes
 private val DWELL_MILLIS = CalibratedDirectionEstimator.Config().minDwellMillis

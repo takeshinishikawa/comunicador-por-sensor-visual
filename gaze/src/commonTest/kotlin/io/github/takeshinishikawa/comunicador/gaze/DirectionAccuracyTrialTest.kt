@@ -159,21 +159,74 @@ class DirectionAccuracyTrialTest {
     }
 
     @Test
-    fun unstableCenterDiscardsAndRepeatsSameTargetThenAborts() {
+    fun unstableCenterRetriesUpToThreeTimesThenDiscardsAndMovesOn() {
         val t = DirectionAccuracyTrial(seed = 8L, scoreBlendshapes = false)
         var ts = 0L
         fun step(i: Direction) { t.onFrame(ts, Direction.UNKNOWN, i); ts += frame }
-        // Primeiro descanso (2 s) + espera máxima (3 s) sem centro → 1 descarte, mesmo alvo depois.
-        while (t.discarded == 0) step(Direction.LEFT)
-        assertTrue(ts in 5_000_000_000L..5_100_000_000L, "descartou em ${ts / 1_000_000} ms")
-        while (t.currentTarget == null) step(Direction.CENTER)
-        assertEquals(t.targets[0], t.currentTarget)
+        // Tentativa 1: descanso de 2 s + espera de 3 s sem centro → tentativa 2 do MESMO alvo, sem descarte.
+        while (t.centerAttempt == 1) step(Direction.LEFT)
+        assertTrue(ts in 5_000_000_000L..5_100_000_000L, "2ª tentativa em ${ts / 1_000_000} ms")
+        assertEquals(0, t.discarded)
         assertEquals(0, t.index)
-        // Centro instável para sempre: encerra como abortado depois de 10 descartes.
-        while (t.phase != DirectionAccuracyTrial.Phase.DONE) step(if (t.currentTarget == null) Direction.UP else Direction.CENTER)
-        assertTrue(t.aborted)
-        assertEquals(10, t.discarded)
-        assertTrue(t.results().single().total <= 1)
+        // Tentativas 2 e 3 perdidas → alvo descartado, teste segue no próximo (nunca encerra por descartes).
+        while (t.discarded == 0) step(Direction.LEFT)
+        assertEquals(1, t.index)
+        assertEquals(1, t.centerAttempt)
+        assertEquals(1, t.discardedByDirection[t.targets[0]])
+        // Centro instável para sempre: todos os alvos descartados, teste termina inteiro.
+        while (t.phase != DirectionAccuracyTrial.Phase.DONE) step(Direction.UP)
+        assertEquals(20, t.discarded)
+        assertEquals(0, t.results().single().total)
+        assertEquals(0, t.finishedTargets)
+    }
+
+    @Test
+    fun centeredFlagFromPolicyReplacesCenterDirection() {
+        val t = DirectionAccuracyTrial(seed = 3L, scoreBlendshapes = true)
+        val policy = CenterStabilityPolicy()
+        var ts = 0L
+        // Direções nunca CENTRO (ruído leve dá DIREITA), mas o sinal calibrado fica em 0,2 < 0,35: conta como centro.
+        while (t.currentTarget == null && ts < 3_000_000_000L) {
+            t.onFrame(ts, Direction.RIGHT, Direction.RIGHT, centered = policy.isCentered(0.2f, -0.1f))
+            ts += frame
+        }
+        assertEquals(t.targets[0], t.currentTarget)
+        assertTrue(policy.isCentered(0.34f, -0.34f))
+        assertTrue(!policy.isCentered(0.36f, 0f))
+        assertTrue(!policy.isCentered(0f, -0.4f))
+        assertTrue(!policy.isCentered(Float.NaN, 0f))
+    }
+
+    @Test
+    fun pausedCenterPromptHoldsUntilResumed() {
+        val t = DirectionAccuracyTrial(seed = 5L, scoreBlendshapes = false, config = DirectionAccuracyTrial.Config(pauseForCenterPrompt = true))
+        var ts = 0L
+        fun step(i: Direction) { t.onFrame(ts, Direction.UNKNOWN, i); ts += frame }
+        while (t.phase != DirectionAccuracyTrial.Phase.HOLD) step(Direction.LEFT)
+        assertEquals(2, t.centerAttempt)
+        // Parado: quadros (mesmo com centro) não fazem nada até retomar.
+        repeat(60) { step(Direction.CENTER) }
+        assertEquals(DirectionAccuracyTrial.Phase.HOLD, t.phase)
+        assertNull(t.currentTarget)
+        t.resumeAfterCenterPrompt()
+        // Descanso de 1 s (não é o primeiro descanso? é o mesmo alvo 0: 2 s) + 300 ms de centro.
+        val from = ts
+        while (t.currentTarget == null) step(Direction.CENTER)
+        val waited = (ts - from) / 1_000_000L
+        assertTrue(waited in 2_000L..2_500L, "esperou $waited ms")
+    }
+
+    @Test
+    fun lastHitReportsTheOutcomeOfTheFinishedTarget() {
+        val t = DirectionAccuracyTrial(seed = 6L, scoreBlendshapes = true)
+        var ts = 0L
+        fun step(b: Direction, i: Direction) { t.onFrame(ts, b, i); ts += frame }
+        while (t.currentTarget == null) step(Direction.CENTER, Direction.CENTER)
+        val target = t.currentTarget!!
+        // Blend acerta, íris não: o alvo só termina pelo tempo (3 s).
+        while (t.finishedTargets == 0) step(target, Direction.CENTER)
+        assertTrue(t.lastHit(SignalVariant.BLENDSHAPES))
+        assertTrue(!t.lastHit(SignalVariant.IRIS_ONLY))
     }
 
     @Test

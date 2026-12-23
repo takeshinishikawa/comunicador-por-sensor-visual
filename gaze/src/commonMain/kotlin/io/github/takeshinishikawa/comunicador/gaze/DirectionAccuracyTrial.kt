@@ -9,10 +9,14 @@ import kotlin.random.Random
  * descanso no centro ([Config.restMillis]; o primeiro, [Config.firstRestMillis]). Cada alvo fica até
  * [Config.timeoutMillis].
  *
- * - **Início do alvo:** só depois do descanso **e** de CENTRO estável (todas as variantes pontuadas) por
- *   [Config.centerHoldMillis] sem interrupção. Se o centro não estabilizar em [Config.maxCenterWaitMillis] depois do
- *   descanso, o alvo é **descartado e repetido** (descanso de novo, mesmo alvo; conta em [discarded]). Com
- *   [Config.maxDiscards] descartes o teste termina como [aborted] (o centro não está confiável: recalibre).
+ * - **Início do alvo:** só depois do descanso **e** de centro estável por [Config.centerHoldMillis] sem interrupção.
+ *   "Centro" é o `centered` que quem chama passa em [onFrame] (no laboratório, [CenterStabilityPolicy] sobre o sinal
+ *   calibrado da variante principal: |h| e |v| < 0,35); sem ele, CENTRO em todas as variantes pontuadas. Se o centro
+ *   não estabilizar em [Config.maxCenterWaitMillis] depois do descanso, é uma tentativa perdida: até
+ *   [Config.maxCenterAttempts] tentativas por alvo (com [Config.pauseForCenterPrompt], o teste para em
+ *   [Phase.HOLD] até [resumeAfterCenterPrompt], para quem chama pedir "olhe para o centro"). Esgotadas as tentativas, o
+ *   alvo é **descartado** ([discarded], [discardedByDirection]) e o teste **segue** para o próximo; nunca encerra por
+ *   descartes. Alvo descartado não entra no total das variantes.
  * - **Acerto** = a direção calibrada fica igual ao alvo, sem interrupção, por [Config.holdMillis] ("estável"); o tempo
  *   até acertar vai do aparecimento do alvo até o fim dessa confirmação (inclui [Config.holdMillis] e, antes dele, a
  *   permanência mínima do estimador).
@@ -40,21 +44,24 @@ class DirectionAccuracyTrial(
         val holdMillis: Long = 300L,
         /** CENTRO estável exigido no fim do descanso antes de mostrar o alvo. */
         val centerHoldMillis: Long = 300L,
-        /** Espera extra pelo centro estável, depois do descanso, antes de descartar e repetir o alvo. */
+        /** Espera extra pelo centro estável, depois do descanso, em cada tentativa. */
         val maxCenterWaitMillis: Long = 3_000L,
-        /** Descartes (somados no teste) que encerram o teste como [aborted]. */
-        val maxDiscards: Int = 10,
+        /** Tentativas de centro estável por alvo antes de descartá-lo (e seguir para o próximo). */
+        val maxCenterAttempts: Int = 3,
+        /** Para em [Phase.HOLD] depois de cada tentativa perdida até [resumeAfterCenterPrompt] (aviso por voz). */
+        val pauseForCenterPrompt: Boolean = false,
     ) {
         init {
             require(perDirection >= 1) { "perDirection deve ser ≥ 1" }
             require(restMillis >= 0 && firstRestMillis >= 0) { "descanso negativo" }
             require(holdMillis in 0 until timeoutMillis) { "holdMillis deve ser menor que timeoutMillis" }
             require(centerHoldMillis >= 0 && maxCenterWaitMillis > centerHoldMillis) { "espera pelo centro inválida" }
-            require(maxDiscards >= 1) { "maxDiscards deve ser ≥ 1" }
+            require(maxCenterAttempts >= 1) { "maxCenterAttempts deve ser ≥ 1" }
         }
     }
 
-    enum class Phase { REST, TARGET, DONE }
+    /** [HOLD] = parado depois de uma tentativa de centro perdida, à espera de [resumeAfterCenterPrompt]. */
+    enum class Phase { REST, HOLD, TARGET, DONE }
 
     /**
      * Resultado de uma variante. [meanTimeToHitMillis] é `NaN` sem acertos. [errors] conta alvos com direção errada
@@ -88,12 +95,16 @@ class DirectionAccuracyTrial(
     var index: Int = 0
         private set
 
-    /** Alvos descartados porque o centro não ficou estável a tempo (cada um foi repetido). */
+    /** Alvos descartados porque o centro não ficou estável em [Config.maxCenterAttempts] tentativas. */
     var discarded: Int = 0
         private set
 
-    /** `true` se o teste terminou por excesso de descartes ([Config.maxDiscards]); o resultado é parcial. */
-    var aborted: Boolean = false
+    /** Tentativa de centro estável do alvo atual (1 = primeira). */
+    var centerAttempt: Int = 1
+        private set
+
+    /** Alvos terminados (acertados, errados ou por tempo), sem os descartados. */
+    var finishedTargets: Int = 0
         private set
 
     /** No descanso, já passou o tempo mínimo e falta só o CENTRO estável (para a interface pedir "olhe o centro"). */
@@ -118,27 +129,47 @@ class DirectionAccuracyTrial(
     private val errors = Array(2) { IntArray(DIRECTIONS.size) }
     private val towards = Array(2) { IntArray(DIRECTIONS.size) }
     private val totals = IntArray(DIRECTIONS.size)
+    private val discards = IntArray(DIRECTIONS.size)
+    private val lastHit = BooleanArray(2)
+
+    /** Descartados por direção do alvo. */
+    val discardedByDirection: Map<Direction, Int> get() = byDirection(discards)
+
+    /** Se a [variant] acertou o último alvo terminado (para o bipe de acerto/erro). */
+    fun lastHit(variant: SignalVariant): Boolean = lastHit[if (variant == SignalVariant.BLENDSHAPES) 0 else 1]
+
+    /** Com [Config.pauseForCenterPrompt]: retoma o descanso depois do aviso (a contagem recomeça no próximo quadro). */
+    fun resumeAfterCenterPrompt() {
+        if (phase != Phase.HOLD) return
+        phase = Phase.REST
+        phaseStartNanos = NONE
+        centerRunStart = NONE
+    }
     private val timeSumMillis = LongArray(2)
 
-    /** Um quadro: direção calibrada de cada variante (a de blendshapes é ignorada se [scoreBlendshapes] for falso). */
-    fun onFrame(tsNanos: Long, blendshapes: Direction, irisOnly: Direction) {
-        if (phase == Phase.DONE) return
+    /**
+     * Um quadro: direção calibrada de cada variante (a de blendshapes é ignorada se [scoreBlendshapes] for falso) e,
+     * opcionalmente, se o olhar está no centro ([centered]; `null` = CENTRO em todas as variantes pontuadas).
+     */
+    fun onFrame(tsNanos: Long, blendshapes: Direction, irisOnly: Direction, centered: Boolean? = null) {
+        if (phase == Phase.DONE || phase == Phase.HOLD) return
         if (phaseStartNanos == NONE) phaseStartNanos = tsNanos
         val elapsedMillis = (tsNanos - phaseStartNanos) / 1_000_000L
         when (phase) {
-            Phase.REST -> onRestFrame(tsNanos, elapsedMillis, blendshapes, irisOnly)
+            Phase.REST -> onRestFrame(tsNanos, elapsedMillis, blendshapes, irisOnly, centered)
             Phase.TARGET -> {
                 if (scoreBlendshapes) track(0, tsNanos, blendshapes)
                 track(1, tsNanos, irisOnly)
                 val allHit = (!scoreBlendshapes || hitAt[0] != NONE) && hitAt[1] != NONE
                 if (allHit || elapsedMillis >= config.timeoutMillis) finishTarget()
             }
-            Phase.DONE -> Unit
+            Phase.DONE, Phase.HOLD -> Unit
         }
     }
 
-    private fun onRestFrame(ts: Long, elapsedMillis: Long, blendshapes: Direction, irisOnly: Direction) {
-        val centered = irisOnly == Direction.CENTER && (!scoreBlendshapes || blendshapes == Direction.CENTER)
+    private fun onRestFrame(ts: Long, elapsedMillis: Long, blendshapes: Direction, irisOnly: Direction, centerFlag: Boolean?) {
+        val centered = centerFlag
+            ?: (irisOnly == Direction.CENTER && (!scoreBlendshapes || blendshapes == Direction.CENTER))
         if (!centered) {
             centerRunStart = NONE
         } else if (centerRunStart == NONE) {
@@ -150,13 +181,20 @@ class DirectionAccuracyTrial(
         when {
             elapsedMillis >= rest && centerStable -> startTarget(ts, blendshapes, irisOnly)
             elapsedMillis >= rest + config.maxCenterWaitMillis -> {
-                discarded++
                 awaitingCenter = false
                 centerRunStart = NONE
-                phaseStartNanos = ts // descanso de novo, mesmo alvo
-                if (discarded >= config.maxDiscards) {
-                    aborted = true
-                    phase = Phase.DONE
+                if (centerAttempt >= config.maxCenterAttempts) {
+                    discarded++
+                    discards[DIRECTIONS.indexOf(targets[index])]++
+                    advance()
+                } else {
+                    centerAttempt++
+                    if (config.pauseForCenterPrompt) {
+                        phase = Phase.HOLD
+                        phaseStartNanos = NONE
+                    } else {
+                        phaseStartNanos = ts // descanso de novo, mesmo alvo
+                    }
                 }
             }
         }
@@ -208,20 +246,27 @@ class DirectionAccuracyTrial(
                 hits[v][di]++
                 timeSumMillis[v] += (hitAt[v] - phaseStartNanos) / 1_000_000L
             }
+            lastHit[v] = hitAt[v] != NONE
             val wrong = errorTowards[v]
             if (wrong != null) {
                 errors[v][di]++
                 towards[v][DIRECTIONS.indexOf(wrong)]++
             }
         }
+        finishedTargets++
+        advance()
+    }
+
+    private fun advance() {
         index++
+        centerAttempt = 1
         phaseStartNanos = NONE
         centerRunStart = NONE
         phase = if (index >= targets.size) Phase.DONE else Phase.REST
         if (phase == Phase.DONE) index = targets.lastIndex
     }
 
-    /** Resultados por variante pontuada (parciais enquanto não terminar ou se [aborted]). */
+    /** Resultados por variante pontuada (parciais enquanto não terminar); descartados fora do total. */
     fun results(): List<VariantResult> = variants.map { variant ->
         val v = if (variant == SignalVariant.BLENDSHAPES) 0 else 1
         val totalHits = hits[v].sum()
@@ -265,5 +310,23 @@ class DirectionAccuracyTrial(
             }
             return result
         }
+    }
+}
+
+/**
+ * "Olhar no centro" para o início de cada alvo do [DirectionAccuracyTrial]: sinal **calibrado** (0 no neutro, ±1 no
+ * extremo) com |h| e |v| abaixo de [threshold]. Mais tolerante que exigir a direção CENTRO (que sai só abaixo da
+ * saída da histerese) e relativo à calibração de cada pessoa. Sinal ausente (`NaN`) não é centro.
+ */
+class CenterStabilityPolicy(val threshold: Float = DEFAULT_THRESHOLD) {
+    init {
+        require(threshold > 0f) { "limiar deve ser > 0" }
+    }
+
+    fun isCentered(horizontal: Float, vertical: Float): Boolean =
+        !horizontal.isNaN() && !vertical.isNaN() && kotlin.math.abs(horizontal) < threshold && kotlin.math.abs(vertical) < threshold
+
+    companion object {
+        const val DEFAULT_THRESHOLD: Float = 0.35f
     }
 }
