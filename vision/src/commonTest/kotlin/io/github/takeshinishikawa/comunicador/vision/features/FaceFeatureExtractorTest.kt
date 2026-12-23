@@ -171,6 +171,25 @@ class FaceFeatureExtractorTest {
         assertTrue(abs(swapped.irisLeftY - 0.075f) > 0.01f, "íris y com dimensões trocadas: ${swapped.irisLeftY}")
     }
 
+    /**
+     * Direita do usuário = x > 0 em retrato e nas duas paisagens (L04 guiado). Câmera frontal: `rotationDegrees` =
+     * (orientação do sensor + rotação da tela) mod 360. Sensor a 270° (o mais comum): tela 0° → 270, tela 90° → 0,
+     * tela 270° → 180; sensor a 90°: 90, 180 e 0. As quatro rotações do quadro cobrem os dois casos; a imagem em pé é
+     * retrato (480×640) com a tela a 0° e paisagem (640×480) com a tela a 90°/270°.
+     */
+    @Test
+    fun usersRightIsPositiveInPortraitAndBothLandscapes() {
+        for ((rotation, upright) in listOf(270 to (480 to 640), 0 to (640 to 480), 180 to (640 to 480), 90 to (480 to 640))) {
+            val (w, h) = upright
+            // Imagem não espelhada: a direita do usuário fica à esquerda da imagem em pé (dx < 0).
+            val right = extractor.extract(syntheticFace(dx = -4f, w = w, h = h, rotation = rotation))
+            val left = extractor.extract(syntheticFace(dx = 4f, w = w, h = h, rotation = rotation))
+            assertTrue(right.irisRightX > 0.05f && right.irisLeftX > 0.05f, "rotação $rotation: direita deu ${right.irisRightX}")
+            assertTrue(left.irisRightX < -0.05f && left.irisLeftX < -0.05f, "rotação $rotation: esquerda deu ${left.irisRightX}")
+            assertNear(0f, right.irisRightY)
+        }
+    }
+
     @Test
     fun everyRotationGivesSameFeatures() {
         val a = extractor.extract(syntheticFace(dx = -5f, dy = -3f, w = 480, h = 640))

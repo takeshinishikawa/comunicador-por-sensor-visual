@@ -5,24 +5,48 @@ import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 /**
  * Variante de sinal do estimador de direção (arquitetura §3, "duas variantes"; ADR-003). As duas são calculadas sobre
  * as **mesmas amostras**, sem tempo extra de calibração.
- * - [BLENDSHAPES]: vertical por `eyeLookUp − eyeLookDown`; exige blendshapes ligados.
- * - [IRIS_ONLY]: vertical pela íris normalizada; serve ao degrau sem blendshapes da escada de desempenho.
- *
- * O horizontal é a íris nas duas: o lado "Left/Right" dos blendshapes `eyeLookIn/Out` ainda não foi conferido no
- * aparelho, e a variante só muda o eixo vertical (o de maior risco, R1).
+ * - [BLENDSHAPES]: vertical por `eyeLookUp − eyeLookDown`; horizontal pelo sinal de **maior amplitude calibrada** entre
+ *   a íris e `eyeLookIn/Out` ([HorizontalSource], escolhido na calibração); exige blendshapes ligados.
+ * - [IRIS_ONLY]: os dois eixos pela íris normalizada; serve ao degrau sem blendshapes da escada de desempenho.
  */
 enum class SignalVariant { BLENDSHAPES, IRIS_ONLY }
+
+/** Fonte do sinal horizontal de uma variante calibrada ([VariantCalibration.horizontalSource]). */
+enum class HorizontalSource { IRIS, BLENDSHAPES }
 
 /**
  * Sinais brutos (sem calibração) usados pelo estimador e pela coleta de calibração. Sem alocação; `NaN` = indisponível.
  * Sinais **sem convenção de lado obrigatória**: a calibração guarda o valor medido em cada alvo, então um eixo com sinal
- * trocado continua funcionando.
+ * trocado continua funcionando (o lado "direita" é o lado do bruto em que o alvo da direita caiu).
  */
 object DirectionSignals {
-    /** Horizontal: média de `irisLeftX`/`irisRightX` (> 0 = direita do usuário pelo extrator). */
+    /**
+     * Horizontal pela íris: média de `irisLeftX`/`irisRightX`. O sentido não é garantido (depende do extrator, do
+     * espelhamento e da rotação); a calibração por lado medido absorve isso, então nada aqui depende de "> 0 = direita".
+     */
     fun horizontal(f: FaceFeatures): Float = mean(f.irisLeftX, f.irisRightX)
 
-    /** Vertical só pela íris: média de `irisLeftY`/`irisRightY` (> 0 = para cima pelo extrator). */
+    /**
+     * Horizontal por blendshapes, na convenção do ARKit (que o Face Landmarker segue): `eyeLookInLeft` e
+     * `eyeLookOutRight` = olhar para a **direita** do usuário; `eyeLookOutLeft` e `eyeLookInRight` = para a esquerda.
+     * `((InLeft − OutLeft) + (OutRight − InRight)) / 2`, faixa −1…1; pela convenção, > 0 = direita do usuário, mas o
+     * sentido real não é garantido e não importa (a calibração por lado absorve).
+     *
+     * Se o modelo rotular os olhos ao contrário (direito ↔ esquerdo), o sinal inverte **inteiro**, sem os dois olhos se
+     * anularem: a calibração por lado medido absorve isso. `NaN` sem blendshapes.
+     */
+    fun horizontalBlendshapes(f: FaceFeatures): Float {
+        if (!f.hasBlendshapes) return Float.NaN
+        return ((f.eyeLookInLeft - f.eyeLookOutLeft) + (f.eyeLookOutRight - f.eyeLookInRight)) / 2f
+    }
+
+    /** Horizontal da [source]. */
+    fun horizontal(f: FaceFeatures, source: HorizontalSource): Float = when (source) {
+        HorizontalSource.IRIS -> horizontal(f)
+        HorizontalSource.BLENDSHAPES -> horizontalBlendshapes(f)
+    }
+
+    /** Vertical só pela íris: média de `irisLeftY`/`irisRightY` (sentido absorvido pela calibração por lado). */
     fun verticalIris(f: FaceFeatures): Float = mean(f.irisLeftY, f.irisRightY)
 
     /** Vertical por blendshapes: `(eyeLookUp L+R − eyeLookDown L+R) / 2`; `NaN` sem blendshapes. */

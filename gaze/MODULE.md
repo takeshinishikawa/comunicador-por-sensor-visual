@@ -6,8 +6,11 @@
 Transformar `FaceFeatures` em direção do olhar e posição na grade: estimadores, filtros (One Euro/EMA), deriva, piscada longa, calibração/validação e qualidade do sinal com histerese.
 
 ## API pública (L04, recorte)
-- `SignalVariant { BLENDSHAPES, IRIS_ONLY }` e `DirectionSignals` — sinais brutos sem calibração: horizontal = média da
-  íris x nas duas variantes; vertical = `(eyeLookUp L+R − eyeLookDown L+R)/2` (BLENDSHAPES) ou média da íris y
+- `SignalVariant { BLENDSHAPES, IRIS_ONLY }` e `DirectionSignals` — sinais brutos sem calibração: horizontal da íris = média
+  da íris x; horizontal por blendshapes (`horizontalBlendshapes`) = `((InLeft − OutLeft) + (OutRight − InRight))/2`
+  na convenção do ARKit (`eyeLookInLeft`/`eyeLookOutRight` = olhar para a direita do usuário; se o modelo trocar os
+  rótulos dos olhos, o sinal inverte inteiro sem se anular e a calibração absorve); `HorizontalSource { IRIS,
+  BLENDSHAPES }`; vertical = `(eyeLookUp L+R − eyeLookDown L+R)/2` (BLENDSHAPES) ou média da íris y
   (IRIS_ONLY). `eyesClosed(f, EyeClosure, neutralOpenness, neutralBlink)`: com o neutro calibrado, fechado só se as
   duas aberturas < `0,5 × abertura do neutro` **e** os dois `eyeBlink` > `neutro + 0,6 × (1 − neutro)` (só o critério
   disponível, se faltar blendshape/abertura) — olhar para baixo abaixa a pálpebra e sobe `eyeBlink` sem ser piscada;
@@ -17,8 +20,13 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   (só `base` sem MAD): lado menor que o ruído do neutro não conta. `normalize` = `(bruto − neutro)` dividido pela amplitude **do lado** correspondente: 0 no neutro,
   ±1 no extremo. Independe da convenção de sinal do bruto. Lado com amplitude < mínimo (ou do mesmo lado do outro e
   menor) é inutilizável → 0.
-- `VariantCalibration(horizontal, vertical)` e `DirectionCalibration(blendshapes?, irisOnly, neutralOpenness,
-  neutralBlink, downOpenness, downBlink)` — medianas da abertura e do `eyeBlink` no centro (referência de olho
+- `VariantCalibration(horizontal, vertical, horizontalSource)` e `DirectionCalibration(blendshapes?, irisOnly,
+  neutralOpenness, neutralBlink, downOpenness, downBlink, horizontalBlendshapes?)` — a variante só íris usa a íris nos
+  dois eixos; a com blendshapes usa no horizontal o sinal de **maior amplitude calibrada** (`chooseHorizontal`:
+  `axisQuality` = menor lado ÷ amplitude mínima efetiva, empate → íris); `horizontalBlendshapes` guarda o eixo
+  `eyeLookIn/Out` medido. `weakSides()` = lados que a variante principal não reconhece (quem coleta refaz);
+  `weakSides(variante)` = o mesmo para cada variante (relatório das duas).
+  Medianas da abertura e do `eyeBlink` no centro (referência de olho
   fechado) e no alvo de baixo (piso da piscada longa; `NaN` em calibração antiga). Uma calibração **por
   orientação da tela** (quem guarda escolhe pela orientação; o neutro muda com a posição da câmera). `blendshapes` nulo
   se a coleta não teve blendshapes.
@@ -52,15 +60,42 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   `tsNanos`; só agregados em `result`.
 - `DirectionAccuracyTrial(seed, scoreBlendshapes, Config)` — teste de acerto (TK-033 simplificado): 5 alvos de cada
   direção embaralhados **sem o mesmo alvo duas vezes seguidas**, descanso no centro antes de cada um (2 s o primeiro,
-  1 s os demais), até 3 s por alvo. O alvo só aparece depois do descanso **e** de CENTRO estável por 0,3 s (todas as
-  variantes pontuadas); sem isso em 3 s extras, o alvo é descartado e repetido (`discarded`); com 10 descartes o teste
-  termina como `aborted` (resultado parcial). Acerto = direção calibrada igual ao alvo por 0,3 s sem interrupção; tempo
+  1 s os demais), até 3 s por alvo. O alvo só aparece depois do descanso **e** de centro estável por 0,3 s: `onFrame(..., centered)`
+  recebe o "centro" de quem chama — no lab, `CenterStabilityPolicy` (|h| e |v| **calibrados** < 0,35 na variante
+  principal); sem ele, CENTRO em todas as variantes pontuadas. Sem centro em 3 s extras = tentativa perdida; até 3
+  tentativas por alvo (`centerAttempt`; com `pauseForCenterPrompt` para em `HOLD` até `resumeAfterCenterPrompt()`, para o
+  aviso por voz); depois o alvo é **descartado** (`discarded`, `discardedByDirection`, fora do total) e o teste **segue**
+  — nunca encerra por descartes. Com `pauseBeforeTarget`, o centro estável leva a `CUE` (alvo já em `currentTarget`,
+  tempo parado) até `beginTargetAfterCue()`, para falar o lado antes; o tempo do alvo começa no quadro seguinte.
+  `finishedTargets`/`lastHit(variante)` servem ao bipe de acerto/erro. Acerto = direção calibrada igual ao alvo por 0,3 s sem interrupção; tempo
   até acertar inclui esses 0,3 s e a permanência de 150 ms do estimador. **Erro** = antes do acerto, direção errada
   (não centro) estável por 0,3 s — no máximo um por alvo e variante, guardando para onde foi lido. As duas variantes
   são pontuadas sobre os mesmos quadros e o alvo só avança quando todas acertaram ou deu o tempo; sem
   `scoreBlendshapes` a variante de blendshapes não é acompanhada. `results()` = acertos e erros (total, por direção do
-  alvo e "lido como") e tempo médio, por variante; só contadores em RAM.
+  alvo e "lido como") e tempo médio, por variante; `planned` (20) e `hitRateOverPlanned` contam descarte como não
+  acerto (`hitRate` = só sobre os válidos); só contadores em RAM.
 
+- `DirectionCalibrationCollector.Config.pacedByCaller` — cada alvo (e cada nova tentativa) espera `beginTarget()`
+  (`awaitingStart`), para falar a instrução antes de colher; `restartCurrentTarget()`; `redo(lado)` refaz só um lado
+  de uma coleta terminada e recalcula `result` (sem amostras: mantém a anterior, `lastRedoFailed`).
+- `GuidedOrientationProtocol(clock, output, seed, initialRotation, Config, order)` — roteiro guiado **retrato × paisagem**
+  por voz (L04): preparação → 1ª orientação de `order` (quem usa alterna retrato→paisagem / paisagem→retrato entre
+  execuções; avisa/espera orientação errada, rosto visível 1 s) → calibração por voz (lado fraco da variante principal
+  refeito até 2×; coleta que falha recomeça até `maxCalibrationRestarts` = 3 vezes, depois aviso por voz e a parte fica
+  **sem medida**, `OrientationResult.calibration = null`) → 20 alvos → 2ª orientação → recalibra → teste → fim.
+  **Alvos além da borda:** `GuidedPrompt.LookAt(lado)` pede o olhar para fora do celular (calibração e cada alvo do
+  teste, falado antes de o tempo do alvo correr, etapa `TRIAL_CUE`), seguido de `GuidedPrompt.ReturnToCenter`;
+  `displayTarget` = lado pedido (a tela desenha uma seta na borda) ou `CENTER` (ponto no meio da tela).
+  **Centro neutro:** o alvo só aparece com `CenterStabilityPolicy` satisfeita nas **duas** variantes pontuadas (nenhuma
+  decide sozinha); a fração dos quadros de descanso em que cada uma estava no centro sai em `centerFractionByVariant`.
+  Fala → `GuidedOutput.say(id, GuidedPrompt)`; quem fala chama `onSpeechDone(id, audible)`; **nenhuma coleta antes do
+  fim da fala + 300 ms** (fala travada conta como concluída em 30 s). `audible = false` (a cadeia caiu em texto + bipe)
+  numa etapa de coleta **pausa** (`pauseReason = NO_VOICE`): nunca se colhe com texto novo na tela. Bipes
+  `GuidedBeep { TARGET, HIT, MISS, END }`. **Qualquer giro** na calibração/teste (inclusive 90° ↔ 270°,
+  `Interrupted(flipped = true)`) interrompe e refaz a calibração da parte; `pause()`/`resume()` recomeçam o passo
+  atual (girou na pausa = refaz a calibração). `results`/`orientationFinished` = `OrientationResult` (só agregados:
+  lados fracos por variante, interrupções, pausas, pausas sem voz, recomeços, parte na ordem, medianas de `headZ`/yaw/pitch
+  em `headPose`). `TestOrientation`: retrato = 0°, paisagem = 90° ou 270°.
 - `LongBlinkDetector(calibration | neutralOpenness, neutralBlink, Config, downOpenness, downBlink)` (TK-035) — olhos
   fechados por ≥ `minHoldMillis`. Fechado = critério relativo ao neutro de `eyesClosed` **mais o piso do BAIXO
   calibrado** (olhar para baixo não pode virar piscada longa): abertura < `min(0,5 × neutro, 0,6 × BAIXO)`
