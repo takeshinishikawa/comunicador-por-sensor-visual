@@ -39,7 +39,7 @@ não leia a arquitetura inteira para uma tarefa.
 ## 5. Comandos
 ```bash
 ./gradlew allTests                  # testes JVM de todos os módulos incluídos
-./gradlew :lab:f0:assembleDebug     # APK do laboratório (precisa do Android SDK)
+./gradlew :lab:f0:assembleDebug     # APK do laboratório (precisa do Android SDK e de python3 ≥ 3.12 com venv: gera as vozes int8)
 scripts/test/check-permissions-test.sh   # teste do próprio script (fixtures)
 scripts/check-permissions           # manifesto mesclado x lista permitida (debug e release; precisa do SDK)
 ./gradlew :tools:replay:run --args="serie.ffs"   # replay de .ffs pelos componentes de :gaze (ferramenta JVM)

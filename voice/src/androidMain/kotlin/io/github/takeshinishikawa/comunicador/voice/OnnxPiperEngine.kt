@@ -26,8 +26,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
- * Motor A do spike (TK-049): voz Piper `pt_BR-faber-medium` num runner próprio sobre ONNX Runtime. Sem espeak-ng:
- * os IDs vêm do G2P de `:g2p` com o `phoneme_id_map` real do `.onnx.json` empacotado.
+ * Motor A do spike (TK-049): voz Piper medium pt_BR ([voice]: faber fp32 ou faber/cadu/jeff int8, ver
+ * [EmbeddedVoices]) num runner próprio sobre ONNX Runtime. Sem espeak-ng: os IDs vêm do G2P de `:g2p` com o
+ * `phoneme_id_map` real do `.onnx.json` empacotado da voz.
  *
  * Uma thread de síntese própria (fora da principal); sessão criada uma vez em [load]. Fala frase a frase: sintetiza
  * a 1ª frase inteira, começa a tocar e sintetiza as próximas enquanto toca, com um escritor de áudio à parte
@@ -38,6 +39,8 @@ class OnnxPiperEngine private constructor(
     private val model: PiperOnnxModel,
     private val frontend: PiperFrontend,
     val sampleRate: Int,
+    /** Voz carregada. */
+    val voice: EmbeddedVoice,
 ) : SpeechEngine, AutoCloseable {
     override val kind: EngineKind = EngineKind.EMBEDDED
 
@@ -187,9 +190,6 @@ class OnnxPiperEngine private constructor(
     }
 
     companion object {
-        const val MODEL_ASSET = "pt_BR-faber-medium.onnx"
-        const val CONFIG_ASSET = "pt_BR-faber-medium.onnx.json"
-        const val MODEL_CARD_ASSET = "pt_BR-faber-medium.MODEL_CARD.txt"
 
         private const val SENTENCE_SILENCE_MS = 200
         private const val NANOS_PER_MILLI = 1_000_000L
@@ -197,22 +197,27 @@ class OnnxPiperEngine private constructor(
         /**
          * Lê o `.onnx.json` e cria a sessão **direto do APK**: o `.onnx` é asset sem compressão (`noCompress`), então
          * é mapeado em memória (`openFd` + `FileChannel.map`, só leitura) e entregue ao ONNX Runtime como
-         * `ByteBuffer` — sem cópia de 63 MB para o armazenamento do app e sem cópia a validar (a integridade é a da
+         * `ByteBuffer` — sem cópia de 19–63 MB para o armazenamento do app e sem cópia a validar (a integridade é a da
          * assinatura do APK). Apaga a cópia deixada por versões anteriores do lab. Fora da thread principal. Lança
          * `IOException` (asset faltando ou comprimido), `OrtException` ou `IllegalArgumentException` se o modelo não
          * abrir (a cadeia segue sem o motor embutido). Cancelada no meio, fecha a sessão já criada (sem vazamento).
          */
-        suspend fun load(context: Context, threads: Int = 2, log: SafeLog? = null): OnnxPiperEngine {
+        suspend fun load(
+            context: Context,
+            threads: Int = 2,
+            log: SafeLog? = null,
+            voice: EmbeddedVoice = EmbeddedVoices.DEFAULT,
+        ): OnnxPiperEngine {
             // withContext descarta o resultado se o chamador for cancelado durante a carga: a sessão criada fica aqui
             // e é fechada no finally, a menos que seja entregue.
             var created: OnnxPiperEngine? = null
             try {
                 withContext(Dispatchers.IO) {
                     File(context.noBackupFilesDir, LEGACY_COPY_DIR).deleteRecursively()
-                    val json = context.assets.open(CONFIG_ASSET).use { it.readBytes().decodeToString() }
+                    val json = context.assets.open(voice.configAsset).use { it.readBytes().decodeToString() }
                     val config = PiperVoiceConfig.fromOnnxJson(json)
-                    val model = PiperOnnxModel(mapAsset(context, MODEL_ASSET), threads)
-                    created = OnnxPiperEngine(model, PiperFrontend(config, log = log), config.sampleRate)
+                    val model = PiperOnnxModel(mapAsset(context, voice.modelAsset), threads)
+                    created = OnnxPiperEngine(model, PiperFrontend(config, log = log), config.sampleRate, voice)
                 }
                 currentCoroutineContext().ensureActive()
                 val engine = checkNotNull(created)
@@ -223,9 +228,9 @@ class OnnxPiperEngine private constructor(
             }
         }
 
-        /** Texto do MODEL_CARD da voz (créditos), ou `null` se faltar. */
-        fun readModelCard(context: Context): String? =
-            runCatching { context.assets.open(MODEL_CARD_ASSET).use { it.readBytes().decodeToString() } }.getOrNull()
+        /** Texto do MODEL_CARD da [voice] (créditos), ou `null` se faltar. */
+        fun readModelCard(context: Context, voice: EmbeddedVoice = EmbeddedVoices.DEFAULT): String? =
+            runCatching { context.assets.open(voice.modelCardAsset).use { it.readBytes().decodeToString() } }.getOrNull()
 
         // Mapeamento só leitura do trecho do APK que contém o asset (precisa estar sem compressão; senão openFd lança
         // FileNotFoundException). O mapeamento continua válido depois de fechar o descritor.

@@ -51,10 +51,13 @@ import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
 import io.github.takeshinishikawa.comunicador.core.port.SpeechResult
 import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
+import io.github.takeshinishikawa.comunicador.voice.EmbeddedVoices
 import io.github.takeshinishikawa.comunicador.voice.EngineKind
 import io.github.takeshinishikawa.comunicador.voice.OnnxPiperEngine
 import io.github.takeshinishikawa.comunicador.voice.SpeechOrchestrator
 import io.github.takeshinishikawa.comunicador.voice.SystemTtsEngine
+import io.github.takeshinishikawa.comunicador.voice.SystemVoiceStatus
+import io.github.takeshinishikawa.comunicador.voice.speechChainOrder
 import io.github.takeshinishikawa.comunicador.voice.TextBeepEngine
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -68,7 +71,8 @@ internal val STANDARD_PHRASES = listOf("Sim", "Não", "Estou com dor", "Quero á
 private val THREAD_OPTIONS = listOf(1, 2, 4)
 
 /**
- * Spike de voz (TK-051): fala um texto pela cadeia "nunca mudo" (embutido → TTS do sistema → texto + bipe) e mostra
+ * Spike de voz (TK-051, L07b): fala um texto pela cadeia "nunca mudo" (voz do sistema pt-BR offline → embutida →
+ * texto + bipe; sem voz do sistema offline, embutida → texto + bipe) e mostra
  * qual motor falou, tempo até a 1ª amostra audível, síntese, RTF e memória (PSS), com a câmera + Face Landmarker
  * ligados ou não (interruptor) para medir o efeito da carga. Nada é gravado; o texto digitado só aparece na tela.
  */
@@ -83,9 +87,13 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
     }
 
     var threads by remember { mutableStateOf(2) }
+    var voice by remember { mutableStateOf(LabEmbeddedVoices.selected(context)) }
     var embedded by remember { mutableStateOf<OnnxPiperEngine?>(null) }
     var loadInfo by remember { mutableStateOf("Carregando voz embutida…") }
-    val system = remember { SystemTtsEngine(context) }
+    // Recriado por "Verificar de novo" (o motor do sistema só lê as vozes ao iniciar).
+    var system by remember { mutableStateOf(SystemTtsEngine(context)) }
+    var systemStatus by remember { mutableStateOf<SystemVoiceStatus?>(null) }
+    var systemChecked by remember { mutableStateOf(false) }
     var shownText by remember { mutableStateOf<String?>(null) }
     val beep = remember { TextBeepEngine { shownText = it } }
     var useEmbedded by remember { mutableStateOf(true) }
@@ -112,7 +120,9 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
         report = "Exportando WAVs…"
         scope.launch {
             report = try {
-                val n = WavExporter.export(context, uri, embedded, system.takeIf { it.awaitReady() })
+                val n = WavExporter.export(context, uri, embedded, EmbeddedVoices.ALL, system.takeIf { it.awaitReady() }) { done, total ->
+                    report = "Exportando WAVs… voz $done de $total"
+                }
                 "Exportados $n WAVs (nomes cegos) + ${WavExporter.KEY_FILE}. Não mostre a chave aos ouvintes."
             } catch (e: CancellationException) {
                 throw e
@@ -124,36 +134,43 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
         }
     }
 
+    DisposableEffect(system) {
+        val current = system
+        onDispose { current.close() }
+    }
     DisposableEffect(Unit) {
-        onDispose {
-            embedded?.close()
-            system.close()
-        }
+        onDispose { embedded?.close() }
+    }
+    LaunchedEffect(system) {
+        systemChecked = false
+        systemStatus = system.awaitStatus()
+        systemChecked = true
     }
 
     // Carrega (ou recarrega ao trocar o nº de threads) a sessão ONNX, com 1ª inferência fria medida à parte.
     // Trocar o nº de threads no meio da carga cancela este efeito: `load` fecha a sessão que criou se for cancelado, e
     // uma sessão já carregada mas ainda não entregue (cancelada no aquecimento) é fechada no finally.
-    LaunchedEffect(threads) {
+    LaunchedEffect(threads, voice) {
         embedded?.close()
         embedded = null
-        loadInfo = "Carregando voz embutida ($threads threads)…"
+        loadInfo = "Carregando voz embutida ${voice.label} ($threads threads)…"
         var pending: OnnxPiperEngine? = null
         try {
             val pssBefore = pssMb()
             val t0 = System.nanoTime()
-            pending = OnnxPiperEngine.load(context.applicationContext, threads)
+            pending = OnnxPiperEngine.load(context.applicationContext, threads, voice = voice)
             val loadMs = (System.nanoTime() - t0) / 1_000_000
             val warmMs = pending.warmUp()
             embedded = pending
             val engine = pending
             pending = null
-            loadInfo = "Voz embutida pronta: carga $loadMs ms · 1ª inferência (fria) $warmMs ms · " +
+            loadInfo = "Voz embutida ${engine.voice.label} pronta (${assetMb(context, engine.voice.modelAsset)} MB): " +
+                "carga $loadMs ms · 1ª inferência (fria) $warmMs ms · " +
                 "PSS ${pssBefore} → ${pssMb()} MB · $threads threads · ${engine.sampleRate} Hz"
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            loadInfo = "Voz embutida INDISPONÍVEL (${e.javaClass.simpleName}); a cadeia segue sem ela."
+            loadInfo = "Voz embutida ${voice.label} INDISPONÍVEL (${e.javaClass.simpleName}); a cadeia segue sem ela."
         } finally {
             pending?.close()
         }
@@ -176,8 +193,13 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
         if (phrase.isBlank() || busy) return
         busy = true
         shownText = null
-        val engines = listOfNotNull(embedded?.takeIf { useEmbedded }, system.takeIf { useSystem }, beep)
-        val orchestrator = SpeechOrchestrator(engines, Clock { System.nanoTime() })
+        val orchestrator = labSpeechChain(
+            system = system.takeIf { useSystem },
+            systemOffline = systemStatus?.usable == true,
+            embedded = embedded?.takeIf { useEmbedded },
+            beep = beep,
+            clock = Clock { System.nanoTime() },
+        )
         chain = orchestrator
         scope.launch {
             try {
@@ -194,6 +216,7 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
                 }
                 val stats = embedded?.lastStats
                 if (out.spokenBy == EngineKind.EMBEDDED && stats != null) {
+                    lines += "Voz embutida: ${embedded?.voice?.label}"
                     lines += "Síntese: 1ª frase ${stats.firstSentenceSynthMillis} ms · total ${stats.synthMillis} ms · " +
                         "áudio ${stats.audioMillis} ms · RTF ${"%.2f".format(Locale.ROOT, stats.rtf)} · " +
                         "${stats.sentences} frase(s) · ${stats.threads} threads"
@@ -219,6 +242,28 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
     ) {
         Text("Spike de voz (motor A: Piper + ONNX Runtime)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Text(loadInfo, fontSize = 13.sp)
+        Text(if (systemChecked) describeSystemVoice(systemStatus) else "Voz do sistema: verificando…", fontSize = 13.sp)
+        Text("Cadeia ativa: " + activeChainLabel(useSystem && systemStatus?.usable == true, useEmbedded && embedded != null), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { openTtsSettings(context) }) { Text("Configurar voz do sistema") }
+            OutlinedButton(onClick = { system = SystemTtsEngine(context) }, enabled = !busy) { Text("Verificar de novo") }
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Voz embutida:")
+            EmbeddedVoices.ALL.forEach { v ->
+                if (v == voice) Button(onClick = {}, enabled = !busy) { Text(v.label) }
+                else OutlinedButton(onClick = { voice = v; LabEmbeddedVoices.select(context, v) }, enabled = !busy) { Text(v.label) }
+            }
+        }
+        Text(
+            "int8 = compacta (≈ 19 MB, gerada no build); fp32 = como publicada (63 MB). Compare a mesma frase nas quatro; " +
+                "a escolhida vale também para o teste guiado (reserva da voz do sistema).",
+            fontSize = 12.sp,
+        )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Threads:")
             THREAD_OPTIONS.forEach { n ->
@@ -235,7 +280,9 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
             OutlinedButton(onClick = { chain?.stop() }, enabled = busy) { Text("Parar") }
             OutlinedButton(onClick = { showCredits = true }) { Text("Créditos") }
         }
-        OutlinedButton(onClick = { exportFolder.launch(null) }, enabled = !busy) { Text("Exportar WAVs das frases-padrão (teste cego)") }
+        OutlinedButton(onClick = { exportFolder.launch(null) }, enabled = !busy) {
+            Text("Exportar WAVs das frases-padrão (teste cego: 4 vozes embutidas + sistema)")
+        }
         embedded?.let { e ->
             if (text.isNotBlank()) Text("Fonemas: ${e.phonemize(text)}", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         }
@@ -258,14 +305,17 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
             }
         }
         cameraError?.let { Text(it) }
-        Text("Testar a cadeia (desligue motores para forçar o próximo):", fontSize = 13.sp)
+        Text("Testar a cadeia (desligue motores para forçar o próximo; a voz do sistema só entra se for offline):", fontSize = 13.sp)
         LabeledSwitch("Motor embutido", useEmbedded, enabled = !busy) { useEmbedded = it }
         LabeledSwitch("Voz do sistema", useSystem, enabled = !busy) { useSystem = it }
         Text("Último recurso sempre ativo: texto em destaque + bipe.", fontSize = 13.sp)
     }
 
     if (showCredits) {
-        val card = remember { OnnxPiperEngine.readModelCard(context) }
+        val cards = remember {
+            listOf("faber" to EmbeddedVoices.FABER_FP32, "cadu" to EmbeddedVoices.CADU_INT8, "jeff" to EmbeddedVoices.JEFF_INT8)
+                .map { (name, v) -> name to OnnxPiperEngine.readModelCard(context, v) }
+        }
         AlertDialog(
             onDismissRequest = { showCredits = false },
             confirmButton = { TextButton(onClick = { showCredits = false }) { Text("Fechar") } },
@@ -279,8 +329,10 @@ fun VoiceScreen(lifecycleOwner: LifecycleOwner) {
                     }
                     Text("\nONNX Runtime — licença (texto integral):", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text(ONNX_RUNTIME_LICENSE, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                    Text("\nMODEL_CARD da voz (como publicado):", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text(card ?: "(MODEL_CARD não encontrado no APK)", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    cards.forEach { (name, card) ->
+                        Text("\nMODEL_CARD da voz $name (como publicado):", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(card ?: "(MODEL_CARD não encontrado no APK)", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    }
                 }
             },
         )
@@ -303,18 +355,28 @@ private fun LabeledSwitch(label: String, checked: Boolean, enabled: Boolean = tr
     }
 }
 
+private fun activeChainLabel(systemOffline: Boolean, embedded: Boolean): String =
+    speechChainOrder(systemOffline, embedded).joinToString(" → ") { kind ->
+        if (kind == EngineKind.SYSTEM_TTS) "SISTEMA (offline)" else label(kind)
+    }
+
 private fun label(kind: EngineKind): String = when (kind) {
     EngineKind.EMBEDDED -> "EMBUTIDO"
     EngineKind.SYSTEM_TTS -> "SISTEMA"
     EngineKind.TEXT_AND_BEEP -> "TEXTO+BIPE"
 }
 
+/** Tamanho do asset (sem compressão no APK), em MB; `?` se não der para ler. */
+private fun assetMb(context: Context, name: String): String =
+    runCatching { context.assets.openFd(name).use { "%.1f".format(Locale.ROOT, it.length / 1_000_000.0) } }.getOrDefault("?")
+
 /** PSS total do processo, em MB (aproximado; `Debug.getPss` leva alguns ms). */
 private fun pssMb(): Long = Debug.getPss() / 1024
 
-private const val CREDITS = """Voz embutida: Piper pt_BR-faber-medium (repositório rhasspy/piper-voices, MIT).
-Dataset de fala faber: CC0 (OHF-Voice, voice-datasets).
-O modelo é um ajuste fino (fine-tune) da voz base hifi_tts_92 (leitora 92 do Hi-Fi TTS, Cori Samuel), treinada no Hi-Fi TTS — Bakhturina et al., OpenSLR SLR109 — licença CC BY 4.0 (exige atribuição).
+private const val CREDITS = """Vozes embutidas: Piper pt_BR-faber-medium, pt_BR-cadu-medium e pt_BR-jeff-medium (repositório rhasspy/piper-voices, MIT). As versões int8 foram geradas a partir das originais por quantização dinâmica no build deste projeto (modificadas).
+Datasets de fala faber, cadu e jeff: CC0 (OHF-Voice, voice-datasets).
+faber é um ajuste fino (fine-tune) da voz base hifi_tts_92 (leitora 92 do Hi-Fi TTS, Cori Samuel), treinada no Hi-Fi TTS — Bakhturina et al., OpenSLR SLR109 — licença CC BY 4.0 (exige atribuição).
+cadu e jeff são ajustes finos da voz base rdh (nl_BE, um locutor flamengo), CC0.
 Licença do Hi-Fi TTS (CC BY 4.0) e página do conjunto de dados nos links abaixo.
 Motor: ONNX Runtime 1.28.0, Copyright (c) Microsoft Corporation, licença MIT (texto integral abaixo). Pronúncia: G2P próprio deste projeto (sem espeak-ng).
 Rastreamento: MediaPipe Face Landmarker (Google), Apache-2.0.

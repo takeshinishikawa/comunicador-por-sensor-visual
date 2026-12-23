@@ -1,5 +1,7 @@
 import java.net.URI
 import java.security.MessageDigest
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 plugins {
     // AGP 9 traz Kotlin embutido: não aplicar org.jetbrains.kotlin.android.
@@ -144,39 +146,206 @@ val downloadFaceLandmarkerModel = tasks.register<DownloadVerifiedAsset>("downloa
     outputDir.set(layout.buildDirectory.dir("generated/mediapipe-model"))
 }
 
-// --- Voz Piper pt_BR-faber-medium (TK-048) ------------------------------------------------------------------------
+// --- Vozes Piper pt_BR (TK-048, L07b) -------------------------------------------------------------------------------
 // Do repositório oficial rhasspy/piper-voices (Hugging Face), fixado num commit (URL imutável) e com SHA-256 conferido.
-// Entra como asset; nunca versionada (.gitignore) e nunca baixada pelo app. A F0 começa com a medium oficial (fp32, como
-// publicada, 63.221.984 bytes): não existe int8 pronta no repositório oficial — quantização fica para tarefa posterior.
-// Licenças e atribuição (Hi-Fi TTS, CC BY 4.0) em THIRD_PARTY.md; o MODEL_CARD vai junto como asset para os créditos.
-// Para atualizar: trocar a revisão e os três SHA-256 (o LFS do Hugging Face informa o SHA-256 do .onnx).
+// Entram como asset; nunca versionadas (.gitignore) e nunca baixadas pelo app. As três (faber, cadu, jeff) têm o mesmo
+// .onnx.json (phoneme_type espeak, 166 IDs iguais, 22.050 Hz, 1 locutor) e o mesmo tamanho (63.221.984 bytes, fp32).
+// - faber: fp32 como publicada (referência) + int8.
+// - cadu, jeff: só int8 (o fp32 é baixado só como entrada da quantização; não vai para o APK).
+// int8 = quantização dinâmica (pesos uint8) feita AQUI, no build, por scripts/voice/quantize_piper_int8.py num venv com
+// versões fixadas por hash (scripts/voice/requirements-quant.txt; onnxruntime 1.28.0, a mesma do AAR). O resultado é
+// determinístico e o SHA-256 da saída é conferido (falha se mudar; -Pvoice.int8.allowHashMismatch=true só avisa, para
+// outra plataforma de build, e é recusada com CI=true). Precisa de python3 ≥ 3.12 com venv (Linux/macOS).
+// Licenças e atribuição (Hi-Fi TTS, CC BY 4.0, só faber; cadu/jeff base rdh CC0) em THIRD_PARTY.md; os MODEL_CARDs vão
+// junto como asset para os créditos. Para atualizar: trocar a revisão e os SHA-256 (o LFS do Hugging Face informa o do
+// .onnx; o da int8 sai no log desta tarefa).
 val piperVoicesRevision = "97f2183611472245675bc257b5849a85ad0e853e"
-val piperVoiceBaseUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/$piperVoicesRevision/pt/pt_BR/faber/medium"
 
-val downloadPiperVoiceModel = tasks.register<DownloadVerifiedAsset>("downloadPiperVoiceModel") {
-    url.set("$piperVoiceBaseUrl/pt_BR-faber-medium.onnx")
-    sha256.set("75e913eb463db0b6ac7ddf68d3e4c9ac19ace36dc3b710a81039b448352b8ffc")
-    fileName.set("pt_BR-faber-medium.onnx")
-    outputDir.set(layout.buildDirectory.dir("generated/piper-voice/model"))
+/** Uma voz pt_BR medium: SHA-256 do .onnx fp32, do .onnx.json, do MODEL_CARD e da int8 gerada; se o fp32 vai ao APK. */
+data class PiperVoiceSpec(
+    val name: String,
+    val onnxSha256: String,
+    val configSha256: String,
+    val cardSha256: String,
+    val int8Sha256: String,
+    val packFp32: Boolean,
+)
+
+val piperVoices = listOf(
+    PiperVoiceSpec(
+        name = "faber",
+        onnxSha256 = "75e913eb463db0b6ac7ddf68d3e4c9ac19ace36dc3b710a81039b448352b8ffc",
+        configSha256 = "6b6801319e5a70aa4d75c63343515f55d1cd671ecd1ac511586bc16216812261",
+        cardSha256 = "a99caaa7e04fea58294ba4dea46a7ba07fa1f7902c6dff65b6ea2be0e98c5132",
+        int8Sha256 = "e2be5985ecec47ddd0d4d88aa42b4080a14d6b8b6f70f9c118db8ad3893f350a",
+        packFp32 = true,
+    ),
+    PiperVoiceSpec(
+        name = "cadu",
+        onnxSha256 = "d5a662e3f606d5a49dd29ba9ce90c304ae45dd9543f8b0c773bcb0de282499de",
+        configSha256 = "28c27ae86debf5e304176c5be533bbb3a483e456f42272eeb7dbfede48dae741",
+        cardSha256 = "ccd97b4369f50e6fba3a4fb730643ef2675f87b43c5d22298404c58f8204a375",
+        int8Sha256 = "73049f90b7abfec57a0bbb15ef74fcafdef7716de711b12b1a1058b620fcaddb",
+        packFp32 = false,
+    ),
+    PiperVoiceSpec(
+        name = "jeff",
+        onnxSha256 = "82ddcdb01a0342f078bd89ce2815eda27185818d15e15f06fb9a72ac3bce94e1",
+        configSha256 = "8dc6e33760a02bc217ae83f8a8ede973c08b0e46c240f48f7f9fb9f0dbe45e0b",
+        cardSha256 = "a81ea309434fe2fa23ed89c8ae270bc8aa40908b14e182fae54c021cc368f7a8",
+        int8Sha256 = "5843075ae8e6689e2e41387b5ed3ed5b75645a998dd54b64f1072d4168caef04",
+        packFp32 = false,
+    ),
+)
+
+/**
+ * Cria um venv com as ferramentas da quantização, instaladas só de wheels com hash conferido (`--require-hashes`).
+ * Saída: o venv + um marcador; as tarefas de quantização dependem do marcador (não varrem o venv inteiro).
+ */
+abstract class PrepareVoiceQuantVenv : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val requirements: RegularFileProperty
+    @get:Input abstract val python: Property<String>
+    @get:Internal abstract val venvDir: DirectoryProperty
+    @get:OutputFile abstract val marker: RegularFileProperty
+    @get:Inject abstract val exec: ExecOperations
+
+    @TaskAction
+    fun prepare() {
+        val dir = venvDir.get().asFile
+        dir.deleteRecursively()
+        try {
+            exec.exec { commandLine(python.get(), "-m", "venv", dir.absolutePath) }
+        } catch (e: Exception) {
+            throw GradleException(
+                "Não consegui criar o venv da quantização int8 das vozes com '${python.get()}' (precisa de Python ≥ 3.12 " +
+                    "com venv; outro executável: -Pvoice.python=/caminho/python3).",
+                e,
+            )
+        }
+        exec.exec {
+            commandLine(
+                dir.resolve("bin/python").absolutePath, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+                "--require-hashes", "--only-binary=:all:", "--no-deps", "-r", requirements.get().asFile.absolutePath,
+            )
+        }
+        marker.get().asFile.writeText(requirements.get().asFile.readText())
+    }
 }
-val downloadPiperVoiceConfig = tasks.register<DownloadVerifiedAsset>("downloadPiperVoiceConfig") {
-    url.set("$piperVoiceBaseUrl/pt_BR-faber-medium.onnx.json")
-    sha256.set("6b6801319e5a70aa4d75c63343515f55d1cd671ecd1ac511586bc16216812261")
-    fileName.set("pt_BR-faber-medium.onnx.json")
-    outputDir.set(layout.buildDirectory.dir("generated/piper-voice/config"))
+
+/** Gera `<saída>/[outputName]` (int8) a partir do fp32 baixado e confere o SHA-256 ([expectedSha256]). */
+abstract class QuantizePiperVoice : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val sourceModel: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val script: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val venvMarker: RegularFileProperty
+    @get:Internal abstract val venvDir: DirectoryProperty
+    @get:Input abstract val outputName: Property<String>
+    @get:Input abstract val expectedSha256: Property<String>
+    @get:Input abstract val allowHashMismatch: Property<Boolean>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val exec: ExecOperations
+
+    @TaskAction
+    fun quantize() {
+        val dir = outputDir.get().asFile.apply { mkdirs() }
+        val target = dir.resolve(outputName.get())
+        val part = dir.resolve(outputName.get() + ".part.onnx")
+        part.delete()
+        exec.exec {
+            commandLine(
+                venvDir.get().asFile.resolve("bin/python").absolutePath, "-I", script.get().asFile.absolutePath,
+                sourceModel.get().asFile.absolutePath, part.absolutePath,
+            )
+        }
+        val actual = sha256Of(part)
+        val expected = expectedSha256.get().lowercase()
+        if (actual != expected) {
+            val msg = "SHA-256 da int8 ${outputName.get()} não confere: esperado $expected, obtido $actual " +
+                "(${part.length()} bytes). Mesma entrada e mesmas versões deveriam dar o mesmo arquivo."
+            // Na CI a flag é recusada: lá o hash tem de bater (senão o APK publicado leva uma int8 não conferida).
+            val onCi = System.getenv("CI").equals("true", ignoreCase = true)
+            if (!allowHashMismatch.get() || onCi) {
+                part.delete()
+                throw GradleException(
+                    if (onCi) "$msg Na CI (CI=true) -Pvoice.int8.allowHashMismatch não vale: atualize o SHA-256 esperado."
+                    else "$msg Em outra plataforma de build, -Pvoice.int8.allowHashMismatch=true só avisa.",
+                )
+            }
+            logger.warn("AVISO: $msg")
+        }
+        target.delete()
+        if (!part.renameTo(target)) throw GradleException("não consegui mover ${part.name}")
+        logger.lifecycle("int8 ${outputName.get()}: ${target.length()} bytes, sha256=$actual")
+    }
+
+    private fun sha256Of(file: java.io.File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 }
-val downloadPiperVoiceModelCard = tasks.register<DownloadVerifiedAsset>("downloadPiperVoiceModelCard") {
-    url.set("$piperVoiceBaseUrl/MODEL_CARD")
-    sha256.set("a99caaa7e04fea58294ba4dea46a7ba07fa1f7902c6dff65b6ea2be0e98c5132")
-    fileName.set("pt_BR-faber-medium.MODEL_CARD.txt")
-    outputDir.set(layout.buildDirectory.dir("generated/piper-voice/card"))
+
+val voiceQuantVenvDir = layout.buildDirectory.dir("voice-quant/venv")
+val prepareVoiceQuantVenv = tasks.register<PrepareVoiceQuantVenv>("prepareVoiceQuantVenv") {
+    requirements.set(rootProject.layout.projectDirectory.file("scripts/voice/requirements-quant.txt"))
+    python.set(providers.gradleProperty("voice.python").orElse("python3"))
+    venvDir.set(voiceQuantVenvDir)
+    marker.set(layout.buildDirectory.file("voice-quant/venv.ready"))
+}
+val allowInt8HashMismatch = providers.gradleProperty("voice.int8.allowHashMismatch").map { it.toBoolean() }.orElse(false)
+
+// Tarefas cujos diretórios entram como assets: modelo fp32 empacotado, .onnx.json e MODEL_CARD (downloads) e int8.
+val piperVoiceDownloadAssets = mutableListOf<TaskProvider<DownloadVerifiedAsset>>()
+val piperVoiceInt8Assets = mutableListOf<TaskProvider<QuantizePiperVoice>>()
+
+piperVoices.forEach { v ->
+    val cap = v.name.replaceFirstChar { it.uppercase() }
+    val base = "https://huggingface.co/rhasspy/piper-voices/resolve/$piperVoicesRevision/pt/pt_BR/${v.name}/medium"
+    val stem = "pt_BR-${v.name}-medium"
+    val model = tasks.register<DownloadVerifiedAsset>("downloadPiperVoice${cap}Model") {
+        url.set("$base/$stem.onnx")
+        sha256.set(v.onnxSha256)
+        fileName.set("$stem.onnx")
+        outputDir.set(layout.buildDirectory.dir("generated/piper-voice/${v.name}/model"))
+    }
+    val config = tasks.register<DownloadVerifiedAsset>("downloadPiperVoice${cap}Config") {
+        url.set("$base/$stem.onnx.json")
+        sha256.set(v.configSha256)
+        fileName.set("$stem.onnx.json")
+        outputDir.set(layout.buildDirectory.dir("generated/piper-voice/${v.name}/config"))
+    }
+    val card = tasks.register<DownloadVerifiedAsset>("downloadPiperVoice${cap}ModelCard") {
+        url.set("$base/MODEL_CARD")
+        sha256.set(v.cardSha256)
+        fileName.set("$stem.MODEL_CARD.txt")
+        outputDir.set(layout.buildDirectory.dir("generated/piper-voice/${v.name}/card"))
+    }
+    val int8 = tasks.register<QuantizePiperVoice>("quantizePiperVoice${cap}Int8") {
+        sourceModel.set(model.flatMap { it.outputDir.file("$stem.onnx") })
+        script.set(rootProject.layout.projectDirectory.file("scripts/voice/quantize_piper_int8.py"))
+        venvMarker.set(prepareVoiceQuantVenv.flatMap { it.marker })
+        venvDir.set(voiceQuantVenvDir)
+        outputName.set("$stem.int8.onnx")
+        expectedSha256.set(v.int8Sha256)
+        allowHashMismatch.set(allowInt8HashMismatch)
+        outputDir.set(layout.buildDirectory.dir("generated/piper-voice/${v.name}/int8"))
+    }
+    if (v.packFp32) piperVoiceDownloadAssets += model
+    piperVoiceDownloadAssets += listOf(config, card)
+    piperVoiceInt8Assets += int8
 }
 
 androidComponents {
     onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(downloadFaceLandmarkerModel, DownloadVerifiedAsset::outputDir)
-        variant.sources.assets?.addGeneratedSourceDirectory(downloadPiperVoiceModel, DownloadVerifiedAsset::outputDir)
-        variant.sources.assets?.addGeneratedSourceDirectory(downloadPiperVoiceConfig, DownloadVerifiedAsset::outputDir)
-        variant.sources.assets?.addGeneratedSourceDirectory(downloadPiperVoiceModelCard, DownloadVerifiedAsset::outputDir)
+        val assets = variant.sources.assets ?: return@onVariants
+        assets.addGeneratedSourceDirectory(downloadFaceLandmarkerModel, DownloadVerifiedAsset::outputDir)
+        piperVoiceDownloadAssets.forEach { assets.addGeneratedSourceDirectory(it, DownloadVerifiedAsset::outputDir) }
+        piperVoiceInt8Assets.forEach { assets.addGeneratedSourceDirectory(it, QuantizePiperVoice::outputDir) }
     }
 }

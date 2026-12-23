@@ -9,3 +9,22 @@ com versões e licenças, está em THIRD_PARTY.md.
 --------------------------------------------------------------------------------
 (Nenhum componente com NOTICE próprio incluído ainda. Ao adicionar, por exemplo,
 Project Gameface, MediaPipe ou sherpa-onnx, copie aqui o NOTICE do componente.)
+
+--------------------------------------------------------------------------------
+Vozes embutidas (dados/modelos, arquivos separados; ver THIRD_PARTY.md)
+
+Vozes Piper pt_BR-faber-medium, pt_BR-cadu-medium e pt_BR-jeff-medium, do
+repositório rhasspy/piper-voices (licença MIT do repositório). Datasets de fala
+faber, cadu e jeff: CC0 (OHF-Voice, voice-datasets).
+
+pt_BR-faber-medium é um ajuste fino (fine-tune) da voz base hifi_tts_92, treinada
+no Hi-Fi TTS (Bakhturina et al., OpenSLR SLR109, leitora 92, Cori Samuel), licença
+Creative Commons Attribution 4.0 (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/ — https://www.openslr.org/109/
+
+pt_BR-cadu-medium e pt_BR-jeff-medium são ajustes finos da voz base rdh (nl_BE),
+CC0.
+
+Modificação: as versões int8 destas vozes foram geradas a partir das originais por
+quantização dinâmica (ONNX Runtime) no build deste projeto. A versão fp32 da faber
+é a original, sem modificação.

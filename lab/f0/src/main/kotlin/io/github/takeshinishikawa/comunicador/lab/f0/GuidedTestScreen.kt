@@ -1,7 +1,6 @@
 package io.github.takeshinishikawa.comunicador.lab.f0
 
 import android.content.Context
-import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
 import androidx.activity.compose.BackHandler
@@ -134,27 +133,59 @@ internal class GuidedSession(
     private val toneGenerator: ToneGenerator? = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, TONE_VOLUME) }.getOrNull()
     private var closed = false
 
-    /** Carrega a voz embutida (até 20 s); sem ela, a cadeia segue com a voz do sistema. */
+    private var systemOffline = false
+    private var systemLine = "Voz do sistema: verificando…"
+    private var embeddedLine = "Voz embutida: carregando…"
+
+    /**
+     * Prepara a cadeia do L07b: voz do sistema pt-BR **offline** primeiro (se houver), voz embutida de reserva, texto +
+     * bipe por último. Com voz do sistema offline, Começar libera logo e a embutida carrega em seguida (até 20 s); sem
+     * ela, espera a embutida como antes.
+     */
     suspend fun prepare() {
+        val status = system.awaitStatus()
+        systemOffline = status?.usable == true
+        systemLine = describeSystemVoice(status)
+        if (closed) return
+        if (systemOffline) {
+            chain = labSpeechChain(system, true, null, textBeep, clock)
+            voiceReady = true
+        }
+        updateVoiceStatus()
         var loaded: OnnxPiperEngine? = null
         try {
             loaded = withTimeoutOrNull(VOICE_LOAD_TIMEOUT_MILLIS) {
-                OnnxPiperEngine.load(context.applicationContext, VOICE_THREADS).also { it.warmUp() }
+                OnnxPiperEngine.load(context.applicationContext, VOICE_THREADS, voice = LabEmbeddedVoices.selected(context))
+                    .also { it.warmUp() }
             }
-            voiceStatus = if (loaded != null) "Voz embutida pronta." else "Voz embutida demorou: usando a voz do sistema."
+            embeddedLine = if (loaded != null) {
+                "Voz embutida pronta (${loaded.voice.label}, reserva; troque em Lab F0 · Voz)."
+            } else {
+                "Voz embutida demorou: fica fora."
+            }
         } catch (e: CancellationException) {
             loaded?.close()
             throw e
         } catch (e: Exception) {
-            voiceStatus = "Voz embutida indisponível (${e.javaClass.simpleName}): usando a voz do sistema."
+            embeddedLine = "Voz embutida indisponível (${e.javaClass.simpleName})."
         }
         if (closed) {
             loaded?.close()
             return
         }
         embedded = loaded
-        chain = SpeechOrchestrator(listOfNotNull(loaded, system, textBeep), clock)
+        chain = labSpeechChain(system, systemOffline, loaded, textBeep, clock)
         voiceReady = true
+        updateVoiceStatus()
+    }
+
+    private fun updateVoiceStatus() {
+        val first = when {
+            systemOffline -> "Fala: voz do sistema (offline)."
+            embedded != null -> "Fala: voz embutida."
+            else -> "Fala: ainda sem voz."
+        }
+        voiceStatus = "$first\n$systemLine\n$embeddedLine"
     }
 
     /** Toca os bipes em fila, um depois do outro (acerto seguido de fim não se atropelam). */
@@ -203,10 +234,13 @@ internal class GuidedSession(
             val old = system
             val fresh = SystemTtsEngine(context)
             system = fresh
-            chain = SpeechOrchestrator(listOfNotNull(embedded, fresh, textBeep), clock)
             old.close()
             scope.launch {
-                fresh.awaitReady()
+                val status = fresh.awaitStatus()
+                systemOffline = status?.usable == true
+                systemLine = describeSystemVoice(status)
+                chain = labSpeechChain(fresh, systemOffline, embedded, textBeep, clock)
+                updateVoiceStatus()
                 protocol.resume()
                 refresh()
             }
@@ -219,7 +253,7 @@ internal class GuidedSession(
     override fun say(id: Int, prompt: GuidedPrompt) {
         speechJob?.cancel()
         fallbackText = null
-        val orchestrator = chain ?: SpeechOrchestrator(listOf(system, textBeep), clock).also { chain = it }
+        val orchestrator = chain ?: labSpeechChain(system, systemOffline, embedded, textBeep, clock).also { chain = it }
         speechJob = scope.launch {
             val outcome = orchestrator.speakDetailed(promptText(prompt))
             // Só voz conta como ouvida; texto + bipe numa etapa de coleta pausa o roteiro (a pessoa teria de ler).
@@ -403,10 +437,12 @@ private fun PausePanel(noVoice: Boolean, onResume: () -> Unit, onExit: () -> Uni
         ) {
             if (noVoice) {
                 Label("Sem voz", size = 26, bold = true)
-                Label("Sem voz: ative a voz do sistema e toque para continuar. O teste não segue sem voz, para você não precisar ler.")
-                OutlinedButton(onClick = {
-                    runCatching { context.startActivity(Intent(TTS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }) { Text("Abrir voz do sistema") }
+                Label(
+                    "Sem voz: instale uma voz Português (Brasil) offline no sistema e toque para continuar. " +
+                        "O teste não segue sem voz, para você não precisar ler. Voz que só funciona com internet não é usada.",
+                )
+                Label(SETUP_HINT, color = Color(0xFFBBBBBB))
+                OutlinedButton(onClick = { openTtsSettings(context) }) { Text("Abrir voz do sistema") }
             } else {
                 Label("Pausado", size = 26, bold = true)
             }
@@ -612,5 +648,4 @@ private val DOT: Dp = 56.dp
 
 private val ARROW: Dp = 96.dp
 private val ARROW_MARGIN: Dp = 4.dp
-private const val TTS_SETTINGS = "com.android.settings.TTS_SETTINGS"
 private const val TICK_MILLIS = 50L
