@@ -15,7 +15,7 @@ calibrado ou fixo), neutro (com MAD)/extremos de cada eixo (com aviso `FRACO` em
 efetivo, que considera o ruído do neutro) e a ficha do aparelho (TK-038).
 A direção grande (canto superior direito) é a da variante principal: blendshapes quando calibrados, senão só íris.
 Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (TK-039, ver abaixo). Botão
-**Benchmark** (TK-039) e **Sessão longa** (TK-041). Fica para depois: menu de experimentos, `GRAVADOR_FFS = false`.
+**Benchmark** (TK-039), **Sessão longa** (TK-041) e **Latência** (TK-045). Fica para depois: menu de experimentos, `GRAVADOR_FFS = false`.
 
 ## Teste guiado retrato × paisagem (botão **Teste guiado**, L04) — o roteiro principal da F0
 Tudo por **voz** (`SpeechOrchestrator` de `:voice`: Piper embutido → TTS do sistema → texto + bipe; qual das duas vozes
@@ -158,6 +158,20 @@ encerrar; o lab avisa (com o motivo de `getHistoricalProcessExitReasons`, API 30
 parada…) e acrescenta uma linha de **evento** ao arquivo. Até 5 min finais se perdem nesse caso. Tela destruída ou
 recriada com a sessão aberta grava na hora e marca o evento. **Exportar última** pela folha de compartilhamento.
 Voltar (gesto) não encerra. Tela ligada pelo `keepScreenOn` da tela ao vivo.
+
+## Tela de latência (botão Latência, TK-045)
+Fundo preto; **quadrado de alto contraste** (150 dp, borda cinza) junto ao topo, perto da câmera frontal, que troca
+**branco ↔ preto** no instante em que a direção principal muda (blend calibrado se houver, senão só íris; mudanças só
+entre direções conhecidas, sem rosto não troca), com a letra da direção. Um **2º celular filma em câmera lenta**
+(240 fps) o rosto e o quadrado juntos: ponta a ponta = do olho começar a mexer até o quadrado trocar. Precisa de
+calibração na orientação atual (sem ela, aviso e o quadrado não troca).
+
+**Carimbos por etapa, p50/p95** (desde a entrada ou **Zerar**), com o orçamento da arquitetura §4 (E1, p95 ≤ 150 ms) e
+`ESTOURO` em vermelho por etapa: câmera (sensor → app, 40), conversão (8, junto com a fila), inferência (50), extração +
+estimador das duas variantes (5), **render** (mudança detectada → `drawBehind` do quadro com o marcador novo, 35; lido
+só na fase de desenho) e "app → tela" (conversão + inferência + extração + fila; fila ≈ diferença das medianas). Soma
+das p95 (pessimista). O tempo até a tela acender (≈ 1 quadro de exibição) não entra: fila e exibição = ponta a ponta do
+vídeo − soma das etapas. **Exportar CSV** (uma linha por etapa, com condições e ficha). Nada é gravado sem exportar.
 
 ## Spike de voz (TK-051, ícone "Lab F0 · Voz")
 Activity própria (`VoiceActivity`, segunda entrada no launcher; não mexe na tela ao vivo). Ao abrir, carrega a voz

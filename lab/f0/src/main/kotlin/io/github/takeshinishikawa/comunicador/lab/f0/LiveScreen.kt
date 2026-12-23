@@ -61,7 +61,7 @@ import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceProbe
 
-private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, BENCH, LONG_SETUP, LONG }
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, BENCH, LONG_SETUP, LONG, LATENCY }
 
 /** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
@@ -191,6 +191,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         onDispose { run?.abortNow("interrompida: tela fechada ou recriada sem Encerrar") }
     }
 
+    // Tela de latência (TK-045): carimbos do lado da tela (entrega, estimador, render).
+    val latencyProbe = remember { LatencyProbe() }
+
     fun exitBench() {
         benchConfig = null
         cameraOff = false
@@ -303,8 +306,13 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     collectionProbe.onFrame()
                     longRun?.onFrame(f.tsNanos)
                     val (blendEstimator, irisEstimator) = estimators
+                    val collectNanos = SystemClock.elapsedRealtimeNanos()
                     val b = blendEstimator.update(f)
                     val i = irisEstimator.update(f)
+                    if (mode == LabMode.LATENCY) {
+                        val primary = if (blendEstimator.isCalibrated && f.hasBlendshapes) b.direction else i.direction
+                        latencyProbe.onFrame(f.tsNanos, collectNanos, SystemClock.elapsedRealtimeNanos() - collectNanos, primary)
+                    }
                     // No benchmark a tela não mostra o painel: sem recompor a cada quadro (menos ruído na medida).
                     if (mode != LabMode.BENCH) reading = LiveReading(
                         features = f,
@@ -377,6 +385,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Button(onClick = { notice = null; mode = LabMode.BENCH }) { Text("Benchmark") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { notice = null; mode = LabMode.LONG_SETUP }) { Text("Sessão longa") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { notice = null; mode = LabMode.LATENCY }) { Text("Latência") }
                 }
                 Text(
                     text = "Versão ${BuildConfig.VERSION_NAME}",
@@ -506,6 +516,20 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     }
                 })
             }
+        }
+
+        if (mode == LabMode.LATENCY) {
+            LatencyScreen(
+                probe = latencyProbe,
+                calibrated = calibration != null,
+                window = { reset -> source.pipelineWindow(reset) },
+                meta = {
+                    "${sessionConfigLabel()}  recebido ${if (stats.frameWidth > 0) "${stats.frameWidth}x${stats.frameHeight}" else "—"}  " +
+                        orientationLabel(rotation)
+                },
+                specs = specs,
+                onExit = { mode = LabMode.LIVE },
+            )
         }
 
         if (mode == LabMode.GUIDED) {
