@@ -48,6 +48,16 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
 
     @Volatile private var pending: Pending? = null
 
+    /**
+     * Velocidade das próximas falas de [speak] (`setSpeechRate`: 1 = normal do motor; o teste guiado usa ~1,3 para a
+     * guia). [synthesizeToFile] fala sempre em 1 (teste cego de vozes).
+     */
+    @Volatile var speechRate: Float = 1f
+        set(value) {
+            require(value in MIN_RATE..MAX_RATE) { "velocidade fora da faixa" }
+            field = value
+        }
+
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
         onInit(status)
     }
@@ -123,12 +133,14 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
 
     override suspend fun speak(text: String, onFirstAudio: () -> Unit): SpeechResult {
         if (!awaitReady() || !ensureVoice()) return SpeechResult.Failed(EventCode.SPEECH_FAILED)
+        runCatching { tts.setSpeechRate(speechRate) }
         return run(onFirstAudio) { id -> tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id) }
     }
 
     /** Sintetiza [text] em [file] (WAV do motor do sistema) sem tocar; só para frases-padrão do teste de ouvintes. */
     suspend fun synthesizeToFile(text: String, file: File): Boolean {
         if (!awaitReady() || !ensureVoice()) return false
+        runCatching { tts.setSpeechRate(1f) }
         val r = run({}) { id -> tts.synthesizeToFile(text, Bundle(), file, id) }
         return r is SpeechResult.Completed && file.length() > 0
     }
@@ -156,6 +168,8 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
 
     private companion object {
         const val INIT_TIMEOUT_MILLIS = 3_000L
+        const val MIN_RATE = 0.5f
+        const val MAX_RATE = 2.5f
 
         // Alguns motores informam o código ISO 3 (por/BRA) e outros o de 2 letras: a política aceita os dois.
         fun Voice.toInfo(): SystemVoiceInfo = SystemVoiceInfo(

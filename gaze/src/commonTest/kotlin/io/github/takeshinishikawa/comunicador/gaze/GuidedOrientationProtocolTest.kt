@@ -77,6 +77,7 @@ class GuidedOrientationProtocolTest {
     ) {
         val clock = FakeClock()
         val out = FakeOutput(clock)
+        private val gapMillis = config.gapAfterSpeechMillis
         val protocol = GuidedOrientationProtocol(clock, out, seed = 11L, initialRotation = rotation, config = config, order = order)
         private var frame = 0
         private var lastSpeechDone = 0L
@@ -112,12 +113,12 @@ class GuidedOrientationProtocolTest {
             }
             frame++
             protocol.onFrame(f)
-            // Nunca colhe enquanto fala; a coleta só começa ≥ 300 ms depois do fim da fala.
+            // Nunca colhe enquanto fala; a coleta só começa depois do fim da fala + intervalo (200 ms).
             val collecting = protocol.collecting
             assertFalse(collecting && protocol.speaking, "colhendo durante a fala")
             if (collecting && !wasCollecting) {
                 val gap = (clock.nowNanos() - lastSpeechDone) / 1_000_000L
-                assertTrue(gap >= 300L, "coleta começou $gap ms depois da fala")
+                assertTrue(gap >= gapMillis, "coleta começou $gap ms depois da fala")
             }
             wasCollecting = collecting
         }
@@ -150,9 +151,8 @@ class GuidedOrientationProtocolTest {
         )
         assertEquals(GuidedPrompt.TrialIntro, p[11])
         val done = p.indexOf(GuidedPrompt.OrientationDone(TestOrientation.PORTRAIT))
-        // Teste: cada alvo é falado (além da borda) e seguido de "volte ao centro", menos o último.
-        val expectedTrial = DirectionAccuracyTrial(11L, scoreBlendshapes = true).targets
-            .flatMap { listOf(GuidedPrompt.LookAt(it, false), GuidedPrompt.ReturnToCenter) }.dropLast(1)
+        // Teste: cada alvo é falado curto; o bipe de acerto/erro é a deixa para voltar ao centro (sem fala).
+        val expectedTrial = DirectionAccuracyTrial(11L, scoreBlendshapes = true).targets.map { GuidedPrompt.TrialCue(it) }
         assertEquals<List<GuidedPrompt>>(expectedTrial, p.subList(12, done))
         assertEquals(GuidedPrompt.AskOrientation(TestOrientation.LANDSCAPE, part = 2), p[done + 1])
         // Ainda em retrato: avisa por voz e espera girar.
@@ -190,7 +190,7 @@ class GuidedOrientationProtocolTest {
         h.protocol.start()
         h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.TRIAL_CUE }
         val target = DirectionAccuracyTrial(11L, scoreBlendshapes = true).targets[0]
-        assertEquals(GuidedPrompt.LookAt(target, false), h.out.prompts.last())
+        assertEquals(GuidedPrompt.TrialCue(target), h.out.prompts.last())
         assertEquals(target, h.protocol.displayTarget)
         assertFalse(h.protocol.collecting)
         assertEquals(0, h.out.beeps.count { it == GuidedBeep.TARGET })
@@ -199,7 +199,10 @@ class GuidedOrientationProtocolTest {
         h.runUntil(maxSeconds = 5) { GuidedBeep.TARGET in h.out.beeps }
         assertEquals(GuidedOrientationProtocol.Step.TRIAL, h.protocol.step)
         h.runUntil(maxSeconds = 5) { GuidedBeep.MISS in h.out.beeps }
-        assertEquals(GuidedPrompt.ReturnToCenter, h.out.prompts.last())
+        // Sem "volte ao centro" falado: o descanso começa direto, com o ponto do centro.
+        assertEquals(GuidedPrompt.TrialCue(target), h.out.prompts.last())
+        assertFalse(h.protocol.speaking)
+        assertEquals(Direction.CENTER, h.protocol.displayTarget)
     }
 
     @Test
@@ -304,7 +307,7 @@ class GuidedOrientationProtocolTest {
         assertEquals(17, r.targetsNotRun)
         assertEquals(6, r.centerPrompts) // 2 avisos por alvo descartado (tentativas 2 e 3)
         val trialSeconds = (h.clock.nowNanos() - trialStartNanos) / 1_000_000_000L
-        assertTrue(trialSeconds < 60, "parte presa no centro por $trialSeconds s")
+        assertTrue(trialSeconds < 40, "parte presa no centro por $trialSeconds s")
         assertEquals(GuidedPrompt.CenterUnstable, h.out.prompts.last())
         r.results.forEach {
             assertEquals(0, it.total)
@@ -531,5 +534,19 @@ class GuidedOrientationProtocolTest {
             assertEquals(20, it.planned)
             assertEquals(0.0, it.hitRateOverPlanned)
         }
+    }
+
+    @Test
+    fun perfectRunWaitsLessAndSpeaksLess() {
+        // Pessoa perfeita e fala instantânea: só as esperas do roteiro. Antes deste ajuste: 119,9 s e 105 falas
+        // (38 "volte ao centro" no teste); agora ~80 s e 67 falas. Guarda contra voltar a ficar lento.
+        val h = Harness(rotation = 0, speechMillis = 0)
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.FINISHED && !h.protocol.speaking }
+        val seconds = h.clock.nowNanos() / 1_000_000_000.0
+        assertTrue(seconds < 85.0, "esperas do roteiro: $seconds s")
+        assertEquals(67, h.out.prompts.size)
+        // "Volte ao centro" só na calibração (3 por parte); no teste, o bipe de resposta é a deixa.
+        assertEquals(6, h.out.prompts.count { it == GuidedPrompt.ReturnToCenter })
     }
 }

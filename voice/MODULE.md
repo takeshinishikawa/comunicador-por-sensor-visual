@@ -32,7 +32,8 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
   entre amostras sem saturar, para o teste cego).
 - `PiperFrontend(config, g2p)`: texto → G2P → fonemas → frases (`.`, `!`, `?`) → `PiperTensors` (`input` int64
   `[1, n]` = `^ _ f1 _ … _ $`, `input_lengths` `[1]`, `scales` `[noise_scale, length_scale, noise_w]` do `.onnx.json`)
-  com o `phoneme_id_map` **real** da voz. `SynthesisStats`: 1ª amostra, síntese da 1ª frase, síntese total, áudio, RTF.
+  com o `phoneme_id_map` **real** da voz. `sentences(text, rate)`/`encode(fonemas, rate)`: `rate` (0,5–2,5; padrão 1)
+  divide o `length_scale` (fala mais rápida sem mudar o timbre). `SynthesisStats`: 1ª amostra, síntese da 1ª frase, síntese total, áudio, RTF.
 
 **androidMain**
 - `SystemTtsEngine(context)`: `TextToSpeech` do motor padrão, **só voz pt-BR offline**: ao iniciar lista as vozes,
@@ -40,6 +41,8 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
   (só de rede, não baixada ou nenhuma), `speak`/`synthesizeToFile` falham sem falar. `awaitReady()` = há voz offline
   aplicada; `awaitStatus()` → `SystemVoiceStatus` (pacote do motor, motores instalados, escolha, aplicada) para a tela.
   1ª amostra = `onStart` do utterance (aproximação). `synthesizeToFile` para o teste de ouvintes. `close()` no fim.
+  `speechRate` (0,5–2,5; padrão 1): `setSpeechRate` antes de cada `speak` (a guia do teste guiado usa ~1,3);
+  `synthesizeToFile` fala sempre em 1.
 - `OnnxPiperEngine.load(context, threads, log, voice = EmbeddedVoices.DEFAULT)` (**motor A**, TK-049): voz Piper medium
   pt_BR (`voice`; `engine.voice` diz qual) no ONNX Runtime 1.28.0 (CPU,
   `threads` intra-op, sem espera ativa). Lê o `.onnx.json` dos assets e cria a sessão **uma vez** direto do APK: o
@@ -47,7 +50,8 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
   (sem cópia de 19–63 MB no armazenamento do app; apaga a cópia de versões anteriores em `noBackupFilesDir/voice/`).
   Carga cancelada no meio fecha a sessão criada. Thread de síntese própria + escritor de áudio à parte
   (produtor/consumidor): sintetiza a 1ª frase, começa a tocar e sintetiza as próximas **enquanto** a anterior toca
-  (0,2 s entre frases). `speak` nunca lança (exceção de ORT, sessão fechada, `AudioTrack` ou G2P viram `Failed`, ou
+  (0,2 s entre frases). `speechRate` (0,5–2,5; padrão 1) vale para `speak` (`length_scale ÷ speechRate`);
+  `synthesize` (WAV do teste cego) fica sempre em 1. `speak` nunca lança (exceção de ORT, sessão fechada, `AudioTrack` ou G2P viram `Failed`, ou
   `Stopped` se houve parada). `lastStats`, `warmUp()`, `synthesize(texto)` (PCM sem tocar, para WAV), `stop()` (vale
   também durante a conversão em fonemas; para o áudio e interrompe a inferência por `RunOptions.setTerminate`),
   `close()`.

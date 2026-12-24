@@ -33,7 +33,13 @@ sealed interface GuidedPrompt {
      */
     data class LookAt(val target: Direction, val repeat: Boolean) : GuidedPrompt
 
-    /** Depois de um lado (calibração e cada alvo do teste): volte ao ponto do centro. */
+    /**
+     * Lado de um alvo do **teste** (fala curta: a introdução já explicou "para fora do celular"). Depois do bipe de
+     * acerto/erro não há fala: o bipe já diz que o alvo acabou e o ponto do centro acende.
+     */
+    data class TrialCue(val target: Direction) : GuidedPrompt
+
+    /** Depois de um lado da calibração: volte ao ponto do centro. */
     data object ReturnToCenter : GuidedPrompt
 
     /** Lado com amplitude abaixo do mínimo: refazer só ele. */
@@ -146,7 +152,8 @@ data class OrientationResult(
  * voz (centro, cima, baixo, esquerda, direita, com "volte ao centro" depois de cada lado; lado fraco da variante principal é refeito por voz até
  * [Config.maxRedoPerSide] vezes; mais de [Config.maxCalibrationRestarts] falhas → aviso e a parte fica sem medida) →
  * teste de 20 alvos ([DirectionAccuracyTrial], até 3 tentativas de centro por alvo com aviso por voz; cada alvo é falado
- * antes de o tempo dele correr e seguido de "volte ao centro") → 2ª orientação
+ * curto antes de o tempo dele correr; o bipe de acerto/erro é a deixa para voltar ao centro, sem fala; 3 alvos seguidos
+ * descartados encerram a parte) → 2ª orientação
  * → recalibrar → teste → fim. Quem usa alterna [order] entre execuções (retrato→paisagem / paisagem→retrato).
  *
  * **Alvos além da borda:** os lados não são pontos na tela; a voz pede "olhe para a esquerda, para fora do celular" e a
@@ -154,7 +161,7 @@ data class OrientationResult(
  * continua sendo o ponto no meio da tela.
  *
  * **Centro neutro:** o alvo só aparece com centro estável nas **duas** variantes pontuadas ([CenterStabilityPolicy]
- * sobre o sinal calibrado de cada uma), para a regra não favorecer nenhuma; a fração de quadros de descanso em que
+ * sobre o sinal calibrado de cada uma, com piso de ruído), para a regra não favorecer nenhuma; a fração de quadros de descanso em que
  * cada variante estava no centro sai separada em [OrientationResult.centerFractionByVariant].
  *
  * **Interrupções:** qualquer giro durante a calibração ou o teste (inclusive 90° ↔ 270°, que troca o lado da câmera)
@@ -163,7 +170,7 @@ data class OrientationResult(
  * com texto novo na tela.
  *
  * **Fala antes da coleta:** nenhuma coleta (alvo da calibração, descanso do teste, retomada) começa antes de a fala
- * terminar **e** passar [Config.gapAfterSpeechMillis] (300 ms) pelo [clock]. Os tempos internos da coleta e do teste
+ * terminar **e** passar [Config.gapAfterSpeechMillis] (200 ms) pelo [clock]. Os tempos internos da coleta e do teste
  * são os `tsNanos` dos quadros (só diferenças), então relógio e câmera não precisam ter a mesma base.
  *
  * Quem usa chama [start], repassa cada quadro em [onFrame], a rotação da tela em [onRotation], chama [onTick] com
@@ -184,7 +191,8 @@ class GuidedOrientationProtocol(
     }
 
     data class Config(
-        val gapAfterSpeechMillis: Long = 300L,
+        /** Fim da fala → coleta. 200 ms: o motor só avisa o fim depois de tocar; o alvo do teste conta a partir do bipe. */
+        val gapAfterSpeechMillis: Long = 200L,
         /** Orientação certa e rosto visto, sem interrupção, antes de seguir (a câmera reinicia ao girar). */
         val orientationSettleMillis: Long = 1_000L,
         /** Intervalo entre lembretes de orientação errada ou rosto fora durante a espera. */
@@ -197,7 +205,17 @@ class GuidedOrientationProtocol(
         /** Fala sem conclusão por este tempo conta como concluída (proteção contra motor travado). */
         val speechTimeoutMillis: Long = 30_000L,
         val estimator: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
-        val trial: DirectionAccuracyTrial.Config = DirectionAccuracyTrial.Config(pauseForCenterPrompt = true, pauseBeforeTarget = true),
+        /**
+         * Teste no roteiro: descanso 0,5 s (1º: 1 s) e espera pelo centro 2,5 s por tentativa (antes 1 s / 2 s / 3 s);
+         * tempo do alvo (3 s), estável 300 ms e centro estável 300 ms iguais aos de [DirectionAccuracyTrial.Config].
+         */
+        val trial: DirectionAccuracyTrial.Config = DirectionAccuracyTrial.Config(
+            firstRestMillis = 1_000L,
+            restMillis = 500L,
+            maxCenterWaitMillis = 2_500L,
+            pauseForCenterPrompt = true,
+            pauseBeforeTarget = true,
+        ),
         val centerPolicy: CenterStabilityPolicy = CenterStabilityPolicy(),
         /**
          * Alvos **seguidos** descartados por centro instável que encerram a parte (nunca laço: cada descarte custa até
@@ -647,24 +665,21 @@ class GuidedOrientationProtocol(
         if (phase == DirectionAccuracyTrial.Phase.TARGET && lastTrialPhase != DirectionAccuracyTrial.Phase.TARGET) {
             output.beep(GuidedBeep.TARGET)
         }
-        val targetEnded = lastTrialPhase == DirectionAccuracyTrial.Phase.TARGET && phase == DirectionAccuracyTrial.Phase.REST
         lastTrialPhase = phase
         when (phase) {
             DirectionAccuracyTrial.Phase.CUE -> {
                 // O lado é falado antes; o tempo do alvo só corre depois da fala (+ intervalo), com bipe.
                 val target = t.currentTarget ?: return
                 step = Step.TRIAL_CUE
-                speak(GuidedPrompt.LookAt(target, repeat = false)) {
+                speak(GuidedPrompt.TrialCue(target)) {
                     t.beginTargetAfterCue()
                     output.beep(GuidedBeep.TARGET)
                     lastTrialPhase = t.phase
                     step = Step.TRIAL
                 }
             }
-            DirectionAccuracyTrial.Phase.REST -> if (targetEnded) {
-                step = Step.TRIAL_CENTER_PROMPT
-                speak(GuidedPrompt.ReturnToCenter) { step = Step.TRIAL }
-            }
+            // Fim do alvo: o bipe de acerto/erro já diz "volte ao centro" (introdução); sem fala, o descanso começa já.
+            DirectionAccuracyTrial.Phase.REST -> Unit
             DirectionAccuracyTrial.Phase.HOLD -> {
                 val sinceLast = if (centerPromptDoneNanos == NONE) Long.MAX_VALUE else clock.nowNanos() - centerPromptDoneNanos
                 if (sinceLast < config.centerPromptGapMillis * MILLI) {

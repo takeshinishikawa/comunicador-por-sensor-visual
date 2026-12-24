@@ -55,6 +55,17 @@ class OnnxPiperEngine private constructor(
     @Volatile var lastStats: SynthesisStats? = null
         private set
 
+    /**
+     * Velocidade das próximas falas de [speak] (1 = a da voz; o teste guiado usa ~1,3 para a guia). Divide o
+     * `length_scale` (ver [PiperFrontend.sentences]). [synthesize] (exportar WAV) fica sempre em 1, para o teste cego
+     * comparar as vozes como publicadas.
+     */
+    @Volatile var speechRate: Float = 1f
+        set(value) {
+            require(value in PiperFrontend.MIN_RATE..PiperFrontend.MAX_RATE) { "velocidade fora da faixa" }
+            field = value
+        }
+
     /** Fonemas do texto (para o painel do lab; nunca registrar). */
     fun phonemize(text: String): String = frontend.phonemize(text)
 
@@ -83,7 +94,7 @@ class OnnxPiperEngine private constructor(
         val queue = Channel<ShortArray>(Channel.UNLIMITED)
         var writer: Deferred<Boolean>? = null
         try {
-            val sentences = frontend.sentences(text)
+            val sentences = frontend.sentences(text, speechRate)
             if (p.stopped) return@coroutineScope SpeechResult.Stopped
             if (sentences.isEmpty()) return@coroutineScope SpeechResult.Completed(0, 0)
             if (!p.open()) return@coroutineScope SpeechResult.Failed(EventCode.SPEECH_FAILED)
