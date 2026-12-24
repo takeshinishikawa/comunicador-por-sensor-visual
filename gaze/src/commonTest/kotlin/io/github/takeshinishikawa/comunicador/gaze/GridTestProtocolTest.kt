@@ -330,4 +330,16 @@ class GridTestProtocolTest {
         assertTrue(r.models.first().driftOneFixation.isEmpty())
         assertFalse(r.signalLost)
     }
+
+    @Test
+    fun leavingInTheMiddleOfTheTrialIsNotScoredAsZero() {
+        val h = Harness()
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GridTestProtocol.Step.TRIAL && h.protocol.progress > 0.4f }
+        h.protocol.onRotation(90)
+        h.runUntil(maxSeconds = 60) { h.protocol.step == GridTestProtocol.Step.FINISHED }
+        val r = assertNotNull(h.protocol.result)
+        assertTrue(r.signalLost && r.models.isEmpty())
+        assertEquals(GridPrompt.SIGNAL_LOST, h.out.prompts.last())
+    }
 }

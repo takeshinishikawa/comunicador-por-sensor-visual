@@ -111,8 +111,8 @@ internal class GridSession(
         refresh()
     }
 
-    fun pause() {
-        protocol.pause()
+    fun pause(reason: GridTestProtocol.PauseReason = GridTestProtocol.PauseReason.USER) {
+        protocol.pause(reason)
         refresh()
     }
 
@@ -195,7 +195,14 @@ internal fun GridTestScreen(session: GridSession, specs: DeviceSpecs, onExit: ()
     val ui = session.ui
     val running = ui.step != GridTestProtocol.Step.NOT_STARTED && ui.step != GridTestProtocol.Step.PAUSED &&
         ui.step != GridTestProtocol.Step.FINISHED
-    BackHandler { if (running) session.pause() else onExit() }
+    val leavePause = { if (!session.endEarly()) onExit() }
+    BackHandler {
+        when {
+            running -> session.pause()
+            ui.step == GridTestProtocol.Step.PAUSED -> leavePause()
+            else -> onExit()
+        }
+    }
     // O detector de toque também impede que o toque chegue aos botões da tela ao vivo, por baixo.
     Box(
         Modifier.fillMaxSize().background(STAGE)
@@ -213,7 +220,7 @@ internal fun GridTestScreen(session: GridSession, specs: DeviceSpecs, onExit: ()
                         "Continuar recomeça a fase: a cabeça pode ter saído do lugar."
                     },
                     onResume = { session.resume() },
-                    onExit = { if (!session.endEarly()) onExit() },
+                    onExit = leavePause,
                 )
                 GridTestProtocol.Step.FINISHED -> session.outcome?.let { GridSummary(it, session.voice.rate, specs, onExit) }
                 else -> GridStage(ui)
@@ -283,7 +290,7 @@ private fun GridSummary(o: GridOutcome, rate: GuideRate, specs: DeviceSpecs, onE
                     "abaixo estão errados); célula ${fmt(s.widthCm / r.cells.columns, 1)} × ${fmt(s.heightCm / r.cells.rows, 1)} cm",
             )
         }
-        if (r.models.isEmpty()) Label("CALIBRAÇÃO FALHOU: sem medida", bold = true, color = BAD)
+        if (r.models.isEmpty()) Label("SEM MEDIDA: a calibração falhou ou o teste foi interrompido antes", bold = true, color = BAD)
         r.failedPoint?.let { Mono("calibração falhou no ponto x ${pct(it.xFrac.toDouble())} y ${pct(it.yFrac.toDouble())} da tela (y 0% = em cima)") }
         if (r.signalLost) {
             val missed = r.models.any { m -> m.trial.measured < m.trial.planned || (m.driftUncorrected?.let { it.measured < it.planned } ?: false) }

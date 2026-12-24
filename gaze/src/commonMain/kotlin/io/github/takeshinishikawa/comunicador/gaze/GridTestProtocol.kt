@@ -59,7 +59,7 @@ data class GridTestResult(
     val cells: GridCells,
     /** Área medida (`null` se nem a calibração começou). */
     val screen: ScreenGeometry?,
-    /** Vazio = a calibração falhou. */
+    /** Vazio = nada medido (a calibração falhou ou o teste foi interrompido antes do 1º alvo contar). */
     val models: List<GridModelResult>,
     val calibrationRestarts: Int,
     /** Alvos sem amostras (teste e teste depois da deriva). */
@@ -299,8 +299,8 @@ class GridTestProtocol(
         }
     }
 
-    /** Toque na tela ou app em segundo plano. */
-    fun pause() = pauseWith(PauseReason.USER)
+    /** Toque na tela, app em segundo plano ou falha da câmera ([PauseReason.NO_FRAMES]). */
+    fun pause(reason: PauseReason = PauseReason.USER) = pauseWith(reason)
 
     fun resume() {
         if (step != Step.PAUSED) return
@@ -391,7 +391,7 @@ class GridTestProtocol(
         val waited = now - waitSinceNanos
         val limit = if (trial == null) config.maxWaitMillis else config.maxWaitAfterTrialMillis
         if (waited >= limit * MILLI) {
-            if (trial == null) finish(GridPrompt.CALIBRATION_GAVE_UP) else onSignalLost(null)
+            if (models.isEmpty()) finish(GridPrompt.CALIBRATION_GAVE_UP) else onSignalLost(null)
             return
         }
         // Celular visivelmente deitado: avisa já; o resto (rosto, tela ainda larga) espera um pouco antes.
@@ -536,7 +536,8 @@ class GridTestProtocol(
         result = GridTestResult(
             cells = config.cells,
             screen = partScreen,
-            models = models.mapIndexed(::score),
+            // Sem nenhum alvo do teste (interrompido depois de calibrar) não há o que pontuar: 0/24 pareceria erro do modelo.
+            models = if (trial == null) emptyList() else models.mapIndexed(::score),
             calibrationRestarts = restarts,
             trialSkipped = trial?.skipped ?: 0,
             driftSkipped = drift?.skipped ?: 0,
