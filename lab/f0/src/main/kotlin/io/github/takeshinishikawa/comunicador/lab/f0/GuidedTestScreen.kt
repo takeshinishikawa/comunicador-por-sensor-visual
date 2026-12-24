@@ -70,6 +70,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+/**
+ * Velocidade da voz da **guia** do teste (não das frases do usuário): `setSpeechRate` na voz do sistema e
+ * `length_scale ÷ valor` na voz embutida. Escolhida na tela inicial e lembrada (`lab_guided_test`, só o id).
+ */
+internal enum class GuideRate(val label: String, val value: Float) {
+    SLOW("lenta", 1.0f),
+    NORMAL("normal", 1.3f),
+    FAST("rápida", 1.6f),
+    ;
+
+    companion object {
+        val DEFAULT = NORMAL
+        fun byId(id: String?): GuideRate = entries.firstOrNull { it.name == id } ?: DEFAULT
+    }
+}
+
 /** fps/latência e modo da câmera no fim de uma orientação (só exibido). */
 internal data class PerfSnapshot(val fps: Float, val p50: Float, val p95: Float, val mode: String, val resolution: String)
 
@@ -120,6 +136,21 @@ internal class GuidedSession(
     var voiceStatus by mutableStateOf("Preparando a voz…")
         private set
 
+    /** Velocidade da voz da guia (lembrada entre execuções). */
+    var rate by mutableStateOf(GuideRate.byId(prefs.getString(KEY_RATE, null)))
+        private set
+
+    fun selectRate(r: GuideRate) {
+        rate = r
+        prefs.edit().putString(KEY_RATE, r.name).apply()
+        applyRate()
+    }
+
+    private fun applyRate() {
+        system.speechRate = rate.value
+        embedded?.speechRate = rate.value
+    }
+
     /** Texto do último recurso da cadeia (só aparece se nenhuma voz falou). */
     var fallbackText by mutableStateOf<String?>(null)
         private set
@@ -143,6 +174,7 @@ internal class GuidedSession(
      * ela, espera a embutida como antes.
      */
     suspend fun prepare() {
+        applyRate()
         val status = system.awaitStatus()
         systemOffline = status?.usable == true
         systemLine = describeSystemVoice(status)
@@ -174,6 +206,7 @@ internal class GuidedSession(
             return
         }
         embedded = loaded
+        applyRate()
         chain = labSpeechChain(system, systemOffline, loaded, textBeep, clock)
         voiceReady = true
         updateVoiceStatus()
@@ -234,6 +267,7 @@ internal class GuidedSession(
             val old = system
             val fresh = SystemTtsEngine(context)
             system = fresh
+            applyRate()
             old.close()
             scope.launch {
                 val status = fresh.awaitStatus()
@@ -308,59 +342,71 @@ internal class GuidedSession(
         const val TONE_VOLUME = 80
         const val PREFS = "lab_guided_test"
         const val KEY_RUNS = "runs"
+        const val KEY_RATE = "guide_rate"
     }
 }
 
-/** Texto falado de cada passo (PT-BR). Curto e sem nada que precise ser lido na tela. */
+/**
+ * Texto falado de cada passo (PT-BR). **Curto**: a explicação fica na preparação e nas introduções; cada alvo é uma
+ * palavra ou frase curta e o que um bipe já diz não é falado (fim do alvo = bipe de acerto/erro).
+ */
 internal fun promptText(p: GuidedPrompt): String = when (p) {
     GuidedPrompt.Preparation ->
-        "Teste guiado. Apoie o celular num suporte, a uns quarenta ou cinquenta centímetros do rosto, um pouco abaixo " +
-            "da altura dos olhos. Durante o teste, deixe a cabeça parada e mexa só os olhos. Eu vou falar cada passo: " +
-            "não precisa ler nada na tela."
+        "Teste guiado. Celular no suporte, a uns quarenta e cinco centímetros, um pouco abaixo dos olhos. " +
+            "Cabeça parada, só os olhos mexem. Não precisa ler a tela."
     is GuidedPrompt.AskOrientation -> (if (p.part <= 1) "Primeira parte: " else "Segunda parte: ") + when (p.orientation) {
-        TestOrientation.PORTRAIT -> "deixe o celular em pé, na vertical, com a câmera em cima, e apoie no suporte."
-        TestOrientation.LANDSCAPE -> "deixe o celular deitado, na horizontal, e apoie no suporte."
+        TestOrientation.PORTRAIT -> "celular em pé, câmera em cima."
+        TestOrientation.LANDSCAPE -> "celular deitado, na horizontal."
     }
     is GuidedPrompt.WrongOrientation -> when (p.expected) {
-        TestOrientation.PORTRAIT -> "O celular está deitado. Deixe em pé, na vertical. Se a tela não girar, ative a rotação automática."
-        TestOrientation.LANDSCAPE -> "O celular ainda está em pé. Deite na horizontal. Se a tela não girar, ative a rotação automática."
+        TestOrientation.PORTRAIT -> "Deixe o celular em pé. Se a tela não girar, ligue a rotação automática."
+        TestOrientation.LANDSCAPE -> "Deite o celular. Se a tela não girar, ligue a rotação automática."
     }
-    GuidedPrompt.NoFace -> "Não estou vendo seu rosto. Ajuste o celular para a câmera pegar o rosto inteiro."
+    GuidedPrompt.NoFace -> "Não vejo seu rosto. Ajuste o celular."
     GuidedPrompt.CalibrationIntro ->
-        "Agora a calibração. Vou pedir para você olhar para o ponto do centro e depois para cada lado, para fora do " +
-            "celular, bem longe da borda. Continue olhando até eu falar de novo."
-    is GuidedPrompt.LookAt -> (if (p.repeat) "Não consegui ver bem seus olhos. De novo: " else "") + lookAt(p.target)
-    GuidedPrompt.ReturnToCenter -> "Volte a olhar para o centro."
-    is GuidedPrompt.RedoSide -> "Esse lado ficou fraco. Vamos repetir, só com os olhos. " + lookAt(p.target)
-    GuidedPrompt.CalibrationRestart -> "A calibração não deu certo. Vamos recomeçar."
+        "Calibração. Olhe para onde eu falar, sempre para fora do celular, bem longe da borda, até a próxima fala."
+    is GuidedPrompt.LookAt -> (if (p.repeat) "Não vi seus olhos. De novo: " else "") + lookAt(p.target)
+    is GuidedPrompt.TrialCue -> cue(p.target)
+    GuidedPrompt.ReturnToCenter -> "Volte ao centro."
+    is GuidedPrompt.RedoSide -> "Mais uma vez, bem longe. " + lookAt(p.target)
+    GuidedPrompt.CalibrationRestart -> "Não deu certo. Vamos recomeçar."
     GuidedPrompt.CalibrationGaveUp ->
-        "A calibração não deu certo depois de várias tentativas. Confira a luz e se o rosto aparece inteiro. " +
-            "Esta parte fica sem medida."
+        "A calibração não deu certo. Confira a luz e se o rosto aparece inteiro. Esta parte fica sem medida."
     GuidedPrompt.TrialIntro ->
-        "Agora o teste, com vinte pedidos. Olhe para o ponto do centro. Eu falo um lado e toca um bipe: olhe para esse " +
-            "lado, para fora do celular. Bipe agudo duplo é acerto, bipe grave é erro. Depois, volte ao centro."
-    GuidedPrompt.LookCenter -> "Olhe para o ponto do centro."
+        "Agora o teste, vinte pedidos. Eu falo o lado e toca um bipe: olhe para lá, para fora do celular. " +
+            "No bipe de resposta, volte ao ponto do centro."
+    GuidedPrompt.LookCenter -> "Olhe o ponto do centro."
+    GuidedPrompt.CenterUnstable -> "Não consegui ver seu olhar parado no centro. Vou encerrar esta parte."
     is GuidedPrompt.OrientationDone -> when (p.orientation) {
         TestOrientation.PORTRAIT -> "Fim da parte em pé."
         TestOrientation.LANDSCAPE -> "Fim da parte deitada."
     }
     is GuidedPrompt.Interrupted -> if (p.flipped) {
-        "O celular virou de lado e a câmera mudou de posição. Deixe parado no suporte que eu refaço a calibração desta parte."
+        "O celular virou de lado. Deixe parado que eu refaço a calibração."
     } else {
-        "O celular girou no meio da etapa. Volte para " +
-            (if (p.expected == TestOrientation.PORTRAIT) "em pé" else "deitado") + " que eu refaço a calibração desta parte."
+        "O celular girou. Volte para " +
+            (if (p.expected == TestOrientation.PORTRAIT) "em pé" else "deitado") + " que eu refaço a calibração."
     }
     GuidedPrompt.Resumed -> "Vamos continuar."
-    GuidedPrompt.Finished -> "Teste concluído. Os resultados estão na tela. Pode tirar uma foto."
+    GuidedPrompt.Finished -> "Teste concluído. Pode fotografar os resultados."
 }
 
-/** Centro = o ponto no meio da tela; os lados, além da borda (como no modo por direção do produto). */
+/** Calibração: centro = o ponto no meio da tela; os lados, além da borda (explicado na introdução). */
 private fun lookAt(d: Direction): String = when (d) {
-    Direction.UP -> "Olhe para cima, para fora do celular."
-    Direction.DOWN -> "Olhe para baixo, para fora do celular."
-    Direction.LEFT -> "Olhe para a esquerda, para fora do celular."
-    Direction.RIGHT -> "Olhe para a direita, para fora do celular."
-    Direction.CENTER, Direction.UNKNOWN -> "Olhe para o ponto do centro."
+    Direction.UP -> "Olhe para cima."
+    Direction.DOWN -> "Olhe para baixo."
+    Direction.LEFT -> "Olhe para a esquerda."
+    Direction.RIGHT -> "Olhe para a direita."
+    Direction.CENTER, Direction.UNKNOWN -> "Olhe o ponto do centro."
+}
+
+/** Teste: só o lado (a introdução explica; o bipe marca o início do tempo). */
+private fun cue(d: Direction): String = when (d) {
+    Direction.UP -> "Cima."
+    Direction.DOWN -> "Baixo."
+    Direction.LEFT -> "Esquerda."
+    Direction.RIGHT -> "Direita."
+    Direction.CENTER, Direction.UNKNOWN -> "Centro."
 }
 
 /**
@@ -406,13 +452,28 @@ private fun StartPanel(session: GuidedSession, onExit: () -> Unit) {
                     "Tenha um suporte para o celular: o teste pede em pé (retrato) e depois deitado (paisagem). " +
                     "Deixe a rotação automática da tela ligada.",
             )
-            Label("Leva uns 6 a 8 minutos. No fim, fotografe a tela de resultados. Nada é gravado.")
+            Label("Leva uns 3 a 4 minutos. No fim, fotografe a tela de resultados. Nada é gravado.")
             Label(
                 "Execução nº ${session.runNumber}: " + session.order.joinToString(" → ") { orientationName(it) } +
                     " (a ordem alterna a cada execução).",
                 color = Color(0xFFBBBBBB),
             )
             Label(session.voiceStatus, color = Color(0xFF80D8FF))
+            // Velocidade da voz da guia (lembrada). Não muda tempos do teste nem as frases do usuário.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label("Voz da guia: ")
+                for (r in GuideRate.entries) {
+                    val selected = session.rate == r
+                    OutlinedButton(
+                        onClick = { session.selectRate(r) },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (selected) Color(0xFF2E7D32) else Color.Transparent,
+                            contentColor = Color.White,
+                        ),
+                        modifier = Modifier.padding(end = 6.dp),
+                    ) { Text(r.label) }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     enabled = session.voiceReady,
@@ -558,6 +619,7 @@ private fun GuidedSummary(session: GuidedSession, deviceLine: String, onExit: ()
             Label("Teste guiado — resultado (fotografe esta tela)", size = 15, bold = true)
             Mono("versão ${BuildConfig.VERSION_NAME}")
             Mono("execução nº ${session.runNumber}  ordem: " + session.order.joinToString(" → ") { orientationName(it) })
+            Mono("voz da guia: ${session.rate.label} (${fmt(session.rate.value, 1)}×)")
             Row(Modifier.fillMaxWidth()) {
                 for (o in listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE)) {
                     val entry = results.firstOrNull { it.result.orientation == o }
@@ -574,7 +636,8 @@ private fun GuidedSummary(session: GuidedSession, deviceLine: String, onExit: ()
             Mono(
                 "Acerto = direção calibrada estável 0,3 s igual ao alvo em até 3 s. Erro = direção errada estável antes. " +
                     "Descartado = sem centro estável (nas duas variantes) em 3 tentativas: fora de \"válidos\", conta como " +
-                    "não acerto em \"/20\". Lados além da borda (para fora do celular); centro = ponto " +
+                    "não acerto em \"/20\"; 3 descartes seguidos encerram a parte (centro instável). Centro = |h| e |v| " +
+                    "calibrados < 0,35 ou a menos de 3 MAD do neutro. Lados além da borda (para fora do celular); centro = ponto " +
                     "no meio da tela. Nada foi gravado.",
             )
             Spacer(Modifier.height(8.dp))
@@ -596,6 +659,13 @@ private fun OrientationColumn(entry: GuidedEntry) {
     if (r.calibrationFailed) {
         Label("CALIBRAÇÃO FALHOU (${r.calibrationRestarts} recomeços): parte sem medida", bold = true, color = Color(0xFFFF8A80))
     }
+    if (r.stoppedForUnstableCenter) {
+        Label(
+            "CENTRO INSTÁVEL: parte encerrada por 3 alvos seguidos descartados (descartes ${r.discarded}, não rodaram ${r.targetsNotRun})",
+            bold = true,
+            color = Color(0xFFFF8A80),
+        )
+    }
     for (v in r.results) {
         val name = if (v.variant == SignalVariant.BLENDSHAPES) "BLEND" else "SÓ ÍRIS"
         Label("$name ${v.hits}/${v.planned} = ${pct(v.hitRateOverPlanned)}", bold = true)
@@ -611,8 +681,19 @@ private fun OrientationColumn(entry: GuidedEntry) {
     Mono(
         "descartes ${r.discarded}" + (
             if (r.discarded > 0) " (" + DirectionAccuracyTrial.DIRECTIONS.joinToString(" ") { d -> "${short(d)} ${r.discardedByDirection[d] ?: 0}" } + ")" else ""
-            ) + "  avisos de centro ${r.centerPrompts}",
+            ) + "  avisos de centro ${r.centerPrompts}" + (if (r.skippedCenterPrompts > 0) " (pulados ${r.skippedCenterPrompts})" else "") +
+            (if (r.targetsNotRun > 0) "  não rodaram ${r.targetsNotRun}" else ""),
     )
+    // Diagnóstico do centro no descanso (por variante e eixo): fração no centro, mediana de |sinal calibrado| x limiar
+    // e quadros sem sinal. Com o piso de ruído, um eixo conta como centro também a menos de 3 MAD do neutro.
+    for ((variant, a) in r.centerAxes) {
+        val name = if (variant == SignalVariant.BLENDSHAPES) "BLEND" else "SÓ ÍRIS"
+        Mono(
+            "centro $name: h ${pct(a.horizontalFraction.toDouble())} (|h| ${fmt(a.horizontalMedianAbs, 2)}) " +
+                "v ${pct(a.verticalFraction.toDouble())} (|v| ${fmt(a.verticalMedianAbs, 2)}) limiar ${fmt(a.threshold, 2)}" +
+                if (a.noSignalFraction > 0f) "  sem sinal/olho fechado ${pct(a.noSignalFraction.toDouble())}" else "",
+        )
+    }
     Mono("interrupções (giro) ${r.interruptions}  pausas ${r.pauses}" + if (r.noVoicePauses > 0) " (sem voz ${r.noVoicePauses})" else "")
     Mono(
         "lados refeitos: " + (if (r.redoneSides.isEmpty()) "nenhum" else r.redoneSides.entries.joinToString(" ") { "${short(it.key)}×${it.value}" }) +

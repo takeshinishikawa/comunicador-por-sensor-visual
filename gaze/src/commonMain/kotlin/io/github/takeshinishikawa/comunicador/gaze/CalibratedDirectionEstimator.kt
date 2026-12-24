@@ -95,6 +95,12 @@ class CalibratedDirectionEstimator(
     val minSpanVertical: Float = minSpanVerticalBase(variant, config).let { base ->
         cal?.vertical?.minSpanFor(base, config.madFactor) ?: base
     }
+    /** Neutro (sinal bruto olhando o centro) e MAD dele, por eixo da [variant]; `NaN` sem calibração ou sem MAD. */
+    val neutralHorizontal: Float = cal?.horizontal?.neutral ?: Float.NaN
+    val neutralMadHorizontal: Float = cal?.horizontal?.neutralMad ?: Float.NaN
+    val neutralVertical: Float = cal?.vertical?.neutral ?: Float.NaN
+    val neutralMadVertical: Float = cal?.vertical?.neutralMad ?: Float.NaN
+
     private val minSpanH = minSpanHorizontal
     private val minSpanV = minSpanVertical
     private val dwellNanos = config.minDwellMillis * 1_000_000L

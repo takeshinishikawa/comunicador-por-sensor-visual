@@ -6,6 +6,7 @@ import io.github.takeshinishikawa.comunicador.g2p.PiperVoiceConfig
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class PiperFrontendTest {
@@ -30,6 +31,15 @@ class PiperFrontendTest {
         assertContentEquals(longArrayOf(13), t.inputLengths)
         assertContentEquals(floatArrayOf(0.667f, 1.1f, 0.8f), t.scales)
         assertEquals(0, t.unknownSymbols)
+    }
+
+    @Test
+    fun speechRateDividesOnlyTheLengthScale() {
+        val t = frontend.encode("sˈim.", rate = 1.25f)
+        assertContentEquals(floatArrayOf(0.667f, 1.1f / 1.25f, 0.8f), t.scales)
+        assertContentEquals(frontend.encode("sˈim.").ids, t.ids)
+        frontend.sentences("Sim. Sim!", rate = 2f).forEach { assertEquals(0.55f, it.scales[1]) }
+        assertFailsWith<IllegalArgumentException> { frontend.encode("sˈim.", rate = 0f) }
     }
 
     @Test

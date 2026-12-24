@@ -34,19 +34,28 @@ class PiperFrontend(
      */
     fun phonemize(text: String): String = PiperDiphthongs.toVoiceClusters(g2p.phonemize(text), config.phonemeIdMap)
 
-    fun sentences(text: String): List<PiperTensors> = splitSentences(phonemize(text)).map(::encode)
+    /**
+     * Uma entrada por frase. [rate] = velocidade da fala (1 = a da voz; 1,3 = 30 % mais rápida): divide o
+     * `length_scale` da voz (duração dos fonemas), sem mexer no timbre.
+     */
+    fun sentences(text: String, rate: Float = 1f): List<PiperTensors> = splitSentences(phonemize(text)).map { encode(it, rate) }
 
-    fun encode(phonemes: String): PiperTensors {
+    fun encode(phonemes: String, rate: Float = 1f): PiperTensors {
+        require(rate in MIN_RATE..MAX_RATE) { "velocidade fora de $MIN_RATE…$MAX_RATE" }
         val encoded = encoder.encode(phonemes)
         return PiperTensors(
             ids = encoded.ids,
-            scales = floatArrayOf(config.noiseScale, config.lengthScale, config.noiseW),
+            scales = floatArrayOf(config.noiseScale, config.lengthScale / rate, config.noiseW),
             unknownSymbols = encoded.unknownSymbols,
         )
     }
 
     companion object {
         private const val SENTENCE_END = ".!?"
+
+        /** Faixa aceita de velocidade da fala ([sentences]). */
+        const val MIN_RATE: Float = 0.5f
+        const val MAX_RATE: Float = 2.5f
 
         /**
          * Divide o texto de fonemas depois de `.`, `!` ou `?` (sequências como `?!` ou `...` ficam juntas) seguidos de

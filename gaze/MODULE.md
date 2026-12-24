@@ -61,8 +61,10 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
 - `DirectionAccuracyTrial(seed, scoreBlendshapes, Config)` — teste de acerto (TK-033 simplificado): 5 alvos de cada
   direção embaralhados **sem o mesmo alvo duas vezes seguidas**, descanso no centro antes de cada um (2 s o primeiro,
   1 s os demais), até 3 s por alvo. O alvo só aparece depois do descanso **e** de centro estável por 0,3 s: `onFrame(..., centered)`
-  recebe o "centro" de quem chama — no lab, `CenterStabilityPolicy` (|h| e |v| **calibrados** < 0,35 na variante
-  principal); sem ele, CENTRO em todas as variantes pontuadas. Sem centro em 3 s extras = tentativa perdida; até 3
+  recebe o "centro" de quem chama — no lab, `CenterStabilityPolicy` (|h| e |v| **calibrados** < 0,35 ou, com
+  `isCentered(estimador)`, sinal bruto a menos de `noiseMads` = 3 MAD do neutro: **piso de ruído** para lado calibrado
+  estreito, onde o ruído do neutro sozinho passava de 0,35; lado ≥ ~8,6 MAD não muda; `horizontalCentered`/
+  `verticalCentered` por eixo; o estimador expõe `neutralHorizontal/Vertical` e `neutralMadHorizontal/Vertical`); sem ele, CENTRO em todas as variantes pontuadas. Sem centro em 3 s extras = tentativa perdida; até 3
   tentativas por alvo (`centerAttempt`; com `pauseForCenterPrompt` para em `HOLD` até `resumeAfterCenterPrompt()`, para o
   aviso por voz); depois o alvo é **descartado** (`discarded`, `discardedByDirection`, fora do total) e o teste **segue**
   — nunca encerra por descartes. Com `pauseBeforeTarget`, o centro estável leva a `CUE` (alvo já em `currentTarget`,
@@ -83,13 +85,19 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   execuções; avisa/espera orientação errada, rosto visível 1 s) → calibração por voz (lado fraco da variante principal
   refeito até 2×; coleta que falha recomeça até `maxCalibrationRestarts` = 3 vezes, depois aviso por voz e a parte fica
   **sem medida**, `OrientationResult.calibration = null`) → 20 alvos → 2ª orientação → recalibra → teste → fim.
-  **Alvos além da borda:** `GuidedPrompt.LookAt(lado)` pede o olhar para fora do celular (calibração e cada alvo do
-  teste, falado antes de o tempo do alvo correr, etapa `TRIAL_CUE`), seguido de `GuidedPrompt.ReturnToCenter`;
+  **Alvos além da borda:** `GuidedPrompt.LookAt(lado)` na calibração (seguido de `GuidedPrompt.ReturnToCenter` entre
+  um lado e outro) e `GuidedPrompt.TrialCue(lado)` (fala curta) em cada alvo do teste, antes de o tempo do alvo correr
+  (etapa `TRIAL_CUE`); no teste, o fim do alvo não tem fala (o bipe de acerto/erro é a deixa para voltar ao centro).
+  Teste no roteiro: descanso 0,5 s (1º 1 s), espera do centro 2,5 s por tentativa; tempo do alvo, estável e centro
+  estável como no `DirectionAccuracyTrial`. **Centro instável:** `maxConsecutiveDiscards` (3) alvos seguidos
+  descartados encerram a parte (`GuidedPrompt.CenterUnstable`, `stoppedForUnstableCenter`, `targetsNotRun`); aviso de
+  centro menos de `centerPromptGapMillis` (2,5 s) depois do fim de outro é pulado (`skippedCenterPrompts`).
   `displayTarget` = lado pedido (a tela desenha uma seta na borda) ou `CENTER` (ponto no meio da tela).
   **Centro neutro:** o alvo só aparece com `CenterStabilityPolicy` satisfeita nas **duas** variantes pontuadas (nenhuma
-  decide sozinha); a fração dos quadros de descanso em que cada uma estava no centro sai em `centerFractionByVariant`.
+  decide sozinha); a fração dos quadros de descanso em que cada uma estava no centro sai em `centerFractionByVariant` e,
+  por eixo, em `centerAxes` (`CenterAxisStats`: fração no centro, mediana de |sinal calibrado| × limiar, sem sinal ou olho fechado); olho fechado nunca é centro.
   Fala → `GuidedOutput.say(id, GuidedPrompt)`; quem fala chama `onSpeechDone(id, audible)`; **nenhuma coleta antes do
-  fim da fala + 300 ms** (fala travada conta como concluída em 30 s). `audible = false` (a cadeia caiu em texto + bipe)
+  fim da fala + 200 ms** (fala travada conta como concluída em 30 s). `audible = false` (a cadeia caiu em texto + bipe)
   numa etapa de coleta **pausa** (`pauseReason = NO_VOICE`): nunca se colhe com texto novo na tela. Bipes
   `GuidedBeep { TARGET, HIT, MISS, END }`. **Qualquer giro** na calibração/teste (inclusive 90° ↔ 270°,
   `Interrupted(flipped = true)`) interrompe e refaz a calibração da parte; `pause()`/`resume()` recomeçam o passo

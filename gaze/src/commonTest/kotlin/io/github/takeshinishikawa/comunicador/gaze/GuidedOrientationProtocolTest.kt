@@ -12,6 +12,8 @@ import kotlin.test.assertTrue
 class GuidedOrientationProtocolTest {
     private class FakeOutput(private val clock: FakeClock) : GuidedOutput {
         val prompts = mutableListOf<GuidedPrompt>()
+        /** Instante (ns do relógio falso) de cada fala de [prompts]. */
+        val promptTimes = mutableListOf<Long>()
         val beeps = mutableListOf<GuidedBeep>()
         val finished = mutableListOf<OrientationResult>()
         var pendingId: Int? = null
@@ -24,6 +26,7 @@ class GuidedOrientationProtocolTest {
 
         override fun say(id: Int, prompt: GuidedPrompt) {
             prompts += prompt
+            promptTimes += clock.nowNanos()
             pendingPrompt = prompt
             pendingId = id
             startedAt = clock.nowNanos()
@@ -68,10 +71,14 @@ class GuidedOrientationProtocolTest {
         var noFace: (GuidedOrientationProtocol) -> Boolean = { false },
         /** Íris parece olhar para a direita quando a pessoa olha o centro (blendshapes no centro). */
         var irisOffCenter: (GuidedOrientationProtocol) -> Boolean = { false },
+        config: GuidedOrientationProtocol.Config = GuidedOrientationProtocol.Config(),
+        /** Substitui a pessoa sintética (quadro para o olhar pedido); `null` = [person]. */
+        var faceFor: ((ts: Long, gaze: Direction) -> FaceFeatures)? = null,
     ) {
         val clock = FakeClock()
         val out = FakeOutput(clock)
-        val protocol = GuidedOrientationProtocol(clock, out, seed = 11L, initialRotation = rotation, order = order)
+        private val gapMillis = config.gapAfterSpeechMillis
+        val protocol = GuidedOrientationProtocol(clock, out, seed = 11L, initialRotation = rotation, config = config, order = order)
         private var frame = 0
         private var lastSpeechDone = 0L
         private var wasCollecting = false
@@ -101,16 +108,17 @@ class GuidedOrientationProtocolTest {
             val f = when {
                 noFace(protocol) -> FaceFeatures.noFace(ts)
                 gaze == Direction.CENTER && irisOffCenter(protocol) -> face(ts, irisX = 0.06f, hBlend = 0f)
+                faceFor != null -> faceFor!!(ts, gaze)
                 else -> person(ts, gaze, frame % 2 == 0, weakRight(protocol))
             }
             frame++
             protocol.onFrame(f)
-            // Nunca colhe enquanto fala; a coleta só começa ≥ 300 ms depois do fim da fala.
+            // Nunca colhe enquanto fala; a coleta só começa depois do fim da fala + intervalo (200 ms).
             val collecting = protocol.collecting
             assertFalse(collecting && protocol.speaking, "colhendo durante a fala")
             if (collecting && !wasCollecting) {
                 val gap = (clock.nowNanos() - lastSpeechDone) / 1_000_000L
-                assertTrue(gap >= 300L, "coleta começou $gap ms depois da fala")
+                assertTrue(gap >= gapMillis, "coleta começou $gap ms depois da fala")
             }
             wasCollecting = collecting
         }
@@ -143,9 +151,8 @@ class GuidedOrientationProtocolTest {
         )
         assertEquals(GuidedPrompt.TrialIntro, p[11])
         val done = p.indexOf(GuidedPrompt.OrientationDone(TestOrientation.PORTRAIT))
-        // Teste: cada alvo é falado (além da borda) e seguido de "volte ao centro", menos o último.
-        val expectedTrial = DirectionAccuracyTrial(11L, scoreBlendshapes = true).targets
-            .flatMap { listOf(GuidedPrompt.LookAt(it, false), GuidedPrompt.ReturnToCenter) }.dropLast(1)
+        // Teste: cada alvo é falado curto; o bipe de acerto/erro é a deixa para voltar ao centro (sem fala).
+        val expectedTrial = DirectionAccuracyTrial(11L, scoreBlendshapes = true).targets.map { GuidedPrompt.TrialCue(it) }
         assertEquals<List<GuidedPrompt>>(expectedTrial, p.subList(12, done))
         assertEquals(GuidedPrompt.AskOrientation(TestOrientation.LANDSCAPE, part = 2), p[done + 1])
         // Ainda em retrato: avisa por voz e espera girar.
@@ -183,7 +190,7 @@ class GuidedOrientationProtocolTest {
         h.protocol.start()
         h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.TRIAL_CUE }
         val target = DirectionAccuracyTrial(11L, scoreBlendshapes = true).targets[0]
-        assertEquals(GuidedPrompt.LookAt(target, false), h.out.prompts.last())
+        assertEquals(GuidedPrompt.TrialCue(target), h.out.prompts.last())
         assertEquals(target, h.protocol.displayTarget)
         assertFalse(h.protocol.collecting)
         assertEquals(0, h.out.beeps.count { it == GuidedBeep.TARGET })
@@ -192,7 +199,10 @@ class GuidedOrientationProtocolTest {
         h.runUntil(maxSeconds = 5) { GuidedBeep.TARGET in h.out.beeps }
         assertEquals(GuidedOrientationProtocol.Step.TRIAL, h.protocol.step)
         h.runUntil(maxSeconds = 5) { GuidedBeep.MISS in h.out.beeps }
-        assertEquals(GuidedPrompt.ReturnToCenter, h.out.prompts.last())
+        // Sem "volte ao centro" falado: o descanso começa direto, com o ponto do centro.
+        assertEquals(GuidedPrompt.TrialCue(target), h.out.prompts.last())
+        assertFalse(h.protocol.speaking)
+        assertEquals(Direction.CENTER, h.protocol.displayTarget)
     }
 
     @Test
@@ -276,20 +286,142 @@ class GuidedOrientationProtocolTest {
     }
 
     @Test
-    fun neverCenteringDiscardsTargetsButTheTestStillEnds() {
+    fun neverCenteringEndsThePartAfterThreeDiscardsInsteadOfLooping() {
         val h = Harness(rotation = 0)
         var trialStarted = false
-        // Na 1ª orientação, a pessoa olha sempre para a esquerda no teste: todos os alvos descartados, teste termina.
+        var trialStartNanos = 0L
+        // Na 1ª orientação, a pessoa olha sempre para a esquerda no teste. Antes: 20 alvos descartados, 40 avisos
+        // "olhe para o centro" e vários minutos. Agora: 3 alvos seguidos descartados encerram a parte e o roteiro segue.
+        h.look = { p ->
+            if (p.step == GuidedOrientationProtocol.Step.TRIAL && !trialStarted) {
+                trialStarted = true
+                trialStartNanos = h.clock.nowNanos()
+            }
+            if (trialStarted && h.out.finished.isEmpty()) Direction.LEFT else p.displayTarget ?: Direction.CENTER
+        }
+        h.protocol.start()
+        h.runUntil(maxSeconds = 300) { h.out.finished.isNotEmpty() }
+        val r = h.out.finished.first()
+        assertTrue(r.stoppedForUnstableCenter)
+        assertEquals(3, r.discarded)
+        assertEquals(17, r.targetsNotRun)
+        assertEquals(6, r.centerPrompts) // 2 avisos por alvo descartado (tentativas 2 e 3)
+        val trialSeconds = (h.clock.nowNanos() - trialStartNanos) / 1_000_000_000L
+        assertTrue(trialSeconds < 40, "parte presa no centro por $trialSeconds s")
+        assertEquals(GuidedPrompt.CenterUnstable, h.out.prompts.last())
+        r.results.forEach {
+            assertEquals(0, it.total)
+            assertEquals(20, it.planned)
+        }
+        // Diagnóstico do centro para o resumo: olhando para a esquerda, o horizontal nunca está no centro.
+        val axes = r.centerAxes.getValue(SignalVariant.IRIS_ONLY)
+        assertEquals(0f, axes.horizontalFraction)
+        assertTrue(axes.horizontalMedianAbs > axes.threshold)
+        // A 2ª parte roda inteira.
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.FINISHED && !h.protocol.speaking }
+        assertFalse(h.protocol.results[1].stoppedForUnstableCenter)
+        h.protocol.results[1].results.forEach { assertEquals(20, it.hits) }
+    }
+
+    @Test
+    fun nonConsecutiveDiscardsDoNotEndThePart() {
+        // 2 descartes, 1 alvo terminado, mais 2 descartes: 4 no total, nunca 3 seguidos → a parte roda os 20 alvos.
+        val h = Harness(rotation = 0, order = listOf(TestOrientation.PORTRAIT))
+        fun lookCenters() = h.out.prompts.count { it == GuidedPrompt.LookCenter }
+        fun answered() = h.out.beeps.count { it == GuidedBeep.HIT || it == GuidedBeep.MISS }
+        h.look = { p ->
+            val resting = p.step == GuidedOrientationProtocol.Step.TRIAL && p.displayTarget == Direction.CENTER
+            // Avisos 1–4: alvos 1 e 2 descartados; o 5º cai no alvo 3, que centra na 2ª tentativa. Avisos 6–9: 3º e 4º
+            // descartes; o 10º cai no alvo seguinte, que centra na 2ª tentativa.
+            val offCenter = lookCenters() <= 4 || (answered() >= 1 && lookCenters() <= 9)
+            if (resting && offCenter) Direction.LEFT else p.displayTarget ?: Direction.CENTER
+        }
+        h.protocol.start()
+        h.runUntil { h.out.finished.isNotEmpty() }
+        val r = h.out.finished.single()
+        assertFalse(r.stoppedForUnstableCenter)
+        assertEquals(4, r.discarded)
+        assertEquals(0, r.targetsNotRun)
+        r.results.forEach { assertEquals(16, it.total) }
+        assertEquals(10, h.out.prompts.count { it == GuidedPrompt.LookCenter })
+    }
+
+    @Test
+    fun narrowCalibratedSideNoLongerMakesTheCenterUnreachable() {
+        // Reprodução do "só mandava olhar para o centro": íris com amplitude calibrada estreita (~4 MAD do ruído do
+        // neutro) nos dois eixos; blendshapes bons. Olhando o ponto do centro, o ruído sozinho passa de 0,35 do lado
+        // calibrado em ~35 % dos quadros de cada eixo; 300 ms seguidos nos 4 sinais quase nunca acontecem.
+        fun run(policy: CenterStabilityPolicy): OrientationResult {
+            val rnd = kotlin.random.Random(7)
+            fun gauss(): Float {
+                val u1 = rnd.nextDouble().coerceAtLeast(1e-12)
+                val u2 = rnd.nextDouble()
+                return (kotlin.math.sqrt(-2.0 * kotlin.math.ln(u1)) * kotlin.math.cos(2.0 * kotlin.math.PI * u2)).toFloat()
+            }
+            val sigma = 0.003f
+            val span = 0.008f
+            val h = Harness(
+                rotation = 90,
+                order = listOf(TestOrientation.LANDSCAPE),
+                config = GuidedOrientationProtocol.Config(centerPolicy = policy),
+            )
+            h.faceFor = { ts, gaze ->
+                val (x, y) = when (gaze) {
+                    Direction.UP -> 0f to span
+                    Direction.DOWN -> 0f to -span
+                    Direction.LEFT -> -span to 0f
+                    Direction.RIGHT -> span to 0f
+                    else -> 0f to 0f
+                }
+                val (bh, up, down) = when (gaze) {
+                    Direction.UP -> Triple(0f, 0.5f, 0f)
+                    Direction.DOWN -> Triple(0f, 0f, 0.5f)
+                    Direction.LEFT -> Triple(-0.4f, 0.1f, 0.1f)
+                    Direction.RIGHT -> Triple(0.4f, 0.1f, 0.1f)
+                    else -> Triple(0f, 0.1f, 0.1f)
+                }
+                face(ts, irisX = x + sigma * gauss(), irisY = y + sigma * gauss(), up = up, down = down, hBlend = bh + 0.005f * gauss())
+            }
+            h.protocol.start()
+            h.runUntil(maxSeconds = 600) { h.out.finished.isNotEmpty() }
+            return h.out.finished.single()
+        }
+        val before = run(CenterStabilityPolicy(noiseMads = 0f))
+        assertTrue(before.stoppedForUnstableCenter, "sem piso de ruído o centro deveria travar: descartes ${before.discarded}")
+        val irisBefore = before.centerAxes.getValue(SignalVariant.IRIS_ONLY)
+        assertTrue(irisBefore.horizontalFraction < 0.8f && irisBefore.verticalFraction < 0.8f, "diagnóstico: $irisBefore")
+        val after = run(CenterStabilityPolicy())
+        assertFalse(after.stoppedForUnstableCenter)
+        assertTrue(after.discarded <= 1, "descartes ${after.discarded}")
+        assertEquals(0, after.targetsNotRun)
+    }
+
+    @Test
+    fun centerPromptIsNeverRepeatedBackToBack() {
+        // Esperas curtas de propósito: sem o intervalo mínimo, "olhe para o centro" sairia a cada ~0,5 s.
+        val config = GuidedOrientationProtocol.Config(
+            trial = DirectionAccuracyTrial.Config(
+                restMillis = 0, firstRestMillis = 0, maxCenterWaitMillis = 400,
+                pauseForCenterPrompt = true, pauseBeforeTarget = true,
+            ),
+        )
+        val h = Harness(rotation = 0, config = config, speechMillis = 300)
+        var trialStarted = false
         h.look = { p ->
             if (p.step == GuidedOrientationProtocol.Step.TRIAL) trialStarted = true
             if (trialStarted && h.out.finished.isEmpty()) Direction.LEFT else p.displayTarget ?: Direction.CENTER
         }
         h.protocol.start()
-        h.runUntil(maxSeconds = 1_200) { h.out.finished.isNotEmpty() }
+        h.runUntil(maxSeconds = 300) { h.out.finished.isNotEmpty() }
+        val times = h.out.prompts.indices.filter { h.out.prompts[it] == GuidedPrompt.LookCenter }.map { h.out.promptTimes[it] }
+        assertTrue(times.isNotEmpty())
+        times.zipWithNext().forEach { (a, b) ->
+            // Início a início ≥ fala (300 ms) + intervalo mínimo depois do fim dela.
+            assertTrue((b - a) / 1_000_000L >= 300L + config.centerPromptGapMillis, "avisos de centro a ${(b - a) / 1_000_000L} ms")
+        }
         val r = h.out.finished.first()
-        assertEquals(20, r.discarded)
-        assertEquals(40, r.centerPrompts) // 2 avisos por alvo (tentativas 2 e 3)
-        assertEquals(GuidedOrientationProtocol.Step.ORIENTATION_DONE, h.protocol.step)
+        assertTrue(r.skippedCenterPrompts > 0)
+        assertTrue(r.stoppedForUnstableCenter)
     }
 
     @Test
@@ -415,7 +547,8 @@ class GuidedOrientationProtocolTest {
         h.protocol.start()
         h.runUntil(maxSeconds = 1_200) { h.out.finished.isNotEmpty() }
         val r = h.out.finished.single()
-        assertEquals(20, r.discarded)
+        assertTrue(r.stoppedForUnstableCenter)
+        assertEquals(3, r.discarded)
         val blend = r.centerFractionByVariant.getValue(SignalVariant.BLENDSHAPES)
         val iris = r.centerFractionByVariant.getValue(SignalVariant.IRIS_ONLY)
         assertTrue(blend > 0.9f && iris < 0.1f, "blend $blend íris $iris")
@@ -424,5 +557,19 @@ class GuidedOrientationProtocolTest {
             assertEquals(20, it.planned)
             assertEquals(0.0, it.hitRateOverPlanned)
         }
+    }
+
+    @Test
+    fun perfectRunWaitsLessAndSpeaksLess() {
+        // Pessoa perfeita e fala instantânea: só as esperas do roteiro. Antes deste ajuste: 119,9 s e 105 falas
+        // (38 "volte ao centro" no teste); agora ~80 s e 67 falas. Guarda contra voltar a ficar lento.
+        val h = Harness(rotation = 0, speechMillis = 0)
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.FINISHED && !h.protocol.speaking }
+        val seconds = h.clock.nowNanos() / 1_000_000_000.0
+        assertTrue(seconds < 85.0, "esperas do roteiro: $seconds s")
+        assertEquals(67, h.out.prompts.size)
+        // "Volte ao centro" só na calibração (3 por parte); no teste, o bipe de resposta é a deixa.
+        assertEquals(6, h.out.prompts.count { it == GuidedPrompt.ReturnToCenter })
     }
 }
