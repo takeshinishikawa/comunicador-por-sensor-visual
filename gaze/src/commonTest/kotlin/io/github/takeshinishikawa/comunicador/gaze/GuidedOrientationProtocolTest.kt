@@ -324,6 +324,29 @@ class GuidedOrientationProtocolTest {
     }
 
     @Test
+    fun nonConsecutiveDiscardsDoNotEndThePart() {
+        // 2 descartes, 1 alvo terminado, mais 2 descartes: 4 no total, nunca 3 seguidos → a parte roda os 20 alvos.
+        val h = Harness(rotation = 0, order = listOf(TestOrientation.PORTRAIT))
+        fun lookCenters() = h.out.prompts.count { it == GuidedPrompt.LookCenter }
+        fun answered() = h.out.beeps.count { it == GuidedBeep.HIT || it == GuidedBeep.MISS }
+        h.look = { p ->
+            val resting = p.step == GuidedOrientationProtocol.Step.TRIAL && p.displayTarget == Direction.CENTER
+            // Avisos 1–4: alvos 1 e 2 descartados; o 5º cai no alvo 3, que centra na 2ª tentativa. Avisos 6–9: 3º e 4º
+            // descartes; o 10º cai no alvo seguinte, que centra na 2ª tentativa.
+            val offCenter = lookCenters() <= 4 || (answered() >= 1 && lookCenters() <= 9)
+            if (resting && offCenter) Direction.LEFT else p.displayTarget ?: Direction.CENTER
+        }
+        h.protocol.start()
+        h.runUntil { h.out.finished.isNotEmpty() }
+        val r = h.out.finished.single()
+        assertFalse(r.stoppedForUnstableCenter)
+        assertEquals(4, r.discarded)
+        assertEquals(0, r.targetsNotRun)
+        r.results.forEach { assertEquals(16, it.total) }
+        assertEquals(10, h.out.prompts.count { it == GuidedPrompt.LookCenter })
+    }
+
+    @Test
     fun narrowCalibratedSideNoLongerMakesTheCenterUnreachable() {
         // Reprodução do "só mandava olhar para o centro": íris com amplitude calibrada estreita (~4 MAD do ruído do
         // neutro) nos dois eixos; blendshapes bons. Olhando o ponto do centro, o ruído sozinho passa de 0,35 do lado
