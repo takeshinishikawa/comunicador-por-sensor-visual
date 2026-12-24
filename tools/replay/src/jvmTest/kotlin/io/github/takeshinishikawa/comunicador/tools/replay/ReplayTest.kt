@@ -96,6 +96,13 @@ class ReplayTest {
             assertTrue("erro no .ffs" in err)
             assertEquals(1, runCli(arrayOf(File(dir, "nao-existe.ffs").path), StringBuilder(), StringBuilder()))
             assertEquals(2, runCli(emptyArray(), StringBuilder(), StringBuilder()))
+
+            // Arquivo que existe mas não abre: mensagem e código 1, não um stack trace. (root lê tudo: não se aplica.)
+            if (good.setReadable(false) && !good.canRead()) {
+                val ioErr = StringBuilder()
+                assertEquals(1, runCli(arrayOf(good.path), StringBuilder(), ioErr))
+                assertTrue("não consegui ler" in ioErr, ioErr.toString())
+            }
         } finally {
             dir.deleteRecursively()
         }

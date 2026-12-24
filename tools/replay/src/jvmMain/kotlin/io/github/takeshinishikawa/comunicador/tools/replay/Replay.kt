@@ -10,6 +10,7 @@ import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
 import io.github.takeshinishikawa.comunicador.gaze.LongBlinkDetector
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import java.io.File
+import java.io.IOException
 import kotlin.system.exitProcess
 
 /**
@@ -110,6 +111,9 @@ fun runCli(args: Array<String>, out: Appendable, err: Appendable): Int {
         0
     } catch (e: FfsFormatException) {
         err.append("erro no .ffs: ${e.message}\n")
+        1
+    } catch (e: IOException) {
+        err.append("não consegui ler ${file.path}: ${e.message}\n")
         1
     }
 }
