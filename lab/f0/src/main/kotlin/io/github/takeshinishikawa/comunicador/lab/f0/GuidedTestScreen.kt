@@ -661,7 +661,7 @@ private fun OrientationColumn(entry: GuidedEntry) {
     }
     if (r.stoppedForUnstableCenter) {
         Label(
-            "CENTRO INSTÁVEL: parte encerrada depois de ${r.discarded} alvos seguidos descartados (${r.targetsNotRun} não rodaram)",
+            "CENTRO INSTÁVEL: parte encerrada por 3 alvos seguidos descartados (descartes ${r.discarded}, não rodaram ${r.targetsNotRun})",
             bold = true,
             color = Color(0xFFFF8A80),
         )
