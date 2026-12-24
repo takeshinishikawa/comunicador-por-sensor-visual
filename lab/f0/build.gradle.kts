@@ -72,6 +72,8 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
+    // Usado direto (FileProvider, ContextCompat): declarado, em vez de vir só por transitividade do Compose.
+    implementation(libs.androidx.core)
 }
 
 // --- Modelo do Face Landmarker (TK-025) ---------------------------------------------------------------------------
@@ -198,6 +200,13 @@ val piperVoices = listOf(
     ),
 )
 
+/** Num `object` (e não função solta do script): tarefa que usasse função do script viraria classe interna, que o Gradle recusa. */
+object VoiceVenv {
+    /** Python dentro do venv: `Scripts/python.exe` no Windows (caminho não testado lá), `bin/python` no resto. */
+    fun python(venv: java.io.File): java.io.File =
+        venv.resolve(if (System.getProperty("os.name").startsWith("Windows")) "Scripts/python.exe" else "bin/python")
+}
+
 /**
  * Cria um venv com as ferramentas da quantização, instaladas só de wheels com hash conferido (`--require-hashes`).
  * Saída: o venv + um marcador; as tarefas de quantização dependem do marcador (não varrem o venv inteiro).
@@ -213,18 +222,25 @@ abstract class PrepareVoiceQuantVenv : DefaultTask() {
     fun prepare() {
         val dir = venvDir.get().asFile
         dir.deleteRecursively()
+        val need = "a quantização int8 das vozes precisa de Python ≥ 3.12 com venv; outro executável: -Pvoice.python=/caminho/python3"
+        // Confere a versão antes: com Python antigo o pip falharia depois, com um erro de hash/wheel difícil de ler.
+        val version = try {
+            exec.exec {
+                commandLine(python.get(), "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 3)")
+                isIgnoreExitValue = true
+            }.exitValue
+        } catch (e: Exception) {
+            throw GradleException("Não consegui rodar '${python.get()}' ($need).", e)
+        }
+        if (version != 0) throw GradleException("'${python.get()}' é antigo demais ou não funciona ($need).")
         try {
             exec.exec { commandLine(python.get(), "-m", "venv", dir.absolutePath) }
         } catch (e: Exception) {
-            throw GradleException(
-                "Não consegui criar o venv da quantização int8 das vozes com '${python.get()}' (precisa de Python ≥ 3.12 " +
-                    "com venv; outro executável: -Pvoice.python=/caminho/python3).",
-                e,
-            )
+            throw GradleException("Não consegui criar o venv com '${python.get()}' ($need).", e)
         }
         exec.exec {
             commandLine(
-                dir.resolve("bin/python").absolutePath, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+                VoiceVenv.python(dir).absolutePath, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
                 "--require-hashes", "--only-binary=:all:", "--no-deps", "-r", requirements.get().asFile.absolutePath,
             )
         }
@@ -252,7 +268,7 @@ abstract class QuantizePiperVoice : DefaultTask() {
         part.delete()
         exec.exec {
             commandLine(
-                venvDir.get().asFile.resolve("bin/python").absolutePath, "-I", script.get().asFile.absolutePath,
+                VoiceVenv.python(venvDir.get().asFile).absolutePath, "-I", script.get().asFile.absolutePath,
                 sourceModel.get().asFile.absolutePath, part.absolutePath,
             )
         }
