@@ -1,6 +1,7 @@
 package io.github.takeshinishikawa.comunicador.vision.camera
 
 import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -8,6 +9,9 @@ import android.util.Size
 import android.view.Display
 import android.view.Surface
 import android.view.View
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -67,13 +71,14 @@ internal class FrontCamera(
     /**
      * Liga câmera e análise. [onError] recebe falhas ao ligar (sem câmera frontal, falha de bind). [onStatus] recebe o
      * `CameraState` do CameraX traduzido em [CameraStatus] (em uso por outro app, desativada, erro...), na thread
-     * principal, até [stop].
+     * principal, até [stop]. [onTimestampSource] diz, ao ligar, se a câmera declara carimbos em `elapsedRealtime`.
      */
     fun start(
         config: PipelineConfig,
         analyzer: ImageAnalysis.Analyzer,
         onError: (Throwable) -> Unit,
         onStatus: (CameraStatus) -> Unit,
+        onTimestampSource: (declaresRealtime: Boolean) -> Unit,
     ) {
         stopped = false
         val myGeneration = ++generation
@@ -120,6 +125,7 @@ internal class FrontCamera(
                     previewUseCase,
                     imageAnalysis,
                 )
+                onTimestampSource(declaresRealtimeTimestamps(camera.cameraInfo))
                 removeStateObserver()
                 val observer = Observer<CameraState> { state -> onStatus(statusOf(state)) }
                 camera.cameraInfo.cameraState.observeForever(observer)
@@ -134,6 +140,13 @@ internal class FrontCamera(
             }
         }, ContextCompat.getMainExecutor(context))
     }
+
+    /** `SENSOR_INFO_TIMESTAMP_SOURCE == REALTIME`; `false` = desconhecida ou não lida (vale a base plausível). */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun declaresRealtimeTimestamps(info: CameraInfo): Boolean = runCatching {
+        Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+            CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+    }.getOrDefault(false)
 
     /** Desliga câmera e análise (idempotente). */
     fun stop() {

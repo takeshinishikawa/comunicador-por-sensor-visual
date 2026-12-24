@@ -17,7 +17,8 @@ Câmera frontal + MediaPipe Face Landmarker + extração de características + d
   a anterior desligar câmera e Landmarker por completo.
 - `suspend fun pipelineWindow(reset = true): PipelineWindow` (TK-039/041/045): janela desde o início da coleta ou da
   última leitura com `reset` — resultados, fps, fração com rosto e p50/p95/média/máx **por etapa**: câmera (carimbo do
-  sensor → analisador; base `elapsedRealtime` ou `uptime` escolhida pela plausibilidade, `SensorTimeBase`), conversão
+  sensor → analisador; base `elapsedRealtime` se a câmera declara `SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME`; senão a plausível entre ela e
+  `uptime`, `SensorTimeBase`), conversão
   (porteiro + RGBA → `Bitmap`), inferência e extração. Lida no executor do pipeline. O que vem depois (fila até o
   consumidor, estimador, desenho) é medido por quem consome.
 - `PipelineWindow`, `StageStats`, `SensorTimeBase`, `LatencyHistogram` (commonMain, `perf`): só números. O histograma

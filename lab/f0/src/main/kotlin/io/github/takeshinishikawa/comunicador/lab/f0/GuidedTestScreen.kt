@@ -1,8 +1,6 @@
 package io.github.takeshinishikawa.comunicador.lab.f0
 
 import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -38,9 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,36 +50,8 @@ import io.github.takeshinishikawa.comunicador.gaze.GuidedPrompt
 import io.github.takeshinishikawa.comunicador.gaze.OrientationResult
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.gaze.TestOrientation
-import io.github.takeshinishikawa.comunicador.core.port.SpeechResult
-import io.github.takeshinishikawa.comunicador.voice.EngineKind
-import io.github.takeshinishikawa.comunicador.voice.OnnxPiperEngine
-import io.github.takeshinishikawa.comunicador.voice.SpeechOrchestrator
-import io.github.takeshinishikawa.comunicador.voice.SystemTtsEngine
-import io.github.takeshinishikawa.comunicador.voice.TextBeepEngine
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-
-/**
- * Velocidade da voz da **guia** do teste (não das frases do usuário): `setSpeechRate` na voz do sistema e
- * `length_scale ÷ valor` na voz embutida. Escolhida na tela inicial e lembrada (`lab_guided_test`, só o id).
- */
-internal enum class GuideRate(val label: String, val value: Float) {
-    SLOW("lenta", 1.0f),
-    NORMAL("normal", 1.3f),
-    FAST("rápida", 1.6f),
-    ;
-
-    companion object {
-        val DEFAULT = NORMAL
-        fun byId(id: String?): GuideRate = entries.firstOrNull { it.name == id } ?: DEFAULT
-    }
-}
 
 /** fps/latência e modo da câmera no fim de uma orientação (só exibido). */
 internal data class PerfSnapshot(val fps: Float, val p50: Float, val p95: Float, val mode: String, val resolution: String)
@@ -106,18 +73,18 @@ internal data class GuidedUi(
 )
 
 /**
- * Teste guiado retrato × paisagem (L04): liga o [GuidedOrientationProtocol] de `:gaze` à voz (cadeia "nunca mudo" de
- * `:voice`: Piper embutido → TTS do sistema → texto + bipe) e aos bipes ([ToneGenerator], sem permissão). Recebe os
- * quadros da tela ao vivo (mesma câmera e mesmo Landmarker). Só agregados ficam em [results], em RAM.
+ * Teste guiado retrato × paisagem (L04): liga o [GuidedOrientationProtocol] de `:gaze` à voz e aos bipes
+ * ([GuideVoice]). Recebe os quadros da tela ao vivo (mesma câmera e mesmo Landmarker). Só agregados ficam em [results], em RAM.
  */
 internal class GuidedSession(
-    private val context: Context,
-    private val scope: CoroutineScope,
+    context: Context,
+    scope: CoroutineScope,
     initialRotation: Int,
     private val snapshot: () -> PerfSnapshot,
 ) : GuidedOutput {
     private val clock = Clock { System.nanoTime() }
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val voice = GuideVoice(context, scope, clock)
+    private val prefs = context.getSharedPreferences(GuideVoice.PREFS, Context.MODE_PRIVATE)
 
     /** Nº desta execução (só um contador fica guardado): ímpar = retrato → paisagem, par = paisagem → retrato. */
     val runNumber: Int = prefs.getInt(KEY_RUNS, 0) + 1
@@ -131,109 +98,6 @@ internal class GuidedSession(
     var ui by mutableStateOf(GuidedUi(rotation = initialRotation))
         private set
     val results = mutableStateListOf<GuidedEntry>()
-    var voiceReady by mutableStateOf(false)
-        private set
-    var voiceStatus by mutableStateOf("Preparando a voz…")
-        private set
-
-    /** Velocidade da voz da guia (lembrada entre execuções). */
-    var rate by mutableStateOf(GuideRate.byId(prefs.getString(KEY_RATE, null)))
-        private set
-
-    fun selectRate(r: GuideRate) {
-        rate = r
-        prefs.edit().putString(KEY_RATE, r.name).apply()
-        applyRate()
-    }
-
-    private fun applyRate() {
-        system.speechRate = rate.value
-        embedded?.speechRate = rate.value
-    }
-
-    /** Texto do último recurso da cadeia (só aparece se nenhuma voz falou). */
-    var fallbackText by mutableStateOf<String?>(null)
-        private set
-
-    private var system = SystemTtsEngine(context)
-    private val textBeep = TextBeepEngine { fallbackText = it }
-    private var embedded: OnnxPiperEngine? = null
-    private var chain: SpeechOrchestrator? = null
-    private var speechJob: Job? = null
-    private val tones = Channel<GuidedBeep>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    private val toneGenerator: ToneGenerator? = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, TONE_VOLUME) }.getOrNull()
-    private var closed = false
-
-    private var systemOffline = false
-    private var systemLine = "Voz do sistema: verificando…"
-    private var embeddedLine = "Voz embutida: carregando…"
-
-    /**
-     * Prepara a cadeia do L07b: voz do sistema pt-BR **offline** primeiro (se houver), voz embutida de reserva, texto +
-     * bipe por último. Com voz do sistema offline, Começar libera logo e a embutida carrega em seguida (até 20 s); sem
-     * ela, espera a embutida como antes.
-     */
-    suspend fun prepare() {
-        applyRate()
-        val status = system.awaitStatus()
-        systemOffline = status?.usable == true
-        systemLine = describeSystemVoice(status)
-        if (closed) return
-        if (systemOffline) {
-            chain = labSpeechChain(system, true, null, textBeep, clock)
-            voiceReady = true
-        }
-        updateVoiceStatus()
-        var loaded: OnnxPiperEngine? = null
-        try {
-            loaded = withTimeoutOrNull(VOICE_LOAD_TIMEOUT_MILLIS) {
-                OnnxPiperEngine.load(context.applicationContext, VOICE_THREADS, voice = LabEmbeddedVoices.selected(context))
-                    .also { it.warmUp() }
-            }
-            embeddedLine = if (loaded != null) {
-                "Voz embutida pronta (${loaded.voice.label}, reserva; troque em Lab F0 · Voz)."
-            } else {
-                "Voz embutida demorou: fica fora."
-            }
-        } catch (e: CancellationException) {
-            loaded?.close()
-            throw e
-        } catch (e: Exception) {
-            embeddedLine = "Voz embutida indisponível (${e.javaClass.simpleName})."
-        }
-        if (closed) {
-            loaded?.close()
-            return
-        }
-        embedded = loaded
-        applyRate()
-        chain = labSpeechChain(system, systemOffline, loaded, textBeep, clock)
-        voiceReady = true
-        updateVoiceStatus()
-    }
-
-    private fun updateVoiceStatus() {
-        val first = when {
-            systemOffline -> "Fala: voz do sistema (offline)."
-            embedded != null -> "Fala: voz embutida."
-            else -> "Fala: ainda sem voz."
-        }
-        voiceStatus = "$first\n$systemLine\n$embeddedLine"
-    }
-
-    /** Toca os bipes em fila, um depois do outro (acerto seguido de fim não se atropelam). */
-    suspend fun playTones() {
-        for (b in tones) {
-            val (tone, millis) = when (b) {
-                GuidedBeep.TARGET -> ToneGenerator.TONE_PROP_BEEP to 90L
-                GuidedBeep.HIT -> ToneGenerator.TONE_PROP_ACK to 330L
-                GuidedBeep.MISS -> ToneGenerator.TONE_PROP_NACK to 450L
-                GuidedBeep.END -> ToneGenerator.TONE_PROP_PROMPT to 300L
-            }
-            runCatching { toneGenerator?.startTone(tone, millis.toInt()) }
-            delay(millis + 60L)
-        }
-    }
 
     fun start() {
         prefs.edit().putInt(KEY_RUNS, runNumber).apply()
@@ -263,18 +127,8 @@ internal class GuidedSession(
 
     fun resume() {
         if (protocol.pauseReason == GuidedOrientationProtocol.PauseReason.NO_VOICE) {
-            // A voz do sistema pode ter sido ativada agora: recria o motor (ele só inicializa uma vez) e espera pronto.
-            val old = system
-            val fresh = SystemTtsEngine(context)
-            system = fresh
-            applyRate()
-            old.close()
-            scope.launch {
-                val status = fresh.awaitStatus()
-                systemOffline = status?.usable == true
-                systemLine = describeSystemVoice(status)
-                chain = labSpeechChain(fresh, systemOffline, embedded, textBeep, clock)
-                updateVoiceStatus()
+            // A voz do sistema pode ter sido ativada agora: procura de novo e segue com a que houver.
+            voice.recreateSystem {
                 protocol.resume()
                 refresh()
             }
@@ -284,43 +138,20 @@ internal class GuidedSession(
         refresh()
     }
 
-    override fun say(id: Int, prompt: GuidedPrompt) {
-        speechJob?.cancel()
-        fallbackText = null
-        val orchestrator = chain ?: labSpeechChain(system, systemOffline, embedded, textBeep, clock).also { chain = it }
-        speechJob = scope.launch {
-            val outcome = orchestrator.speakDetailed(promptText(prompt))
-            // Só voz conta como ouvida; texto + bipe numa etapa de coleta pausa o roteiro (a pessoa teria de ler).
-            val audible = outcome.result is SpeechResult.Stopped ||
-                outcome.spokenBy == EngineKind.EMBEDDED || outcome.spokenBy == EngineKind.SYSTEM_TTS
-            protocol.onSpeechDone(id, audible) // falas antigas são ignoradas pelo roteiro
-            refresh()
-        }
+    override fun say(id: Int, prompt: GuidedPrompt) = voice.say(promptText(prompt)) { audible ->
+        protocol.onSpeechDone(id, audible) // falas antigas são ignoradas pelo roteiro
+        refresh()
     }
 
-    override fun stopSpeech() {
-        chain?.stop()
-        speechJob?.cancel()
-        speechJob = null
-    }
+    override fun stopSpeech() = voice.stopSpeech()
 
-    override fun beep(beep: GuidedBeep) {
-        tones.trySend(beep)
-    }
+    override fun beep(beep: GuidedBeep) = voice.beep(beep)
 
     override fun orientationFinished(result: OrientationResult) {
         results += GuidedEntry(result, snapshot())
     }
 
-    fun close() {
-        closed = true
-        stopSpeech()
-        tones.close()
-        embedded?.close()
-        embedded = null
-        system.close()
-        runCatching { toneGenerator?.release() }
-    }
+    fun close() = voice.close()
 
     private fun refresh() {
         val p = protocol
@@ -337,12 +168,7 @@ internal class GuidedSession(
     }
 
     private companion object {
-        const val VOICE_LOAD_TIMEOUT_MILLIS = 20_000L
-        const val VOICE_THREADS = 2
-        const val TONE_VOLUME = 80
-        const val PREFS = "lab_guided_test"
         const val KEY_RUNS = "runs"
-        const val KEY_RATE = "guide_rate"
     }
 }
 
@@ -416,8 +242,8 @@ private fun cue(d: Direction): String = when (d) {
  */
 @Composable
 internal fun GuidedTestScreen(session: GuidedSession, deviceLine: String, onExit: () -> Unit) {
-    LaunchedEffect(session) { session.prepare() }
-    LaunchedEffect(session) { session.playTones() }
+    LaunchedEffect(session) { session.voice.prepare() }
+    LaunchedEffect(session) { session.voice.playTones() }
     LaunchedEffect(session) {
         while (true) {
             session.onTick()
@@ -433,9 +259,14 @@ internal fun GuidedTestScreen(session: GuidedSession, deviceLine: String, onExit
         ui.step == GuidedOrientationProtocol.Step.NOT_STARTED -> StartPanel(session, onExit)
         ui.step == GuidedOrientationProtocol.Step.FINISHED -> GuidedSummary(session, deviceLine, onExit)
         ui.step == GuidedOrientationProtocol.Step.PAUSED ->
-            PausePanel(noVoice = ui.noVoice, onResume = { session.resume() }, onExit = onExit)
-        ui.waitingOrientation -> OrientationPanel(ui, session.fallbackText, onPause = { session.pause() })
-        else -> GuidedStage(ui, session.fallbackText, onPause = { session.pause() })
+            PausePanel(
+                noVoice = ui.noVoice,
+                hint = "Continuar recomeça o passo atual (alvo ou ponto).",
+                onResume = { session.resume() },
+                onExit = onExit,
+            )
+        ui.waitingOrientation -> OrientationPanel(ui, session.voice.fallbackText, onPause = { session.pause() })
+        else -> GuidedStage(ui, session.voice.fallbackText, onPause = { session.pause() })
     }
 }
 
@@ -458,58 +289,17 @@ private fun StartPanel(session: GuidedSession, onExit: () -> Unit) {
                     " (a ordem alterna a cada execução).",
                 color = Color(0xFFBBBBBB),
             )
-            Label(session.voiceStatus, color = Color(0xFF80D8FF))
-            // Velocidade da voz da guia (lembrada). Não muda tempos do teste nem as frases do usuário.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Label("Voz da guia: ")
-                for (r in GuideRate.entries) {
-                    val selected = session.rate == r
-                    OutlinedButton(
-                        onClick = { session.selectRate(r) },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (selected) Color(0xFF2E7D32) else Color.Transparent,
-                            contentColor = Color.White,
-                        ),
-                        modifier = Modifier.padding(end = 6.dp),
-                    ) { Text(r.label) }
-                }
-            }
+            Label(session.voice.status, color = Color(0xFF80D8FF))
+            GuideRatePicker(session.voice)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
-                    enabled = session.voiceReady,
+                    enabled = session.voice.ready,
                     onClick = { session.start() },
                     modifier = Modifier.height(64.dp).width(200.dp),
-                ) { Text(if (session.voiceReady) "Começar" else "Preparando…", fontSize = 20.sp) }
+                ) { Text(if (session.voice.ready) "Começar" else "Preparando…", fontSize = 20.sp) }
                 Spacer(Modifier.width(16.dp))
                 OutlinedButton(onClick = onExit, modifier = Modifier.height(64.dp)) { Text("Sair") }
             }
-        }
-    }
-}
-
-@Composable
-private fun PausePanel(noVoice: Boolean, onResume: () -> Unit, onExit: () -> Unit) {
-    val context = LocalContext.current
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Column(
-            Modifier.align(Alignment.Center).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (noVoice) {
-                Label("Sem voz", size = 26, bold = true)
-                Label(
-                    "Sem voz: instale uma voz Português (Brasil) offline no sistema e toque para continuar. " +
-                        "O teste não segue sem voz, para você não precisar ler. Voz que só funciona com internet não é usada.",
-                )
-                Label(SETUP_HINT, color = Color(0xFFBBBBBB))
-                OutlinedButton(onClick = { openTtsSettings(context) }) { Text("Abrir voz do sistema") }
-            } else {
-                Label("Pausado", size = 26, bold = true)
-            }
-            Label("Continuar recomeça o passo atual (alvo ou ponto).")
-            Button(onClick = onResume, modifier = Modifier.height(72.dp).width(240.dp)) { Text("Continuar", fontSize = 22.sp) }
-            OutlinedButton(onClick = onExit, modifier = Modifier.height(56.dp)) { Text("Sair do teste") }
         }
     }
 }
@@ -619,7 +409,7 @@ private fun GuidedSummary(session: GuidedSession, deviceLine: String, onExit: ()
             Label("Teste guiado — resultado (fotografe esta tela)", size = 15, bold = true)
             Mono("versão ${BuildConfig.VERSION_NAME}")
             Mono("execução nº ${session.runNumber}  ordem: " + session.order.joinToString(" → ") { orientationName(it) })
-            Mono("voz da guia: ${session.rate.label} (${fmt(session.rate.value, 1)}×)")
+            Mono("voz da guia: ${session.voice.rate.label} (${fmt(session.voice.rate.value, 1)}×)")
             Row(Modifier.fillMaxWidth()) {
                 for (o in listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE)) {
                     val entry = results.firstOrNull { it.result.orientation == o }
@@ -706,7 +496,7 @@ private fun OrientationColumn(entry: GuidedEntry) {
     r.calibration?.let { cal -> calibrationLines(cal).forEach { Mono(it) } }
 }
 
-private fun pct(x: Double): String = if (x.isNaN()) "—" else "${(x * 100).toInt()}%"
+internal fun pct(x: Double): String = if (x.isNaN()) "—" else "${(x * 100).toInt()}%"
 
 private fun orientationName(o: TestOrientation): String = if (o == TestOrientation.PORTRAIT) "retrato" else "paisagem"
 
@@ -719,12 +509,6 @@ private fun short(d: Direction): String = when (d) {
     Direction.UNKNOWN -> "—"
 }
 
-@Composable
-private fun Label(text: String, size: Int = 16, bold: Boolean = false, color: Color = Color.White) {
-    Text(text = text, color = color, fontSize = size.sp, fontFamily = FontFamily.SansSerif, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
-}
-
-private val STAGE = Color(0xFF202124)
 private val DOT: Dp = 56.dp
 
 private val ARROW: Dp = 96.dp

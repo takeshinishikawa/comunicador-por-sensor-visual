@@ -54,6 +54,9 @@ class StageRecorderTest {
         assertEquals(SensorTimeBase.REALTIME, sensorTimeBaseOf(realtime - 30 * ms, realtime, uptime))
         assertEquals(SensorTimeBase.UPTIME, sensorTimeBaseOf(uptime - 30 * ms, realtime, uptime))
         assertEquals(SensorTimeBase.UNKNOWN, sensorTimeBaseOf(123L, realtime, uptime))
+        // Câmera que declara elapsedRealtime: um carimbo que só faria sentido em uptime é inválido, não outra base.
+        assertEquals(SensorTimeBase.REALTIME, sensorTimeBaseOf(realtime - 30 * ms, realtime, uptime, declaredRealtime = true))
+        assertEquals(SensorTimeBase.UNKNOWN, sensorTimeBaseOf(uptime - 30 * ms, realtime, uptime, declaredRealtime = true))
         assertEquals(30 * ms, sensorLagNanos(uptime - 30 * ms, realtime, uptime, SensorTimeBase.UPTIME))
         assertEquals(-1L, sensorLagNanos(0L, realtime, uptime, SensorTimeBase.UNKNOWN))
     }

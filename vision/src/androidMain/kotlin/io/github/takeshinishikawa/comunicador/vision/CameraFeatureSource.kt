@@ -194,6 +194,7 @@ class CameraFeatureSource(
                         sink.fail(EventCode.CAMERA_ERROR)
                     },
                     onStatus = { status -> if (!stopping.get()) _cameraStatus.value = status },
+                    onTimestampSource = { engine.sensorDeclaresRealtime = it },
                 )
             }
         }

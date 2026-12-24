@@ -12,6 +12,7 @@ Registre aqui **toda** dependência que entra em um binário ou arquivo copiado 
 | kotlinx-datetime | 0.9.0 | Apache-2.0 | `:core` | n/a |
 | kotlinx-coroutines-core | 1.11.0 | Apache-2.0 | `:core` (portas: `Flow`, `CoroutineDispatcher`) e dependentes | n/a |
 | AndroidX Compose (BOM) | 2026.12.00 | Apache-2.0 | `:lab:f0` | n/a |
+| AndroidX Core (`androidx.core:core`) | 1.19.0 | Apache-2.0 | `:lab:f0` (exportação por `FileProvider`, `ContextCompat`); em `:vision` vem pelo CameraX | n/a |
 | AndroidX Activity Compose | 1.13.1 | Apache-2.0 | `:lab:f0` | n/a |
 | AndroidX CameraX (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) | 1.7.0 | Apache-2.0 | `:vision` (androidMain): câmera frontal, análise e pré-visualização | n/a |
 | ONNX Runtime Android (`com.microsoft.onnxruntime:onnxruntime-android`) | 1.28.0 | MIT | `:voice` (androidMain): motor A da voz (Piper/VITS em CPU). A 1.30.0+ traz telemetria e permissões de rede no AAR: não subir sem revisar (o manifesto de `:voice` remove por garantia) | MIT: aviso de copyright (Microsoft Corporation) e texto integral da licença na tela de créditos do lab (TK-051). O AAR traz componentes de terceiros listados no `ThirdPartyNotices.txt` do ONNX Runtime: incluir esse arquivo nos créditos/`NOTICE` antes de distribuir o app (tarefa futura) |
