@@ -61,7 +61,7 @@ import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceProbe
 
-private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, BENCH, LONG_SETUP, LONG, LATENCY }
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, GRID, BENCH, LONG_SETUP, LONG, LATENCY }
 
 /** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
@@ -139,6 +139,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     val scope = rememberCoroutineScope()
     var guided by remember { mutableStateOf<GuidedSession?>(null) }
 
+    // Teste da grade 3×4 (TK-064): idem.
+    var grid by remember { mutableStateOf<GridSession?>(null) }
+
     // Benchmark (TK-039): força a configuração da câmera (ou a desliga na pausa) sem criar outra fonte nem outro
     // Landmarker; a coleta abaixo recomeça a cada troca. A sonda conta coletas e resultados para quem mede.
     var benchConfig by remember { mutableStateOf<PipelineConfig?>(null) }
@@ -210,14 +213,39 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         guided = null
         mode = LabMode.LIVE
     }
-    DisposableEffect(Unit) { onDispose { guided?.close() } }
+    fun exitGrid() {
+        grid?.close()
+        grid = null
+        mode = LabMode.LIVE
+    }
+    fun perfSnapshot() = PerfSnapshot(
+        fps = perf.measuredFps,
+        p50 = perf.inferenceP50Millis,
+        p95 = perf.inferenceP95Millis,
+        mode = if (lite) "LEVE" else "padrão",
+        resolution = resolutionLine(pipelineConfigFor(lite, resolution), stats.frameWidth, stats.frameHeight),
+    )
+    DisposableEffect(Unit) {
+        onDispose {
+            guided?.close()
+            grid?.close()
+        }
+    }
     // Segundo plano pausa o roteiro (a câmera desliga); girar não pausa: o roteiro decide pela orientação.
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) guided?.pause() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                guided?.pause()
+                grid?.pause()
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(rotation) { guided?.onRotation(rotation) }
+    LaunchedEffect(rotation) {
+        guided?.onRotation(rotation)
+        grid?.onRotation(rotation)
+    }
 
     fun startCalibration() {
         notice = null
@@ -334,6 +362,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     if (mode == LabMode.CALIBRATING) onCalibrationFrame(f)
                     if (mode == LabMode.BLINK) onBlinkFrame(f)
                     if (mode == LabMode.GUIDED) guided?.onFrame(f)
+                    if (mode == LabMode.GRID) grid?.onFrame(f)
                 }
             } catch (e: FeatureSourceException) {
                 failure = "Falha: ${e.code.name} (${e.code.code})"
@@ -373,17 +402,16 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Button(onClick = {
                         notice = null
                         guided?.close()
-                        guided = GuidedSession(context, scope, rotation) {
-                            PerfSnapshot(
-                                fps = perf.measuredFps,
-                                p50 = perf.inferenceP50Millis,
-                                p95 = perf.inferenceP95Millis,
-                                mode = if (lite) "LEVE" else "padrão",
-                                resolution = resolutionLine(pipelineConfigFor(lite, resolution), stats.frameWidth, stats.frameHeight),
-                            )
-                        }
+                        guided = GuidedSession(context, scope, rotation) { perfSnapshot() }
                         mode = LabMode.GUIDED
                     }) { Text("Teste guiado") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = {
+                        notice = null
+                        grid?.close()
+                        grid = GridSession(context, scope, rotation) { perfSnapshot() }
+                        mode = LabMode.GRID
+                    }) { Text("Teste da grade") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { startCalibration() }) { Text(if (calibration == null) "Calibrar" else "Recalibrar") }
                     Spacer(Modifier.width(8.dp))
@@ -541,6 +569,10 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
 
         if (mode == LabMode.GUIDED) {
             guided?.let { session -> GuidedTestScreen(session, deviceLine(specs), onExit = { exitGuided() }) }
+        }
+
+        if (mode == LabMode.GRID) {
+            grid?.let { session -> GridTestScreen(session, specs, onExit = { exitGrid() }) }
         }
 
         if (mode == LabMode.BLINK_SUMMARY) {
