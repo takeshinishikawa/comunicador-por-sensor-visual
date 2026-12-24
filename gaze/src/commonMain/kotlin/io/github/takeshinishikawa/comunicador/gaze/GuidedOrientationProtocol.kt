@@ -46,6 +46,12 @@ sealed interface GuidedPrompt {
 
     /** Centro instável antes de um alvo do teste (até 3 tentativas por alvo). */
     data object LookCenter : GuidedPrompt
+
+    /**
+     * [GuidedOrientationProtocol.Config.maxConsecutiveDiscards] alvos seguidos descartados por centro instável: a parte
+     * termina antes (o resumo mostra "centro instável" e o diagnóstico do centro) e o roteiro segue.
+     */
+    data object CenterUnstable : GuidedPrompt
     data class OrientationDone(val orientation: TestOrientation) : GuidedPrompt
 
     /**
@@ -73,6 +79,20 @@ interface GuidedOutput {
     /** Uma orientação terminou (calibração + teste): quem chama junta fps/p95 e a ficha do aparelho. */
     fun orientationFinished(result: OrientationResult)
 }
+
+/**
+ * Diagnóstico do centro no descanso do teste, por variante: fração dos quadros de descanso com cada eixo no centro
+ * ([CenterStabilityPolicy], com o piso de ruído), mediana de |sinal calibrado| de cada eixo (compare com o limiar
+ * [threshold]) e fração sem sinal (sem rosto ou sinal ausente). Só agregados; `NaN` sem quadros.
+ */
+data class CenterAxisStats(
+    val horizontalFraction: Float,
+    val verticalFraction: Float,
+    val horizontalMedianAbs: Float,
+    val verticalMedianAbs: Float,
+    val noSignalFraction: Float,
+    val threshold: Float,
+)
 
 /** Medianas da pose da cabeça numa parte (quadros com rosto da calibração final e do teste); `NaN` sem quadros. */
 data class HeadPoseSummary(val headZMedian: Float, val yawMedian: Float, val pitchMedian: Float, val frames: Int)
@@ -107,6 +127,14 @@ data class OrientationResult(
     /** Fração dos quadros de descanso do teste em que cada variante estava no centro (`NaN` sem quadros). */
     val centerFractionByVariant: Map<SignalVariant, Float> = emptyMap(),
     val headPose: HeadPoseSummary = HeadPoseSummary(Float.NaN, Float.NaN, Float.NaN, 0),
+    /** A parte terminou antes por centro instável ([GuidedPrompt.CenterUnstable]). */
+    val stoppedForUnstableCenter: Boolean = false,
+    /** Alvos que não chegaram a rodar porque a parte terminou antes (contam como não acerto em `/20`). */
+    val targetsNotRun: Int = 0,
+    /** Avisos de centro pulados por terem caído logo depois de outro ([GuidedOrientationProtocol.Config.centerPromptGapMillis]). */
+    val skippedCenterPrompts: Int = 0,
+    /** Diagnóstico do centro no descanso, por variante pontuada. */
+    val centerAxes: Map<SignalVariant, CenterAxisStats> = emptyMap(),
 ) {
     val calibrationFailed: Boolean get() = calibration == null
 }
@@ -171,10 +199,21 @@ class GuidedOrientationProtocol(
         val estimator: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
         val trial: DirectionAccuracyTrial.Config = DirectionAccuracyTrial.Config(pauseForCenterPrompt = true, pauseBeforeTarget = true),
         val centerPolicy: CenterStabilityPolicy = CenterStabilityPolicy(),
+        /**
+         * Alvos **seguidos** descartados por centro instável que encerram a parte (nunca laço: cada descarte custa até
+         * 3 tentativas com aviso; sem este limite, 20 alvos davam ~40 avisos "olhe para o centro" e vários minutos).
+         */
+        val maxConsecutiveDiscards: Int = 3,
+        /**
+         * Intervalo mínimo entre o fim de um aviso de centro e o próximo: aviso que cairia antes disso é pulado (a
+         * tentativa conta igual, sem fala), para o "olhe para o centro" nunca sair em sequência.
+         */
+        val centerPromptGapMillis: Long = 2_500L,
     ) {
         init {
             require(gapAfterSpeechMillis >= 0 && orientationSettleMillis >= 0 && reminderMillis > 0) { "tempos inválidos" }
             require(maxRedoPerSide >= 0 && maxCalibrationRestarts >= 0) { "limites negativos" }
+            require(maxConsecutiveDiscards >= 1 && centerPromptGapMillis >= 0) { "limites do centro inválidos" }
             require(trial.pauseForCenterPrompt) { "o roteiro avisa o centro por voz: pauseForCenterPrompt obrigatório" }
             require(trial.pauseBeforeTarget) { "o roteiro fala cada alvo antes: pauseBeforeTarget obrigatório" }
         }
@@ -268,11 +307,17 @@ class GuidedOrientationProtocol(
     private var blendEstimator: CalibratedDirectionEstimator? = null
     private var irisEstimator: CalibratedDirectionEstimator? = null
     private var centerPrompts = 0
+    private var skippedCenterPrompts = 0
     private var restFrames = 0
     private var restCenteredBlend = 0
     private var restCenteredIris = 0
     private var lastTrialPhase = DirectionAccuracyTrial.Phase.REST
     private var lastFinishedTargets = 0
+    private var lastDiscarded = 0
+    private var consecutiveDiscards = 0
+    private var centerPromptDoneNanos = NONE
+    private var awaitingCenterPromptEnd = false
+    private val restAxes = Array(2) { RestAxes() }
 
     private var pausedFrom: Step = Step.NOT_STARTED
 
@@ -291,6 +336,7 @@ class GuidedOrientationProtocol(
         if (id != speechId || !speaking) return
         speaking = false
         speechDoneNanos = clock.nowNanos()
+        markCenterPromptEnd()
         if (!audible && step in COLLECTION_STEPS) {
             noVoicePauses++
             pauseWith(PauseReason.NO_VOICE)
@@ -397,7 +443,15 @@ class GuidedOrientationProtocol(
 
     // --- fala --------------------------------------------------------------------------------------------------
 
+    private fun markCenterPromptEnd() {
+        if (awaitingCenterPromptEnd) {
+            awaitingCenterPromptEnd = false
+            centerPromptDoneNanos = speechDoneNanos
+        }
+    }
+
     private fun speak(prompt: GuidedPrompt, then: () -> Unit) {
+        awaitingCenterPromptEnd = prompt == GuidedPrompt.LookCenter || prompt == GuidedPrompt.ReturnToCenter
         speechId++
         speaking = true
         speechStartNanos = clock.nowNanos()
@@ -412,6 +466,7 @@ class GuidedOrientationProtocol(
         if (speaking && now - speechStartNanos >= config.speechTimeoutMillis * MILLI) {
             speaking = false
             speechDoneNanos = now
+            markCenterPromptEnd()
         }
         if (!speaking) {
             val action = afterSpeech
@@ -537,11 +592,15 @@ class GuidedOrientationProtocol(
         blendEstimator = CalibratedDirectionEstimator(cal, SignalVariant.BLENDSHAPES, config.estimator)
         irisEstimator = CalibratedDirectionEstimator(cal, SignalVariant.IRIS_ONLY, config.estimator)
         centerPrompts = 0
+        skippedCenterPrompts = 0
         restFrames = 0
         restCenteredBlend = 0
         restCenteredIris = 0
         lastTrialPhase = DirectionAccuracyTrial.Phase.REST
         lastFinishedTargets = 0
+        lastDiscarded = 0
+        consecutiveDiscards = 0
+        restAxes.forEach { it.clear() }
         step = Step.TRIAL_INTRO
         speak(GuidedPrompt.TrialIntro) { step = Step.TRIAL }
     }
@@ -557,17 +616,29 @@ class GuidedOrientationProtocol(
         val iris = irisEstimator ?: return
         val b = blend.update(f).direction
         val i = iris.update(f).direction
-        // Centro neutro: as duas variantes pontuadas precisam estar no centro (nenhuma decide sozinha).
-        val centeredBlend = t.scoreBlendshapes &&
-            config.centerPolicy.isCentered(blend.lastNormalizedHorizontal, blend.lastNormalizedVertical)
-        val centeredIris = config.centerPolicy.isCentered(iris.lastNormalizedHorizontal, iris.lastNormalizedVertical)
+        // Centro neutro: as duas variantes pontuadas precisam estar no centro (nenhuma decide sozinha); cada eixo pelo
+        // sinal calibrado ou pelo piso de ruído do neutro (CenterStabilityPolicy).
+        val policy = config.centerPolicy
+        val centeredBlend = t.scoreBlendshapes && policy.isCentered(blend)
+        val centeredIris = policy.isCentered(iris)
         if (t.phase == DirectionAccuracyTrial.Phase.REST) {
             restFrames++
             if (centeredBlend) restCenteredBlend++
             if (centeredIris) restCenteredIris++
+            if (t.scoreBlendshapes) restAxes[0].add(blend, policy)
+            restAxes[1].add(iris, policy)
         }
         t.onFrame(f.tsNanos, b, i, (!t.scoreBlendshapes || centeredBlend) && centeredIris)
+        if (t.discarded > lastDiscarded) {
+            lastDiscarded = t.discarded
+            consecutiveDiscards++
+            if (consecutiveDiscards >= config.maxConsecutiveDiscards && t.phase != DirectionAccuracyTrial.Phase.DONE) {
+                // Centro instável há vários alvos: encerra a parte em vez de seguir pedindo o centro.
+                return finishOrientation(t, centerUnstable = true)
+            }
+        }
         if (t.finishedTargets > lastFinishedTargets) {
+            consecutiveDiscards = 0
             lastFinishedTargets = t.finishedTargets
             val primaryVariant = if (t.scoreBlendshapes) SignalVariant.BLENDSHAPES else SignalVariant.IRIS_ONLY
             output.beep(if (t.lastHit(primaryVariant)) GuidedBeep.HIT else GuidedBeep.MISS)
@@ -595,12 +666,20 @@ class GuidedOrientationProtocol(
                 speak(GuidedPrompt.ReturnToCenter) { step = Step.TRIAL }
             }
             DirectionAccuracyTrial.Phase.HOLD -> {
-                centerPrompts++
-                step = Step.TRIAL_CENTER_PROMPT
-                speak(GuidedPrompt.LookCenter) {
+                val sinceLast = if (centerPromptDoneNanos == NONE) Long.MAX_VALUE else clock.nowNanos() - centerPromptDoneNanos
+                if (sinceLast < config.centerPromptGapMillis * MILLI) {
+                    // Aviso de centro há pouco: não repete em sequência; a nova tentativa começa sem fala.
+                    skippedCenterPrompts++
                     t.resumeAfterCenterPrompt()
                     lastTrialPhase = t.phase
-                    step = Step.TRIAL
+                } else {
+                    centerPrompts++
+                    step = Step.TRIAL_CENTER_PROMPT
+                    speak(GuidedPrompt.LookCenter) {
+                        t.resumeAfterCenterPrompt()
+                        lastTrialPhase = t.phase
+                        step = Step.TRIAL
+                    }
                 }
             }
             DirectionAccuracyTrial.Phase.DONE -> finishOrientation(t)
@@ -608,8 +687,12 @@ class GuidedOrientationProtocol(
         }
     }
 
-    /** Fecha a parte; [t] `null` = calibração desistida (sem teste). */
-    private fun finishOrientation(t: DirectionAccuracyTrial?) {
+    /**
+     * Fecha a parte; [t] `null` = calibração desistida (sem teste). [centerUnstable] = encerrada antes por alvos
+     * seguidos descartados ([Config.maxConsecutiveDiscards]); os alvos que faltavam ficam em
+     * [OrientationResult.targetsNotRun].
+     */
+    private fun finishOrientation(t: DirectionAccuracyTrial?, centerUnstable: Boolean = false) {
         val cal = if (t == null) null else calibration ?: return
         fun fraction(n: Int) = if (restFrames == 0) Float.NaN else n.toFloat() / restFrames
         val result = OrientationResult(
@@ -635,6 +718,13 @@ class GuidedOrientationProtocol(
                 put(SignalVariant.IRIS_ONLY, fraction(restCenteredIris))
             },
             headPose = HeadPoseSummary(headZ.median(), headYaw.median(), headPitch.median(), headZ.size),
+            stoppedForUnstableCenter = centerUnstable,
+            skippedCenterPrompts = skippedCenterPrompts,
+            targetsNotRun = if (t == null) 0 else (t.targets.size - t.finishedTargets - t.discarded).coerceAtLeast(0),
+            centerAxes = if (t == null) emptyMap() else buildMap {
+                if (t.scoreBlendshapes) put(SignalVariant.BLENDSHAPES, restAxes[0].stats(config.centerPolicy.threshold))
+                put(SignalVariant.IRIS_ONLY, restAxes[1].stats(config.centerPolicy.threshold))
+            },
         )
         finished += result
         trial = null
@@ -642,7 +732,12 @@ class GuidedOrientationProtocol(
         output.beep(GuidedBeep.END)
         output.orientationFinished(result)
         step = Step.ORIENTATION_DONE
-        speak(if (t == null) GuidedPrompt.CalibrationGaveUp else GuidedPrompt.OrientationDone(orientation)) { nextOrientationOrFinish() }
+        val closing = when {
+            t == null -> GuidedPrompt.CalibrationGaveUp
+            centerUnstable -> GuidedPrompt.CenterUnstable
+            else -> GuidedPrompt.OrientationDone(orientation)
+        }
+        speak(closing) { nextOrientationOrFinish() }
     }
 
     private fun nextOrientationOrFinish() {
@@ -668,6 +763,41 @@ class GuidedOrientationProtocol(
             Step.CALIBRATION_INTRO, Step.CALIBRATION_PROMPT, Step.CALIBRATING,
             Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT,
         )
+    }
+}
+
+/** Agregados do centro no descanso de uma variante (para [CenterAxisStats]); só em RAM. */
+internal class RestAxes {
+    private var frames = 0
+    private var hCentered = 0
+    private var vCentered = 0
+    private var noSignal = 0
+    private val hAbs = FloatSeries()
+    private val vAbs = FloatSeries()
+
+    fun add(e: CalibratedDirectionEstimator, policy: CenterStabilityPolicy) {
+        frames++
+        val h = e.lastNormalizedHorizontal
+        val v = e.lastNormalizedVertical
+        if (h.isNaN() || v.isNaN()) noSignal++
+        if (policy.horizontalCentered(e)) hCentered++
+        if (policy.verticalCentered(e)) vCentered++
+        hAbs.add(kotlin.math.abs(h))
+        vAbs.add(kotlin.math.abs(v))
+    }
+
+    fun clear() {
+        frames = 0
+        hCentered = 0
+        vCentered = 0
+        noSignal = 0
+        hAbs.clear()
+        vAbs.clear()
+    }
+
+    fun stats(threshold: Float): CenterAxisStats {
+        fun frac(n: Int) = if (frames == 0) Float.NaN else n.toFloat() / frames
+        return CenterAxisStats(frac(hCentered), frac(vCentered), hAbs.median(), vAbs.median(), frac(noSignal), threshold)
     }
 }
 

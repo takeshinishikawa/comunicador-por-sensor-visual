@@ -1,6 +1,7 @@
 package io.github.takeshinishikawa.comunicador.gaze
 
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -198,6 +199,29 @@ class DirectionAccuracyTrialTest {
         assertTrue(!policy.isCentered(0.36f, 0f))
         assertTrue(!policy.isCentered(0f, -0.4f))
         assertTrue(!policy.isCentered(Float.NaN, 0f))
+    }
+
+    @Test
+    fun noiseFloorCountsDeviationWithinThreeMadsAsCenterOnNarrowSides() {
+        // Íris com lado estreito: amplitude 0,008 e MAD do neutro 0,002 (4 MAD). Desvio de 0,004 = 0,5 do lado
+        // (acima do limiar 0,35) mas só 2 MAD: é ruído do neutro, conta como centro. 0,007 (3,5 MAD) não conta.
+        val axis = AxisCalibration(neutral = 0f, positive = 0.008f, negative = -0.008f, neutralMad = 0.002f)
+        val wide = AxisCalibration(neutral = 0f, positive = 0.06f, negative = -0.06f, neutralMad = 0.002f)
+        val cal = DirectionCalibration(blendshapes = null, irisOnly = VariantCalibration(axis, wide))
+        val e = CalibratedDirectionEstimator(cal, SignalVariant.IRIS_ONLY)
+        val policy = CenterStabilityPolicy()
+        e.update(face(0L, irisX = 0.004f, blend = false))
+        assertTrue(kotlin.math.abs(e.lastNormalizedHorizontal) > policy.threshold)
+        assertTrue(policy.isCentered(e))
+        assertTrue(!CenterStabilityPolicy(noiseMads = 0f).isCentered(e))
+        e.update(face(frame, irisX = 0.007f, blend = false))
+        assertTrue(!policy.isCentered(e))
+        // Lado largo: o piso (3 × 0,002 = 0,006 = 0,1 do lado) fica abaixo do limiar e não muda nada.
+        e.update(face(2 * frame, irisY = 0.03f, blend = false))
+        assertTrue(!policy.isCentered(e))
+        // Sem rosto não é centro.
+        e.update(FaceFeatures.noFace(3 * frame))
+        assertTrue(!policy.isCentered(e))
     }
 
     @Test

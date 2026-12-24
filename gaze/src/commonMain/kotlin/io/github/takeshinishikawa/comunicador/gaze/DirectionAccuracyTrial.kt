@@ -359,16 +359,47 @@ class DirectionAccuracyTrial(
  * "Olhar no centro" para o início de cada alvo do [DirectionAccuracyTrial]: sinal **calibrado** (0 no neutro, ±1 no
  * extremo) com |h| e |v| abaixo de [threshold]. Mais tolerante que exigir a direção CENTRO (que sai só abaixo da
  * saída da histerese) e relativo à calibração de cada pessoa. Sinal ausente (`NaN`) não é centro.
+ *
+ * **Piso de ruído** ([isCentered] com o estimador): um eixo também conta como centro quando o sinal bruto fica a menos
+ * de [noiseMads] × MAD do neutro calibrado. Sem o piso, um lado calibrado **estreito** (amplitude entre 3 e ~9 MAD; a
+ * calibração aceita lado a partir de 3 MAD) faz o próprio ruído do neutro passar de [threshold] em boa parte dos
+ * quadros (com 3 MAD, ~metade), e 300 ms seguidos de centro nos 4 sinais (2 variantes × 2 eixos) quase nunca
+ * acontecem: o roteiro só pedia "olhe para o centro". Com amplitude ≥ [noiseMads] / [threshold] MAD (≈ 8,6) o piso não
+ * muda nada. O piso só relaxa o **início** do alvo; acerto e erro continuam pela direção calibrada (limiar 0,5).
  */
-class CenterStabilityPolicy(val threshold: Float = DEFAULT_THRESHOLD) {
+class CenterStabilityPolicy(val threshold: Float = DEFAULT_THRESHOLD, val noiseMads: Float = DEFAULT_NOISE_MADS) {
     init {
         require(threshold > 0f) { "limiar deve ser > 0" }
+        require(noiseMads >= 0f) { "piso de ruído negativo" }
     }
 
+    /** Só pelo sinal calibrado (sem piso de ruído). */
     fun isCentered(horizontal: Float, vertical: Float): Boolean =
         !horizontal.isNaN() && !vertical.isNaN() && kotlin.math.abs(horizontal) < threshold && kotlin.math.abs(vertical) < threshold
 
+    /** Pelo último quadro do [estimator]: cada eixo pelo sinal calibrado **ou** pelo piso de ruído. */
+    fun isCentered(estimator: CalibratedDirectionEstimator): Boolean =
+        horizontalCentered(estimator) && verticalCentered(estimator)
+
+    fun horizontalCentered(e: CalibratedDirectionEstimator): Boolean =
+        axisCentered(e.lastNormalizedHorizontal, e.lastRawHorizontal, e.neutralHorizontal, e.neutralMadHorizontal)
+
+    fun verticalCentered(e: CalibratedDirectionEstimator): Boolean =
+        axisCentered(e.lastNormalizedVertical, e.lastRawVertical, e.neutralVertical, e.neutralMadVertical)
+
+    private fun axisCentered(normalized: Float, raw: Float, neutral: Float, mad: Float): Boolean {
+        if (normalized.isNaN()) return false
+        if (kotlin.math.abs(normalized) < threshold) return true
+        return noiseMads > 0f && mad.isFinite() && mad > 0f && !raw.isNaN() && kotlin.math.abs(raw - neutral) < noiseMads * mad
+    }
+
     companion object {
         const val DEFAULT_THRESHOLD: Float = 0.35f
+
+        /**
+         * Mesmo fator que define "ruído" na calibração (lado com menos de 3 MAD não vale): desvio do neutro abaixo disso
+         * não distingue o olhar do centro. ≈ 2 σ de ruído gaussiano (MAD ≈ 0,67 σ): ~95 % dos quadros do neutro passam.
+         */
+        const val DEFAULT_NOISE_MADS: Float = AxisCalibration.DEFAULT_MAD_FACTOR
     }
 }

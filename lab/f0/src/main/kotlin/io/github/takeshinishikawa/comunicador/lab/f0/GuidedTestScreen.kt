@@ -340,6 +340,7 @@ internal fun promptText(p: GuidedPrompt): String = when (p) {
         "Agora o teste, com vinte pedidos. Olhe para o ponto do centro. Eu falo um lado e toca um bipe: olhe para esse " +
             "lado, para fora do celular. Bipe agudo duplo é acerto, bipe grave é erro. Depois, volte ao centro."
     GuidedPrompt.LookCenter -> "Olhe para o ponto do centro."
+    GuidedPrompt.CenterUnstable -> "Não consegui ver seu olhar parado no centro. Vou encerrar esta parte e seguir."
     is GuidedPrompt.OrientationDone -> when (p.orientation) {
         TestOrientation.PORTRAIT -> "Fim da parte em pé."
         TestOrientation.LANDSCAPE -> "Fim da parte deitada."
@@ -574,7 +575,8 @@ private fun GuidedSummary(session: GuidedSession, deviceLine: String, onExit: ()
             Mono(
                 "Acerto = direção calibrada estável 0,3 s igual ao alvo em até 3 s. Erro = direção errada estável antes. " +
                     "Descartado = sem centro estável (nas duas variantes) em 3 tentativas: fora de \"válidos\", conta como " +
-                    "não acerto em \"/20\". Lados além da borda (para fora do celular); centro = ponto " +
+                    "não acerto em \"/20\"; 3 descartes seguidos encerram a parte (centro instável). Centro = |h| e |v| " +
+                    "calibrados < 0,35 ou a menos de 3 MAD do neutro. Lados além da borda (para fora do celular); centro = ponto " +
                     "no meio da tela. Nada foi gravado.",
             )
             Spacer(Modifier.height(8.dp))
@@ -596,6 +598,13 @@ private fun OrientationColumn(entry: GuidedEntry) {
     if (r.calibrationFailed) {
         Label("CALIBRAÇÃO FALHOU (${r.calibrationRestarts} recomeços): parte sem medida", bold = true, color = Color(0xFFFF8A80))
     }
+    if (r.stoppedForUnstableCenter) {
+        Label(
+            "CENTRO INSTÁVEL: parte encerrada depois de ${r.discarded} alvos seguidos descartados (${r.targetsNotRun} não rodaram)",
+            bold = true,
+            color = Color(0xFFFF8A80),
+        )
+    }
     for (v in r.results) {
         val name = if (v.variant == SignalVariant.BLENDSHAPES) "BLEND" else "SÓ ÍRIS"
         Label("$name ${v.hits}/${v.planned} = ${pct(v.hitRateOverPlanned)}", bold = true)
@@ -611,8 +620,19 @@ private fun OrientationColumn(entry: GuidedEntry) {
     Mono(
         "descartes ${r.discarded}" + (
             if (r.discarded > 0) " (" + DirectionAccuracyTrial.DIRECTIONS.joinToString(" ") { d -> "${short(d)} ${r.discardedByDirection[d] ?: 0}" } + ")" else ""
-            ) + "  avisos de centro ${r.centerPrompts}",
+            ) + "  avisos de centro ${r.centerPrompts}" + (if (r.skippedCenterPrompts > 0) " (pulados ${r.skippedCenterPrompts})" else "") +
+            (if (r.targetsNotRun > 0) "  não rodaram ${r.targetsNotRun}" else ""),
     )
+    // Diagnóstico do centro no descanso (por variante e eixo): fração no centro, mediana de |sinal calibrado| x limiar
+    // e quadros sem sinal. Com o piso de ruído, um eixo conta como centro também a menos de 3 MAD do neutro.
+    for ((variant, a) in r.centerAxes) {
+        val name = if (variant == SignalVariant.BLENDSHAPES) "BLEND" else "SÓ ÍRIS"
+        Mono(
+            "centro $name: h ${pct(a.horizontalFraction.toDouble())} (|h| ${fmt(a.horizontalMedianAbs, 2)}) " +
+                "v ${pct(a.verticalFraction.toDouble())} (|v| ${fmt(a.verticalMedianAbs, 2)}) limiar ${fmt(a.threshold, 2)}" +
+                if (a.noSignalFraction > 0f) "  sem sinal ${pct(a.noSignalFraction.toDouble())}" else "",
+        )
+    }
     Mono("interrupções (giro) ${r.interruptions}  pausas ${r.pauses}" + if (r.noVoicePauses > 0) " (sem voz ${r.noVoicePauses})" else "")
     Mono(
         "lados refeitos: " + (if (r.redoneSides.isEmpty()) "nenhum" else r.redoneSides.entries.joinToString(" ") { "${short(it.key)}×${it.value}" }) +
