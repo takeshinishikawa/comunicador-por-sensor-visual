@@ -95,7 +95,7 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   `displayTarget` = lado pedido (a tela desenha uma seta na borda) ou `CENTER` (ponto no meio da tela).
   **Centro neutro:** o alvo só aparece com `CenterStabilityPolicy` satisfeita nas **duas** variantes pontuadas (nenhuma
   decide sozinha); a fração dos quadros de descanso em que cada uma estava no centro sai em `centerFractionByVariant` e,
-  por eixo, em `centerAxes` (`CenterAxisStats`: fração no centro, mediana de |sinal calibrado| × limiar, sem sinal).
+  por eixo, em `centerAxes` (`CenterAxisStats`: fração no centro, mediana de |sinal calibrado| × limiar, sem sinal ou olho fechado); olho fechado nunca é centro.
   Fala → `GuidedOutput.say(id, GuidedPrompt)`; quem fala chama `onSpeechDone(id, audible)`; **nenhuma coleta antes do
   fim da fala + 200 ms** (fala travada conta como concluída em 30 s). `audible = false` (a cadeia caiu em texto + bipe)
   numa etapa de coleta **pausa** (`pauseReason = NO_VOICE`): nunca se colhe com texto novo na tela. Bipes

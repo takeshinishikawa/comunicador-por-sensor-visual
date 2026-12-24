@@ -222,6 +222,15 @@ class DirectionAccuracyTrialTest {
         // Sem rosto não é centro.
         e.update(FaceFeatures.noFace(3 * frame))
         assertTrue(!policy.isCentered(e))
+        // Olho fechado com o bruto no neutro (normalizado 0, dentro do piso): não é centro.
+        e.update(face(4 * frame, open = 0.01f, blend = false))
+        assertTrue(e.lastEyesClosed)
+        assertEquals(0f, e.lastNormalizedHorizontal)
+        assertTrue(!policy.isCentered(e))
+        assertTrue(!policy.horizontalCentered(e) && !policy.verticalCentered(e))
+        // Abriu de novo no neutro: centro.
+        e.update(face(5 * frame, blend = false))
+        assertTrue(policy.isCentered(e))
     }
 
     @Test

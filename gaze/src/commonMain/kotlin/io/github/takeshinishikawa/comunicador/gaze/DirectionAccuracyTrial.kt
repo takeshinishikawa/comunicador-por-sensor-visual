@@ -366,6 +366,8 @@ class DirectionAccuracyTrial(
  * quadros (com 3 MAD, ~metade), e 300 ms seguidos de centro nos 4 sinais (2 variantes × 2 eixos) quase nunca
  * acontecem: o roteiro só pedia "olhe para o centro". Com amplitude ≥ [noiseMads] / [threshold] MAD (≈ 8,6) o piso não
  * muda nada. O piso só relaxa o **início** do alvo; acerto e erro continuam pela direção calibrada (limiar 0,5).
+ * Olho fechado ([CalibratedDirectionEstimator.lastEyesClosed]) ou sem rosto nunca é centro, com ou sem piso: o sinal
+ * normalizado segue preenchido com o olho fechado e o bruto pode cair perto do neutro.
  */
 class CenterStabilityPolicy(val threshold: Float = DEFAULT_THRESHOLD, val noiseMads: Float = DEFAULT_NOISE_MADS) {
     init {
@@ -382,10 +384,10 @@ class CenterStabilityPolicy(val threshold: Float = DEFAULT_THRESHOLD, val noiseM
         horizontalCentered(estimator) && verticalCentered(estimator)
 
     fun horizontalCentered(e: CalibratedDirectionEstimator): Boolean =
-        axisCentered(e.lastNormalizedHorizontal, e.lastRawHorizontal, e.neutralHorizontal, e.neutralMadHorizontal)
+        !e.lastEyesClosed && axisCentered(e.lastNormalizedHorizontal, e.lastRawHorizontal, e.neutralHorizontal, e.neutralMadHorizontal)
 
     fun verticalCentered(e: CalibratedDirectionEstimator): Boolean =
-        axisCentered(e.lastNormalizedVertical, e.lastRawVertical, e.neutralVertical, e.neutralMadVertical)
+        !e.lastEyesClosed && axisCentered(e.lastNormalizedVertical, e.lastRawVertical, e.neutralVertical, e.neutralMadVertical)
 
     private fun axisCentered(normalized: Float, raw: Float, neutral: Float, mad: Float): Boolean {
         if (normalized.isNaN()) return false

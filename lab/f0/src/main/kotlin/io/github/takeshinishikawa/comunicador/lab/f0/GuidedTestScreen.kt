@@ -691,7 +691,7 @@ private fun OrientationColumn(entry: GuidedEntry) {
         Mono(
             "centro $name: h ${pct(a.horizontalFraction.toDouble())} (|h| ${fmt(a.horizontalMedianAbs, 2)}) " +
                 "v ${pct(a.verticalFraction.toDouble())} (|v| ${fmt(a.verticalMedianAbs, 2)}) limiar ${fmt(a.threshold, 2)}" +
-                if (a.noSignalFraction > 0f) "  sem sinal ${pct(a.noSignalFraction.toDouble())}" else "",
+                if (a.noSignalFraction > 0f) "  sem sinal/olho fechado ${pct(a.noSignalFraction.toDouble())}" else "",
         )
     }
     Mono("interrupções (giro) ${r.interruptions}  pausas ${r.pauses}" + if (r.noVoicePauses > 0) " (sem voz ${r.noVoicePauses})" else "")

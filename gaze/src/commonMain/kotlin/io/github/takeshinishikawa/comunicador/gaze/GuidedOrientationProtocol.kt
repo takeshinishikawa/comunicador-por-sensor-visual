@@ -89,7 +89,7 @@ interface GuidedOutput {
 /**
  * Diagnóstico do centro no descanso do teste, por variante: fração dos quadros de descanso com cada eixo no centro
  * ([CenterStabilityPolicy], com o piso de ruído), mediana de |sinal calibrado| de cada eixo (compare com o limiar
- * [threshold]) e fração sem sinal (sem rosto ou sinal ausente). Só agregados; `NaN` sem quadros.
+ * [threshold]) e fração sem sinal (sem rosto, sinal ausente ou olho fechado). Só agregados; `NaN` sem quadros.
  */
 data class CenterAxisStats(
     val horizontalFraction: Float,
@@ -794,7 +794,7 @@ internal class RestAxes {
         frames++
         val h = e.lastNormalizedHorizontal
         val v = e.lastNormalizedVertical
-        if (h.isNaN() || v.isNaN()) noSignal++
+        if (h.isNaN() || v.isNaN() || e.lastEyesClosed) noSignal++
         if (policy.horizontalCentered(e)) hCentered++
         if (policy.verticalCentered(e)) vCentered++
         hAbs.add(kotlin.math.abs(h))
