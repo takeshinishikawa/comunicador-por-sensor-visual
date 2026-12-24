@@ -381,6 +381,23 @@ object DriftCorrection {
         return model.withOffset(model.offsetXCm + dx, model.offsetYCm + dy)
     }
 
+    /**
+     * Correção com **várias fixações** ([samples]; TK-064): média dos deslocamentos pedidos por cada uma. O erro de
+     * fixação é independente em cada olhar, então a média de n reduz esse viés em ~√n. `null` se alguma não tiver os
+     * sinais da variante ou se a lista for vazia.
+     */
+    fun correct(model: CalibrationModel, samples: List<GridPointSample>): CalibrationModel? {
+        if (samples.isEmpty()) return null
+        var dx = 0f
+        var dy = 0f
+        for (s in samples) {
+            val one = correct(model, s) ?: return null
+            dx += one.offsetXCm
+            dy += one.offsetYCm
+        }
+        return model.withOffset(dx / samples.size, dy / samples.size)
+    }
+
     /** As duas variantes com o mesmo ponto; variante sem os sinais na [sample] fica como estava. */
     fun correct(calibration: GridCalibration, sample: GridPointSample): GridCalibration = calibration.copy(
         blendshapes = calibration.blendshapes?.let { correct(it, sample) ?: it },

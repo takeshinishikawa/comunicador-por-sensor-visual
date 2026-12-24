@@ -118,4 +118,36 @@ class GridCalibrationCollectorTest {
         assertEquals(0, c.rejectedEyesClosed)
         assertEquals(0.3f, c.neutralOpenness)
     }
+
+    @Test
+    fun learnsNeutralFromTheCenterWhereverItIsInTheList() {
+        // Centro em 2º: o neutro não pode vir do 1º alvo (embaixo, pálpebra mais fechada).
+        val c = GridCalibrationCollector(listOf(GridTarget(0.5f, 0.9f), GridTarget(0.5f, 0.5f)))
+        val ts = feed(c, 1_000_000_000L, 1_540L) { t, _ -> face(t, irisY = -0.05f, open = 0.2f, blink = 0.3f) }
+        assertTrue(c.neutralOpenness.isNaN())
+        feed(c, ts, 1_540L) { t, _ -> face(t, open = 0.3f, blink = 0.05f) }
+        assertEquals(GridCalibrationCollector.State.DONE, c.state)
+        assertEquals(0.3f, c.neutralOpenness)
+        assertEquals(0.05f, c.neutralBlink)
+    }
+
+    @Test
+    fun skipsFailedPointsWhenAskedAndRestartsTheCurrentOne() {
+        val targets = listOf(GridTarget(0.1f, 0.1f), GridTarget(0.9f, 0.1f), GridTarget(0.1f, 0.9f))
+        val c = GridCalibrationCollector(targets, GridCalibrationCollector.Config(maxAttemptsPerPoint = 2, skipFailedPoints = true))
+        var ts = feed(c, 1_000_000_000L, 1_000L) { t, _ -> face(t, irisX = 0.5f) }
+        assertTrue(c.lastFrameAccepted)
+        c.restartCurrentTarget() // pausa no meio: as amostras velhas não contam
+        ts = feed(c, ts + 5_000_000_000L, 1_540L) { t, _ -> face(t, irisX = 0.1f) }
+        ts = feed(c, ts, 2 * 1_570L) { t, _ -> FaceFeatures.noFace(t) }
+        assertEquals(listOf(1), c.skipped)
+        assertEquals(1, c.consecutiveSkips)
+        assertFalse(c.lastFrameAccepted)
+        feed(c, ts, 1_540L) { t, _ -> face(t, irisX = 0.2f) }
+        assertEquals(GridCalibrationCollector.State.DONE, c.state)
+        assertEquals(0, c.consecutiveSkips)
+        val r = assertNotNull(c.result)
+        assertEquals(listOf(targets[0], targets[2]), r.map { it.target })
+        assertEquals(0.1f, r[0].median(GridSignals.H_IRIS))
+    }
 }

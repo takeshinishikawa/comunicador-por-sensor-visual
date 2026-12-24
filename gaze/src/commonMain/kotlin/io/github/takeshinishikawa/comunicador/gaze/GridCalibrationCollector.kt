@@ -12,6 +12,9 @@ data class GridTarget(val xFrac: Float, val yFrac: Float) {
     init {
         require(xFrac in 0f..1f && yFrac in 0f..1f) { "alvo fora da tela" }
     }
+
+    /** O ponto no meio da tela (é nele que a coleta aprende o neutro de olho aberto). */
+    val isCenter: Boolean get() = xFrac == 0.5f && yFrac == 0.5f
 }
 
 /** Sequências de calibração da grade (arquitetura §3 "Grade"; ADR-003). O **centro vem primeiro** nas duas. */
@@ -91,10 +94,15 @@ class GridPointSample(val target: GridTarget, medians: FloatArray, val samples: 
  * [GridLayouts.ninePoints]; 1 ponto serve à correção de deriva, TK-063). Em cada alvo descarta os primeiros
  * [Config.settleMillis] (o olho ainda está chegando), rejeita quadros por qualidade e, ao fim do alvo, guarda a
  * **mediana** de cada sinal. Alvo com menos de [Config.minSamples] amostras aceitas é refeito, até
- * [Config.maxAttemptsPerPoint] vezes; depois a coleta falha ([State.FAILED]).
+ * [Config.maxAttemptsPerPoint] vezes; depois a coleta falha ([State.FAILED]) ou, com [Config.skipFailedPoints] (teste da
+ * grade, TK-064), pula o alvo ([skipped]) e segue.
+ *
+ * **Pausa (voz):** o tempo do alvo só corre com quadros entregues; para falar entre alvos ou antes de uma nova
+ * tentativa, quem chama simplesmente não entrega quadros e, se o alvo já tinha começado, usa [restartCurrentTarget].
  *
  * **Rejeição por qualidade** (contadores para o laboratório): sem rosto; olhos fechados ([DirectionSignals.eyesClosed]
- * — relativo ao neutro: o do 1º alvo, que é o centro, ou o passado em [neutralOpenness]/[neutralBlink]); baixa
+ * — relativo ao neutro: o do **ponto central** de [targets], ou o passado em [neutralOpenness]/[neutralBlink]; antes
+ * dele, ou sem centro na lista, limite fixo); baixa
  * confiança (qualquer bit de [Config.rejectFlags], padrão íris instável ou olho encoberto); íris ausente.
  *
  * Só agregados saem daqui ([result]); as amostras ficam em buffers fixos em RAM, reaproveitados a cada alvo. Tempo
@@ -115,6 +123,8 @@ class GridCalibrationCollector(
         val closure: EyeClosure = EyeClosure(),
         /** Quadro com qualquer um destes bits é rejeitado por baixa confiança. */
         val rejectFlags: QualityFlags = QualityFlags.IRIS_UNRELIABLE + QualityFlags.EYE_OCCLUDED,
+        /** Alvo sem amostras depois das tentativas é pulado ([skipped]) em vez de derrubar a coleta. */
+        val skipFailedPoints: Boolean = false,
         /** Capacidade do buffer por alvo (amostras acima disso são ignoradas). */
         val capacity: Int = 256,
     ) {
@@ -148,7 +158,7 @@ class GridCalibrationCollector(
     /** Alvo atual (`null` quando terminou). */
     val currentTarget: GridTarget? get() = if (state == State.RUNNING) targets[pointIndex] else null
 
-    /** Um [GridPointSample] por alvo, na ordem de [targets] (só em [State.DONE]). */
+    /** Um [GridPointSample] por alvo colhido, na ordem de [targets] (só em [State.DONE]; sem os [skipped]). */
     var result: List<GridPointSample>? = null
         private set
 
@@ -167,7 +177,25 @@ class GridCalibrationCollector(
     var rejectedLowConfidence: Int = 0
         private set
 
-    private val learnNeutral = neutralOpenness.isNaN() && neutralBlink.isNaN()
+    private val skippedIndices = ArrayList<Int>()
+
+    /** Índices (em [targets]) dos alvos pulados ([Config.skipFailedPoints]). */
+    val skipped: List<Int> get() = skippedIndices
+
+    /** Alvos pulados em sequência até agora (zera a cada alvo colhido). */
+    var consecutiveSkips: Int = 0
+        private set
+
+    /** Amostras já colhidas (mesmo antes do fim), na ordem de [targets], sem os [skipped]. */
+    val collected: List<GridPointSample> get() = done
+
+    /** `true` se o último quadro entregue virou amostra do alvo atual. */
+    var lastFrameAccepted: Boolean = false
+        private set
+
+    /** Alvo onde se aprende o neutro: o ponto central (−1 = não aprende: neutro recebido ou lista sem centro). */
+    private val neutralIndex =
+        if (neutralOpenness.isNaN() && neutralBlink.isNaN()) targets.indexOfFirst { it.isCenter } else -1
     private val signals = FloatArray(GridSignals.COUNT)
     private val buffers = Array(GridSignals.COUNT) { FloatArray(config.capacity) }
     private val counts = IntArray(GridSignals.COUNT)
@@ -178,7 +206,13 @@ class GridCalibrationCollector(
     private var stepStartNanos = Long.MIN_VALUE
     private val done = ArrayList<GridPointSample>(targets.size)
 
+    /** Recomeça o alvo atual do zero, sem gastar tentativa (pausa no meio do alvo). */
+    fun restartCurrentTarget() {
+        if (state == State.RUNNING) restartPoint()
+    }
+
     fun onFrame(f: FaceFeatures) {
+        lastFrameAccepted = false
         if (state != State.RUNNING) return
         val ts = f.tsNanos
         if (stepStartNanos == Long.MIN_VALUE) stepStartNanos = ts
@@ -210,7 +244,8 @@ class GridCalibrationCollector(
             val v = signals[i]
             if (!v.isNaN() && counts[i] < config.capacity) buffers[i][counts[i]++] = v
         }
-        if (learnNeutral && pointIndex == 0) {
+        lastFrameAccepted = true
+        if (pointIndex == neutralIndex) {
             val open = DirectionSignals.mean(f.openLeft, f.openRight)
             if (!open.isNaN() && nOpen < config.capacity) opens[nOpen++] = open
             if (f.hasBlendshapes) {
@@ -223,11 +258,15 @@ class GridCalibrationCollector(
     private fun finishPoint() {
         val n = counts[GridSignals.H_IRIS]
         if (n < config.minSamples) {
-            if (attempt >= config.maxAttemptsPerPoint) {
-                state = State.FAILED
-            } else {
+            if (attempt < config.maxAttemptsPerPoint) {
                 attempt++
                 restartPoint()
+            } else if (config.skipFailedPoints) {
+                skippedIndices += pointIndex
+                consecutiveSkips++
+                nextPoint()
+            } else {
+                state = State.FAILED
             }
             return
         }
@@ -238,10 +277,15 @@ class GridCalibrationCollector(
             medians[i] = if (enough) median(buffers[i], k) else Float.NaN
         }
         done += GridPointSample(targets[pointIndex], medians, n)
-        if (learnNeutral && pointIndex == 0) {
+        consecutiveSkips = 0
+        if (pointIndex == neutralIndex) {
             if (nOpen >= config.minSamples) neutralOpenness = median(opens, nOpen)
             if (nBlink >= config.minSamples) neutralBlink = median(blinks, nBlink)
         }
+        nextPoint()
+    }
+
+    private fun nextPoint() {
         if (pointIndex == targets.lastIndex) {
             result = done.toList()
             state = State.DONE
