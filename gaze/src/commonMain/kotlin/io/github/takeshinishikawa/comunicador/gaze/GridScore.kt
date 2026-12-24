@@ -19,18 +19,18 @@ data class GridCells(val columns: Int = 3, val rows: Int = 4) {
     fun rowOf(cell: Int): Int = cell / columns
 
     /**
-     * Célula de um ponto em frações da área, ou −1. Estimativa um pouco fora da área vale para a célula da borda, até
-     * [EDGE_TOLERANCE] célula além (como faria a seleção no produto); mais longe que isso não acerta nada.
+     * Célula de um ponto em frações da área, ou −1 se cair fora. Com [edgeTolerance] (em células), um ponto até essa
+     * distância para fora vale para a célula da borda.
      */
-    fun cellAt(xFrac: Float, yFrac: Float): Int {
-        val c = indexOnAxis(xFrac, columns)
-        val r = indexOnAxis(yFrac, rows)
+    fun cellAt(xFrac: Float, yFrac: Float, edgeTolerance: Float = 0f): Int {
+        val c = indexOnAxis(xFrac, columns, edgeTolerance)
+        val r = indexOnAxis(yFrac, rows, edgeTolerance)
         return if (c < 0 || r < 0) -1 else r * columns + c
     }
 
-    private fun indexOnAxis(frac: Float, n: Int): Int {
+    private fun indexOnAxis(frac: Float, n: Int, tolerance: Float): Int {
         val p = frac * n
-        if (!(p >= -EDGE_TOLERANCE && p <= n + EDGE_TOLERANCE)) return -1 // NaN também cai aqui
+        if (!(p >= -tolerance && p <= n + tolerance)) return -1 // NaN também cai aqui
         return floor(p).toInt().coerceIn(0, n - 1)
     }
 
@@ -46,6 +46,7 @@ data class GridCells(val columns: Int = 3, val rows: Int = 4) {
     }
 
     companion object {
+        /** Tolerância do acerto alternativo ([GridScore.hitsWithEdge]): meia célula. */
         const val EDGE_TOLERANCE: Float = 0.5f
     }
 }
@@ -56,7 +57,9 @@ data class GridRowScore(val row: Int, val planned: Int, val measured: Int, val h
 /**
  * Acerto de um modelo sobre uma sequência de alvos: por alvo, a posição prevista para a **mediana** dos sinais contra o
  * centro da célula. Alvo não medido (pulado, não rodado ou sem sinal da variante) conta como **não acerto** em
- * [hitRate]. Só agregados.
+ * [hitRate]. [hits] é **estrito** (dentro da célula): 10 das 12 células tocam a borda, e aceitar o que cai fora da área
+ * inflaria o portão dos 90%. [hitsWithEdge] mostra quanto se ganharia se o produto aceitasse meia célula para fora.
+ * Só agregados.
  */
 data class GridScore(
     val planned: Int,
@@ -73,6 +76,8 @@ data class GridScore(
      * escolhe por permanência vive com ele. `NaN` se não medido.
      */
     val framesInCell: Float = Float.NaN,
+    /** Acertos contando também o que caiu até meia célula fora da área ([GridCells.EDGE_TOLERANCE]). */
+    val hitsWithEdge: Int = hits,
 ) {
     val hitRate: Float get() = if (planned == 0) Float.NaN else hits.toFloat() / planned
 
@@ -97,6 +102,7 @@ data class GridScore(
             val measured = IntArray(cells.rows)
             val hits = IntArray(cells.rows)
             val errors = DoubleArray(cells.rows)
+            var edgeHits = 0
             var max = 0.0
             var sumX = 0.0
             var sumY = 0.0
@@ -112,7 +118,10 @@ data class GridScore(
                 if (e > max) max = e
                 sumX += dx
                 sumY += dy
-                if (cells.cellAt(p.xCm / model.screen.widthCm, p.yCm / model.screen.heightCm) == cell) hits[row]++
+                val px = p.xCm / model.screen.widthCm
+                val py = p.yCm / model.screen.heightCm
+                if (cells.cellAt(px, py) == cell) hits[row]++
+                if (cells.cellAt(px, py, GridCells.EDGE_TOLERANCE) == cell) edgeHits++
             }
             val n = measured.sum()
             return GridScore(
@@ -127,6 +136,7 @@ data class GridScore(
                 biasXCm = ratio(sumX, n),
                 biasYCm = ratio(sumY, n),
                 framesInCell = framesInCell,
+                hitsWithEdge = edgeHits,
             )
         }
 

@@ -347,9 +347,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         val primary = if (blendEstimator.isCalibrated && f.hasBlendshapes) b.direction else i.direction
                         latencyProbe.onFrame(f.tsNanos, collectNanos, SystemClock.elapsedRealtimeNanos() - collectNanos, primary)
                     }
-                    // No benchmark e na latência o painel fica coberto: sem recompor a cada quadro (menos ruído na
+                    // No benchmark, na latência e na grade o painel fica coberto: sem recompor a cada quadro (menos ruído na
                     // medida; na latência, a recomposição atrasaria a coleta e o desenho do marcador).
-                    if (mode != LabMode.BENCH && mode != LabMode.LATENCY) reading = LiveReading(
+                    if (mode != LabMode.BENCH && mode != LabMode.LATENCY && mode != LabMode.GRID) reading = LiveReading(
                         features = f,
                         rawH = if (f.facePresent) DirectionSignals.horizontal(f) else Float.NaN,
                         rawHBlend = if (f.facePresent) DirectionSignals.horizontalBlendshapes(f) else Float.NaN,
@@ -366,6 +366,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 }
             } catch (e: FeatureSourceException) {
                 failure = "Falha: ${e.code.name} (${e.code.code})"
+                grid?.pause() // a tela da grade cobre o painel: sem isto a falha ficaria invisível
             } finally {
                 collectionProbe.onCollectionEnd()
             }

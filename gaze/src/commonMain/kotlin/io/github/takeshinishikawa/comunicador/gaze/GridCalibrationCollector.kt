@@ -97,8 +97,8 @@ class GridPointSample(val target: GridTarget, medians: FloatArray, val samples: 
  * [Config.maxAttemptsPerPoint] vezes; depois a coleta falha ([State.FAILED]) ou, com [Config.skipFailedPoints] (teste da
  * grade, TK-064), pula o alvo ([skipped]) e segue.
  *
- * **Pausa (voz):** o tempo do alvo só corre com quadros entregues; para falar entre alvos ou antes de uma nova
- * tentativa, quem chama simplesmente não entrega quadros e, se o alvo já tinha começado, usa [restartCurrentTarget].
+ * **Pausa (voz):** o tempo de um alvo ou de uma nova tentativa só começa no primeiro quadro entregue: para falar
+ * entre eles, quem chama não entrega quadros.
  *
  * **Rejeição por qualidade** (contadores para o laboratório): sem rosto; olhos fechados ([DirectionSignals.eyesClosed]
  * — relativo ao neutro: o do **ponto central** de [targets], ou o passado em [neutralOpenness]/[neutralBlink]; antes
@@ -205,11 +205,6 @@ class GridCalibrationCollector(
     private var nBlink = 0
     private var stepStartNanos = Long.MIN_VALUE
     private val done = ArrayList<GridPointSample>(targets.size)
-
-    /** Recomeça o alvo atual do zero, sem gastar tentativa (pausa no meio do alvo). */
-    fun restartCurrentTarget() {
-        if (state == State.RUNNING) restartPoint()
-    }
 
     fun onFrame(f: FaceFeatures) {
         lastFrameAccepted = false

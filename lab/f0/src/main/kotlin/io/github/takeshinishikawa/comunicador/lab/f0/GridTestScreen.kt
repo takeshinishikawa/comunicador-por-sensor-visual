@@ -59,7 +59,7 @@ internal data class GridUi(
     val target: GridTarget? = null,
     val lit: Boolean = false,
     val progress: Float = 0f,
-    val noVoice: Boolean = false,
+    val pauseReason: GridTestProtocol.PauseReason? = null,
 )
 
 /** Resultado do teste da grade com o que só a tela sabe. */
@@ -70,12 +70,11 @@ internal data class GridOutcome(val result: GridTestResult, val perf: PerfSnapsh
  * Recebe os quadros da tela ao vivo (mesma câmera e mesmo Landmarker). Só agregados, em RAM; nada é gravado.
  */
 internal class GridSession(
-    context: Context,
+    private val context: Context,
     scope: CoroutineScope,
     initialRotation: Int,
     private val snapshot: () -> PerfSnapshot,
 ) : GridTestOutput {
-    private val metrics = context.resources.displayMetrics
     private val clock = Clock { System.nanoTime() }
     val voice = GuideVoice(context, scope, clock)
     private val protocol = GridTestProtocol(clock, this, seed = System.nanoTime(), initialRotation = initialRotation)
@@ -87,6 +86,8 @@ internal class GridSession(
 
     /** Tamanho da área onde os pontos são desenhados (a grade cobre exatamente essa área). */
     fun onStageSize(widthPx: Int, heightPx: Int) {
+        // Densidade lida aqui, não ao criar a sessão: ela pode ter sido aberta com o celular deitado.
+        val metrics = context.resources.displayMetrics
         if (widthPx > 0 && heightPx > 0) protocol.screen = ScreenGeometry(widthPx, heightPx, metrics.xdpi, metrics.ydpi)
     }
 
@@ -127,6 +128,14 @@ internal class GridSession(
         refresh()
     }
 
+    /** Sair na pausa: com os 24 alvos prontos, mostra o resultado; devolve `false` se não há nada a guardar. */
+    fun endEarly(): Boolean {
+        if (!protocol.hasTrial) return false
+        protocol.endEarly()
+        refresh()
+        return true
+    }
+
     override fun say(id: Int, prompt: GridPrompt) = voice.say(gridPromptText(prompt)) { audible ->
         protocol.onSpeechDone(id, audible) // falas antigas são ignoradas
         refresh()
@@ -146,7 +155,7 @@ internal class GridSession(
             target = p.displayTarget,
             lit = p.collecting,
             progress = p.progress,
-            noVoice = p.pauseReason == GridTestProtocol.PauseReason.NO_VOICE,
+            pauseReason = p.pauseReason,
         )
     }
 }
@@ -197,10 +206,14 @@ internal fun GridTestScreen(session: GridSession, specs: DeviceSpecs, onExit: ()
             when (ui.step) {
                 GridTestProtocol.Step.NOT_STARTED -> GridStartPanel(session, onExit)
                 GridTestProtocol.Step.PAUSED -> PausePanel(
-                    noVoice = ui.noVoice,
-                    hint = "Continuar recomeça a fase: a cabeça pode ter saído do lugar.",
+                    noVoice = ui.pauseReason == GridTestProtocol.PauseReason.NO_VOICE,
+                    hint = if (ui.pauseReason == GridTestProtocol.PauseReason.NO_FRAMES) {
+                        "A câmera parou de enviar imagens. Continuar tenta de novo; se repetir, feche e abra o app."
+                    } else {
+                        "Continuar recomeça a fase: a cabeça pode ter saído do lugar."
+                    },
                     onResume = { session.resume() },
-                    onExit = onExit,
+                    onExit = { if (!session.endEarly()) onExit() },
                 )
                 GridTestProtocol.Step.FINISHED -> session.outcome?.let { GridSummary(it, session.voice.rate, specs, onExit) }
                 else -> GridStage(ui)
@@ -271,7 +284,14 @@ private fun GridSummary(o: GridOutcome, rate: GuideRate, specs: DeviceSpecs, onE
             )
         }
         if (r.models.isEmpty()) Label("CALIBRAÇÃO FALHOU: sem medida", bold = true, color = BAD)
-        if (r.signalLost) Label("SINAL PERDIDO: encerrado antes; o que faltou conta como não acerto", bold = true, color = BAD)
+        r.failedPoint?.let { Mono("calibração falhou no ponto x ${pct(it.xFrac.toDouble())} y ${pct(it.yFrac.toDouble())} da tela (y 0% = em cima)") }
+        if (r.signalLost) {
+            val missed = r.models.any { m -> m.trial.measured < m.trial.planned || (m.driftUncorrected?.let { it.measured < it.planned } ?: false) }
+            Label(
+                "SINAL PERDIDO: encerrado antes" + if (missed) "; alvo não medido conta como não acerto" else "",
+                bold = true, color = BAD,
+            )
+        }
         for (m in r.models) ModelLines(m, r)
         Spacer(Modifier.height(6.dp))
         Mono(
@@ -286,7 +306,7 @@ private fun GridSummary(o: GridOutcome, rate: GuideRate, specs: DeviceSpecs, onE
         )
         Mono("${specs.manufacturer} ${specs.model}  API ${specs.sdkInt}  SoC ${specs.socModel ?: "?"}")
         Mono(
-            "Acerto = mediana de 0,8 s na célula certa. Quadros = fração dos quadros na célula, sem filtro (o tremor que a " +
+            "Acerto = mediana de 0,8 s dentro da célula certa (com borda = aceitando até meia célula fora da área). Quadros = fração dos quadros na célula, sem filtro (o tremor que a " +
                 "seleção por permanência enfrenta). Erro contra o centro do alvo. Critérios da F0: acerto ≥ 90%; 2 linhas de " +
                 "cima ≤ 1,5 cm; deriva corrigida ≤ meia célula. Uma sessão não decide. Nada foi gravado.",
         )
@@ -318,7 +338,7 @@ private fun ModelLines(m: GridModelResult, r: GridTestResult) {
     )
     Mono(
         t.rows.joinToString("  ") { "L${it.row + 1} ${it.hits}/${it.planned} ${fmt(it.meanErrorCm, 1)}" } +
-            "  cm (L1 = em cima)  quadros ${pct(t.framesInCell.toDouble())}",
+            "  cm (L1 = em cima)  quadros ${pct(t.framesInCell.toDouble())}  com borda ${t.hitsWithEdge}/${t.planned}",
     )
     Mono(
         "linhas de cima ${fmt(t.topRowsErrorCm(CRITERIA.topRows), 2)} cm" + (if (CRITERIA.topRowsOk(t)) " ok" else " ACIMA") +
@@ -330,11 +350,13 @@ private fun ModelLines(m: GridModelResult, r: GridTestResult) {
         Mono("deriva: não rodou")
         return
     }
-    fun corrected(s: GridScore?): String =
-        if (s == null) "—" else score(s) + if (CRITERIA.driftOk(s, screen, r.cells)) " ok" else " ACIMA"
+    fun ok(s: GridScore): Boolean = CRITERIA.driftOk(s, screen, r.cells)
+    val one = m.driftOneFixation
+    val three = m.driftThreeFixations
     Mono(
-        "deriva: sem corrigir ${score(none)} | 1 fixação ${corrected(m.driftOneFixation)} | 3 fixações " +
-            "${corrected(m.driftThreeFixations)} (limite ${fmt(CRITERIA.maxDriftErrorCm(screen, r.cells), 2)})",
+        "deriva: sem corrigir ${score(none)} | 1 fixação (as 3, uma a uma) " +
+            one.joinToString(" / ") { fmt(it.meanErrorCm, 1) } + " cm, ${one.count(::ok)}/${one.size} ok | média das 3 " +
+            (if (three == null) "—" else score(three) + if (ok(three)) " ok" else " ACIMA") + " (limite ${fmt(CRITERIA.maxDriftErrorCm(screen, r.cells), 2)} cm)",
     )
 }
 
@@ -346,7 +368,7 @@ private fun gridCsv(o: GridOutcome, rate: GuideRate, specs: DeviceSpecs): String
         csvLine(
             listOf(
                 "data", "pontos", "variante", "grau", "loo_cm", "fase", "previstos", "medidos", "acertos", "acerto_pct",
-                "erro_medio_cm", "erro_max_cm", "vies_x_cm", "vies_y_cm", "quadros_na_celula_pct",
+                "acertos_com_borda", "erro_medio_cm", "erro_max_cm", "vies_x_cm", "vies_y_cm", "quadros_na_celula_pct",
             ) + rows.flatMap { listOf("l${it + 1}_previstos", "l${it + 1}_medidos", "l${it + 1}_acertos", "l${it + 1}_erro_cm") } +
                 listOf(
                     "erro_linhas_cima_cm", "limite_deriva_cm", "largura_cm", "altura_cm", "cabeca_z_teste_cm", "cabeca_z_deriva_cm",
@@ -356,17 +378,16 @@ private fun gridCsv(o: GridOutcome, rate: GuideRate, specs: DeviceSpecs): String
     ).append('\n')
     val screen = r.screen
     for (m in r.models) {
-        val phases = listOf(
-            "teste" to m.trial, "deriva_sem_correcao" to m.driftUncorrected,
-            "deriva_1_fixacao" to m.driftOneFixation, "deriva_3_fixacoes" to m.driftThreeFixations,
-        )
+        val phases = listOf("teste" to m.trial, "deriva_sem_correcao" to m.driftUncorrected) +
+            m.driftOneFixation.mapIndexed { i, s -> "deriva_1_fixacao_${i + 1}" to s } +
+            listOf("deriva_media_3_fixacoes" to m.driftThreeFixations)
         for ((phase, s) in phases) {
             if (s == null) continue
             append(
                 csvLine(
                     listOf(
                         fileStamp(o.date), m.id.points, m.id.variant.name, m.degree, m.looErrorCm, phase, s.planned, s.measured,
-                        s.hits, s.hitRate * 100f, s.meanErrorCm, s.maxErrorCm, s.biasXCm, s.biasYCm, s.framesInCell * 100f,
+                        s.hits, s.hitRate * 100f, s.hitsWithEdge, s.meanErrorCm, s.maxErrorCm, s.biasXCm, s.biasYCm, s.framesInCell * 100f,
                     ) + s.rows.flatMap { listOf(it.planned, it.measured, it.hits, it.meanErrorCm) } +
                         listOf(
                             s.topRowsErrorCm(CRITERIA.topRows), screen?.let { CRITERIA.maxDriftErrorCm(it, r.cells) },

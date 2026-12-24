@@ -14,7 +14,7 @@ calibração**, **sinais brutos** (h, v íris, v blend), **sinais calibrados e d
 calibrado ou fixo), neutro (com MAD)/extremos de cada eixo (com aviso `FRACO` em lado de amplitude abaixo do mínimo
 efetivo, que considera o ruído do neutro) e a ficha do aparelho (TK-038).
 A direção grande (canto superior direito) é a da variante principal: blendshapes quando calibrados, senão só íris.
-Tela sempre ligada (`keepScreenOn`, sem permissão). Interruptor **Modo leve** (TK-039, ver abaixo). Botão
+Tela sempre ligada (`keepScreenOn`, sem permissão). Botão **Teste da grade** (TK-064). Interruptor **Modo leve** (TK-039, ver abaixo). Botão
 **Benchmark** (TK-039), **Sessão longa** (TK-041) e **Latência** (TK-045). Fica para depois: menu de experimentos, `GRAVADOR_FFS = false`.
 
 ## Teste guiado retrato × paisagem (botão **Teste guiado**, L04) — o roteiro principal da F0
@@ -99,6 +99,22 @@ lados refeitos, fracos de cada variante, recomeços, **diagnóstico do centro** 
 da guia, **medianas de `headZ` (cm), yaw e
 pitch**, qual horizontal a variante blend usou e as amplitudes da calibração, fps/p50/p95 e modo/resolução; uma vez,
 a ficha do aparelho. Diga também como apoiou o celular. Só agregados: nada é gravado além do contador de execuções.
+
+## Teste da grade 3×4 (botão **Teste da grade**, TK-064)
+Em retrato, por voz, **~1 min e meio** (75 s de pontos + ~15 s de fala a 1,3×). Uma regra só: "a cada bipe acende um
+ponto: olhe para ele até o próximo". Roteiro e regras de parada em `GridTestProtocol` (`gaze/MODULE.md`): calibração de 9
+pontos, 24 alvos (2 por célula), "mexa a cabeça", 5 pontos de deriva, 12 alvos. **Tocar em qualquer lugar pausa** (um
+botão cobriria uma célula); Continuar recomeça a fase; Sair com os 24 alvos prontos mostra o resultado. Usa a câmera, o
+modo e a **resolução** escolhidos antes na tela ao vivo. Nenhum bipe de acerto/erro: resultados só no fim.
+
+**O que anotar (fotografe; ou Exportar CSV, só agregados, uma linha por modelo × fase):** para 5 e 9 pontos, com
+blendshapes e só íris — acertos/24 (estritos; "com borda" ao lado), acerto e erro em cm por linha, 2 linhas de cima ×
+1,5 cm, fração dos quadros na célula, viés; deriva sem corrigir × cada uma das 3 fixações × média delas, contra meia
+célula; pose da cabeça antes e depois (houve deriva de fato?); duração. **Confira a área da grade com uma régua:** os cm
+vêm de `xdpi`/`ydpi` do aparelho, que podem estar errados (atenção a Samsung com resolução de tela reduzida, como o
+Note10+ em FHD+). O percentual de acerto quase não depende disso.
+
+**Sem prova ainda:** a DoD pede um aparelho de entrada (E1) e a TK-065, três voluntários. Uma sessão não decide a grade.
 
 ## Orientação (retrato e paisagem)
 Sem `screenOrientation`: gira com o aparelho (rotação automática ligada). `configChanges` no manifesto: girar **não
@@ -261,7 +277,7 @@ Vozes Piper pt_BR medium **faber, cadu e jeff** (TK-048, L07b): `.onnx` fp32 + `
   partir de `scripts/voice/requirements-quant.txt` (onnxruntime 1.28.0 — a mesma do AAR —, onnx 1.24.0, numpy 2.5.5 e
   dependências, todas com hash). A saída é **determinística** e o SHA-256 dela é conferido; outro resultado falha o
   build (`-Pvoice.int8.allowHashMismatch=true` só avisa, para quem compila em outra plataforma; recusada com `CI=true`). Precisa de `python3`
-  ≥ 3.12 com `venv` (outro: `-Pvoice.python=…`). Nada do Python vai para o APK.
+  ≥ 3.12 com `venv` (conferido antes; outro: `-Pvoice.python=…`). Nada do Python vai para o APK.
 - **No APK:** `pt_BR-faber-medium.onnx` (fp32), `pt_BR-{faber,cadu,jeff}-medium.int8.onnx`, os três `.onnx.json` e
   `MODEL_CARD`s; o fp32 de cadu/jeff só alimenta a quantização. Assets gerados com `noCompress += "onnx"`, fora do git.
 

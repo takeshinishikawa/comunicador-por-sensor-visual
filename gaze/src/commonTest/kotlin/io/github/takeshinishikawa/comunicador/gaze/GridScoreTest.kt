@@ -26,16 +26,18 @@ class GridScoreTest {
     }
 
     @Test
-    fun cellAtCoversTheAreaAndAcceptsOnlyALittleOutside() {
+    fun cellAtCoversTheAreaAndToleratesTheEdgeOnlyWhenAsked() {
         for (c in 0 until cells.count) {
             val t = cells.target(c)
             assertEquals(c, cells.cellAt(t.xFrac, t.yFrac))
             assertEquals(c / 3, cells.rowOf(c))
         }
-        assertEquals(0, cells.cellAt(-0.1f, -0.1f)) // até meia célula fora: célula da borda
-        assertEquals(11, cells.cellAt(1.1f, 1.1f))
-        assertEquals(-1, cells.cellAt(-0.2f, 0.5f)) // 0,6 célula para fora: nada
-        assertEquals(-1, cells.cellAt(0.5f, 1.2f))
+        assertEquals(-1, cells.cellAt(-0.1f, -0.1f)) // fora da área não acerta
+        val half = GridCells.EDGE_TOLERANCE
+        assertEquals(0, cells.cellAt(-0.1f, -0.1f, half)) // até meia célula fora: célula da borda
+        assertEquals(11, cells.cellAt(1.1f, 1.1f, half))
+        assertEquals(-1, cells.cellAt(-0.2f, 0.5f, half)) // 0,6 célula para fora: nada
+        assertEquals(-1, cells.cellAt(0.5f, 1.2f, half))
         assertEquals(-1, cells.cellAt(Float.NaN, 0.5f))
     }
 
@@ -58,9 +60,10 @@ class GridScoreTest {
         val s = GridScore.of(model, samples, planned, cells)
         assertEquals(12, s.planned)
         assertEquals(9, s.measured)
-        // Na linha 2, a coluna da direita sai da área mas fica a menos de meia célula da borda: conta como acerto.
-        assertEquals(listOf(3, 3, 1, 0), s.rows.map { it.hits })
-        assertEquals(7f / 12f, s.hitRate)
+        // Na linha 2, a coluna da direita sai da área: não é acerto, só entra na conta com tolerância de borda.
+        assertEquals(listOf(3, 3, 0, 0), s.rows.map { it.hits })
+        assertEquals(0.5f, s.hitRate)
+        assertEquals(7, s.hitsWithEdge)
         assertTrue(abs(s.rows[0].meanErrorCm) < 0.01f)
         assertTrue(abs(s.rows[1].meanErrorCm - 1f) < 0.01f)
         assertTrue(s.rows[3].meanErrorCm.isNaN())

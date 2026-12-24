@@ -137,17 +137,18 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   estimador, os filtros, a coleta ou o gerador e a saída mudou → o teste quebra e imprime as linhas novas
   (`GOLDEN nome=valor`); atualize `DirectionGoldens` só com justificativa no PR.
 
-## API pública (L08, grade — só replay/testes; tela no lab é a TK-064)
+## API pública (L08, grade; tela no lab: `GridTestScreen`)
 - `GridTarget(xFrac, yFrac)` (frações da tela, origem no canto superior esquerdo) e `GridLayouts.fivePoints()`/
   `ninePoints()` (centro primeiro; cantos/3×3 a 10% da borda). `GridSignals` = índices fixos dos sinais brutos (íris
   h/v, `eyeLook*` h/v, de `DirectionSignals`); `indicesFor(IRIS_ONLY)` = íris, `indicesFor(BLENDSHAPES)` = íris +
   `eyeLook*` (mesmas amostras).
 - `GridCalibrationCollector(targets, Config, neutralOpenness?, neutralBlink?)` (TK-061) — um alvo por vez
   (`pointMillis` 1,5 s), descarta os primeiros `settleMillis` (300 ms), rejeita sem rosto, olho fechado (relativo ao
-  neutro: o do 1º alvo/centro ou o recebido, para a coleta de 1 ponto da deriva) e baixa confiança (`rejectFlags`:
+  neutro: o do **ponto central** da lista, onde estiver, ou o recebido, para as coletas depois da calibração) e baixa confiança (`rejectFlags`:
   íris instável/olho encoberto; íris ausente), guarda a **mediana** de cada sinal por alvo (`GridPointSample`;
   blendshape só se cobriu a maioria das amostras). Alvo com < 8 amostras é refeito, até 3 tentativas (depois
-  `FAILED`). Contadores `rejectedNoFace`/`rejectedEyesClosed`/`rejectedLowConfidence`; só agregados.
+  `FAILED`; com `skipFailedPoints`, o alvo vai para `skipped` e a coleta segue). O tempo de um alvo só começa no 1º
+  quadro entregue: falar entre alvos = não entregar quadros. Contadores `rejectedNoFace`/`rejectedEyesClosed`/`rejectedLowConfidence`; só agregados.
 - `ScreenGeometry(widthPx, heightPx, xdpi, ydpi)` (dpi → cm). `GridRegression.fit(samples, screen, variant)`/
   `fitBoth(...)` (TK-062) → `CalibrationModel` por variante, em `GridCalibration(blendshapes?, irisOnly, neutro)`:
   **ridge** dos sinais padronizados para (x, y) em cm; 1º grau sempre, 2º grau (quadrados + produtos) só com ≥ 9
@@ -169,8 +170,23 @@ Transformar `FaceFeatures` em direção do olhar e posição na grade: estimador
   melhora em relação a não corrigir; com o ponto bem medido (sem erro de fixação, 3 s) a razão média corrigido/original
   fica em 0,9–1,05 (**DoD ≤ 1,2 × vale na média, não por semente**: 15–35% das sementes passam de 1,2, pior ~1,5); com
   o erro de fixação realista no ponto (σ 0,35 cm, 1,5 s) o erro absoluto vai de ~0,4–0,5 para ~0,65 cm (abaixo de meia
-  célula 3×4), razão média 1,35–1,57. **Risco para o portão:** o erro de um único olhar vira viés da grade inteira;
-  a TK-064 deve medir isso no aparelho (e considerar 2–3 fixações no ponto de deriva) antes de fixar o critério.
+  célula 3×4), razão média 1,35–1,57. **Risco para o portão:** o erro de um único olhar vira viés da grade inteira.
+  Por isso `correct(model, samples)` aceita **várias fixações** (média dos deslocamentos) e o critério virou absoluto
+  (abaixo); a TK-064 mede 1 × 3 fixações nos mesmos alvos.
+- `GridCells(3, 4)` (células, centros, `cellAt`, ordem aleatória sem repetir a célula em seguida), `GridScore` (acerto
+  **estrito** por alvo pela mediana do alvo; `hitsWithEdge` = aceitando até meia célula fora da área, só informativo; erro
+  por linha em cm, viés, `framesInCell` = fração dos quadros na célula sem filtro) e `GridCriteria` (acerto ≥ 90%; ≤ 1,5
+  cm nas 2 linhas de cima; deriva corrigida ≤ meia célula do menor lado; ≥ 80% dos alvos medidos). Alvo não medido = não
+  acerto.
+- `GridTestProtocol(clock, output, seed, rotation, Config)` (TK-064) — teste em **retrato**: uma regra falada, depois só
+  bipes. 9 pontos de calibração → 24 alvos → mexer a cabeça → 5 pontos (3 fixações no centro) → 12 alvos. Todos os
+  modelos (5 e 9 pontos × duas variantes; deriva sem correção, com cada fixação e com a média das 3) são pontuados sobre
+  as **mesmas amostras**: uma execução em vez de várias. O modelo de 5 pontos usa o centro e os cantos da coleta de 9.
+  Nada fica preso: calibração recomeça 1×; no teste, alvo ruim é pulado e 3 seguidos encerram; a espera por rosto/retrato
+  tem limite (45 s; 20 s com o teste feito, que nunca se perde); 3 s sem quadros pausam. Girar ou pausar recomeça a fase.
+  **Esperas de um teste sem erro (fala instantânea): 75 s** (`GridTestProtocolTest` trava em ≤ 80 s). Números sintéticos
+  da deriva (20 sementes, 5 pontos, blend): teste 0,60 cm; depois de mexer 1,96 sem corrigir, 0,75 com 1 fixação, 0,65
+  com 3. Sanidade, não evidência.
 
 Fora deste recorte: compensação de pose, "melhor olho", modos
 2/3 e só vertical.

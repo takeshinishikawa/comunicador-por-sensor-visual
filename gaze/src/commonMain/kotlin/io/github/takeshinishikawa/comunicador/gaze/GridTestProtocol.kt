@@ -46,10 +46,10 @@ data class GridModelResult(
     /** Erro estimado pela própria calibração (LOO), para comparar com o medido. */
     val looErrorCm: Float,
     val trial: GridScore,
-    /** Depois de mexer a cabeça, sem corrigir. `null` nos três = a parte da deriva não rodou. */
+    /** Depois de mexer a cabeça, sem corrigir. `null`/vazio nos três = a parte da deriva não rodou. */
     val driftUncorrected: GridScore? = null,
-    /** Corrigido com 1 fixação no centro. */
-    val driftOneFixation: GridScore? = null,
+    /** Corrigido com **1** fixação no centro: uma pontuação por fixação colhida (uma só diria mais da sorte que do método). */
+    val driftOneFixation: List<GridScore> = emptyList(),
     /** Corrigido com a média das 3 fixações. */
     val driftThreeFixations: GridScore? = null,
 )
@@ -65,8 +65,10 @@ data class GridTestResult(
     /** Alvos sem amostras (teste e teste depois da deriva). */
     val trialSkipped: Int,
     val driftSkipped: Int,
-    /** Parou antes por falta de sinal (os alvos que faltavam contam como não acerto). */
+    /** Parou antes por falta de sinal (alvos previstos da fase interrompida contam como não acerto). */
     val signalLost: Boolean,
+    /** Ponto da calibração que não deu amostras na última falha (`null` = nenhuma falha). */
+    val failedPoint: GridTarget?,
     /** Pose da cabeça no teste e depois de mexer: mostra quanta deriva houve de fato. */
     val headTrial: HeadPoseSummary,
     val headDrift: HeadPoseSummary,
@@ -87,13 +89,16 @@ data class GridTestResult(
  * - **5 × 9 pontos:** a calibração colhe 9; o modelo de 5 usa o centro e os cantos dessa mesma coleta.
  * - **Com × sem blendshapes:** as duas variantes sobre as mesmas amostras.
  * - **Deriva, 1 × 3 fixações:** depois de mexer a cabeça, os mesmos 12 alvos são pontuados sem correção, com 1 fixação
- *   no centro e com a média de 3 (separadas por outro ponto, para serem olhares independentes).
+ *   no centro (cada uma das 3, em separado) e com a média das 3 (separadas por outro ponto, para serem olhares
+ *   independentes).
  *
  * Etapas: preparação → espera retrato e rosto → calibração (9) → teste (24 alvos) → mexer a cabeça → 5 pontos da deriva
  * → 12 alvos → fim. Falta de amostras: na calibração refaz o ponto por voz e recomeça no máximo
  * [Config.maxCalibrationRestarts] vezes; no teste pula o alvo e, com [Config.maxConsecutiveSkips] pulados seguidos,
- * encerra — nunca fica preso. Girar ou pausar recomeça a fase (calibração, ou deriva se o teste já acabou), porque o
- * celular ou a cabeça podem ter mudado de lugar. Fala inaudível pausa ([PauseReason.NO_VOICE]).
+ * encerra; a espera por retrato e rosto também tem limite ([Config.maxWaitMillis], [Config.maxWaitAfterTrialMillis]) e
+ * câmera parada pausa ([PauseReason.NO_FRAMES]) — nunca fica preso, e o teste já feito nunca se perde. Girar ou pausar
+ * recomeça a fase (calibração, ou deriva se o teste já acabou), porque o celular ou a cabeça podem ter mudado de lugar.
+ * Fala inaudível pausa ([PauseReason.NO_VOICE]).
  *
  * Tempo de coleta pelos `tsNanos` dos quadros; o resto por [clock]. Uma thread por vez.
  */
@@ -124,8 +129,14 @@ class GridTestProtocol(
         val gapAfterSpeechMillis: Long = 200L,
         /** Rosto visível, em retrato, antes de colher. */
         val readyMillis: Long = 700L,
-        val noFaceWarnMillis: Long = 5_000L,
+        /** Espera até o 1º aviso (rosto ou posição) e entre avisos. */
+        val waitWarnMillis: Long = 4_000L,
         val reminderMillis: Long = 8_000L,
+        /** Limite da espera por retrato e rosto: antes de calibrar e com o teste já feito (encerra com o que há). */
+        val maxWaitMillis: Long = 45_000L,
+        val maxWaitAfterTrialMillis: Long = 20_000L,
+        /** Sem nenhum quadro da câmera durante a coleta: pausa. */
+        val noFramesMillis: Long = 3_000L,
         val speechTimeoutMillis: Long = 30_000L,
     ) {
         init {
@@ -137,7 +148,7 @@ class GridTestProtocol(
         NOT_STARTED, PREPARATION, WAIT_READY, CALIBRATION, TRIAL_INTRO, TRIAL, DRIFT_MOVE, DRIFT_POINTS, DRIFT_TRIAL, PAUSED, FINISHED,
     }
 
-    enum class PauseReason { USER, NO_VOICE }
+    enum class PauseReason { USER, NO_VOICE, NO_FRAMES }
 
     var step: Step = Step.NOT_STARTED
         private set
@@ -154,6 +165,9 @@ class GridTestProtocol(
     /** Só em [Step.FINISHED]. */
     var result: GridTestResult? = null
         private set
+
+    /** O teste dos 24 alvos já acabou: sair agora não deve descartá-lo ([endEarly]). */
+    val hasTrial: Boolean get() = trial != null
 
     /** Quadros estão sendo colhidos agora. */
     val collecting: Boolean get() = step in COLLECTION_STEPS && !speaking && afterSpeech == null
@@ -186,7 +200,7 @@ class GridTestProtocol(
     }
 
     private class Phase(val samples: List<GridPointSample>, val skipped: Int, val framesInCell: FloatArray)
-    private class DriftModels(val one: List<CalibrationModel?>, val three: List<CalibrationModel?>)
+    private class DriftModels(val one: List<List<CalibrationModel?>>, val three: List<CalibrationModel?>)
 
     private var collector: GridCalibrationCollector? = null
     private var partScreen: ScreenGeometry? = null
@@ -197,6 +211,10 @@ class GridTestProtocol(
     private var driftModels: DriftModels? = null
     private var drift: Phase? = null
     private var signalLost = false
+    private var failedPoint: GridTarget? = null
+
+    /** A pessoa já ouviu o pedido e teve tempo de mexer a cabeça (senão não há deriva para medir). */
+    private var moved = false
 
     private var restarts = 0
     private var interruptions = 0
@@ -215,7 +233,8 @@ class GridTestProtocol(
     private var pausedFrom = Step.NOT_STARTED
     private var moveStartNanos = NONE
     private var readySinceNanos = NONE
-    private var noFaceSinceNanos = NONE
+    private var waitSinceNanos = NONE
+    private var lastFrameNanos = NONE
     private var lastReminderNanos = NONE
 
     fun start() {
@@ -249,6 +268,7 @@ class GridTestProtocol(
     fun onTick() = poll(null)
 
     fun onFrame(f: FaceFeatures) {
+        lastFrameNanos = clock.nowNanos()
         poll(f)
         if (!collecting) return
         val c = collector ?: return
@@ -261,14 +281,14 @@ class GridTestProtocol(
         val attempt = c.attempt
         val target = c.currentTarget
         c.onFrame(f)
-        if (c.lastFrameAccepted && target != null && (step == Step.TRIAL || step == Step.DRIFT_TRIAL)) {
+        if (c.lastFrameAccepted && target != null && step == Step.TRIAL) {
             frames.add(models, f, config.cells, config.cells.cellAt(target.xFrac, target.yFrac))
         }
         if (c.state == GridCalibrationCollector.State.RUNNING && c.pointIndex == point && c.attempt == attempt) return
         // O alvo acabou: colhido, para refazer ou pulado.
         frames.close(commit = c.collected.lastOrNull()?.target === target)
         when (c.state) {
-            GridCalibrationCollector.State.FAILED -> onPointsFailed()
+            GridCalibrationCollector.State.FAILED -> onPointsFailed(target)
             GridCalibrationCollector.State.DONE -> onPointsDone(c)
             GridCalibrationCollector.State.RUNNING -> when {
                 c.consecutiveSkips >= config.maxConsecutiveSkips -> onSignalLost(c)
@@ -286,6 +306,11 @@ class GridTestProtocol(
         if (step != Step.PAUSED) return
         pauseReason = null
         if (pausedFrom == Step.PREPARATION) prepare() else waitReady()
+    }
+
+    /** Encerra na pausa com o teste já feito ([hasTrial]), sem a parte da deriva. */
+    fun endEarly() {
+        if (step == Step.PAUSED && hasTrial) finish(GridPrompt.FINISHED)
     }
 
     private fun pauseWith(reason: PauseReason) {
@@ -324,8 +349,11 @@ class GridTestProtocol(
         if (speaking || afterSpeech != null) return
         when (step) {
             Step.WAIT_READY -> checkReady(f, now)
+            Step.CALIBRATION, Step.TRIAL, Step.DRIFT_POINTS, Step.DRIFT_TRIAL ->
+                if (now - lastFrameNanos >= config.noFramesMillis * MILLI) pauseWith(PauseReason.NO_FRAMES)
             Step.DRIFT_MOVE -> if (moveStartNanos != NONE && now - moveStartNanos >= config.driftMoveMillis * MILLI) {
                 moveStartNanos = NONE
+                moved = true
                 speak(GridPrompt.DRIFT_LOOK) { waitReady() }
             }
             else -> Unit
@@ -341,28 +369,35 @@ class GridTestProtocol(
     private fun waitReady() {
         step = Step.WAIT_READY
         readySinceNanos = NONE
-        noFaceSinceNanos = NONE
+        waitSinceNanos = clock.nowNanos()
     }
 
     private fun checkReady(f: FaceFeatures?, now: Long) {
+        // Só quadros dizem se há rosto; sem quadro, vale o que se sabia.
+        if (!portrait || (f != null && !f.facePresent)) {
+            readySinceNanos = NONE
+        } else if (f != null) {
+            if (readySinceNanos == NONE) readySinceNanos = now
+            if (now - readySinceNanos >= config.readyMillis * MILLI) {
+                when {
+                    trial == null -> startCalibration()
+                    !moved -> askDriftMove()
+                    else -> startDriftPoints()
+                }
+                return
+            }
+        }
+        // Avisos e limite contam desde o começo da espera: rosto que pisca no quadro não zera nada.
+        val waited = now - waitSinceNanos
+        val limit = if (trial == null) config.maxWaitMillis else config.maxWaitAfterTrialMillis
+        if (waited >= limit * MILLI) {
+            if (trial == null) finish(GridPrompt.CALIBRATION_GAVE_UP) else onSignalLost(null)
+            return
+        }
+        // Celular visivelmente deitado: avisa já; o resto (rosto, tela ainda larga) espera um pouco antes.
+        val warnDue = rotation != 0 || waited >= config.waitWarnMillis * MILLI
         val reminderDue = lastReminderNanos == NONE || now - lastReminderNanos >= config.reminderMillis * MILLI
-        if (!portrait) {
-            readySinceNanos = NONE
-            noFaceSinceNanos = NONE
-            if (rotation != 0 && reminderDue) remind(GridPrompt.WRONG_ORIENTATION, now)
-            return
-        }
-        if (f == null) return // só quadros dizem se há rosto
-        if (!f.facePresent) {
-            readySinceNanos = NONE
-            if (noFaceSinceNanos == NONE) noFaceSinceNanos = now
-            if (reminderDue && now - noFaceSinceNanos >= config.noFaceWarnMillis * MILLI) remind(GridPrompt.NO_FACE, now)
-            return
-        }
-        noFaceSinceNanos = NONE
-        if (readySinceNanos == NONE) readySinceNanos = now
-        if (now - readySinceNanos < config.readyMillis * MILLI) return
-        if (trial == null) startCalibration() else startDriftPoints()
+        if (warnDue && reminderDue) remind(if (portrait) GridPrompt.NO_FACE else GridPrompt.WRONG_ORIENTATION, now)
     }
 
     private fun remind(prompt: GridPrompt, now: Long) {
@@ -386,7 +421,14 @@ class GridTestProtocol(
 
     private fun startDriftPoints() {
         driftModels = null
+        poseDrift = PoseSeries()
         begin(Step.DRIFT_POINTS, withNeutral(DRIFT_TARGETS, config.driftPoint))
+    }
+
+    private fun askDriftMove() {
+        step = Step.DRIFT_MOVE
+        moveStartNanos = NONE
+        speak(GridPrompt.DRIFT_MOVE) { moveStartNanos = clock.nowNanos() }
     }
 
     private fun begin(next: Step, c: GridCalibrationCollector) {
@@ -409,18 +451,16 @@ class GridTestProtocol(
             Step.CALIBRATION -> onCalibrated(c)
             Step.TRIAL -> {
                 trial = closePhase(c)
-                step = Step.DRIFT_MOVE
-                speak(GridPrompt.DRIFT_MOVE) { moveStartNanos = clock.nowNanos() }
+                askDriftMove()
             }
             Step.DRIFT_POINTS -> {
                 val centers = c.collected.filter { it.target.isCenter }
                 dropCollector()
                 driftModels = DriftModels(
-                    one = models.map { (_, m) -> DriftCorrection.correct(m, centers.first()) },
+                    one = models.map { (_, m) -> centers.map { DriftCorrection.correct(m, it) } },
                     three = models.map { (_, m) -> DriftCorrection.correct(m, centers) },
                 )
                 // Direto para os alvos: a regra é a mesma, não há o que falar.
-                poseDrift = PoseSeries()
                 begin(Step.DRIFT_TRIAL, targetCollector(driftCells))
             }
             Step.DRIFT_TRIAL -> {
@@ -437,7 +477,7 @@ class GridTestProtocol(
         val five = GridRegression.fitBoth(samples.filter { it.target in FIVE_POINTS }, s, neutralOpenness = c.neutralOpenness, neutralBlink = c.neutralBlink)
         val nine = GridRegression.fitBoth(samples, s, neutralOpenness = c.neutralOpenness, neutralBlink = c.neutralBlink)
         dropCollector()
-        if (five == null || nine == null) return calibrationFailed()
+        if (five == null || nine == null) return calibrationFailed(null)
         calibrations = listOf(five, nine)
         models = listOf(5 to five, 9 to nine).flatMap { (n, cal) ->
             SignalVariant.entries.mapNotNull { v -> cal.forVariant(v)?.let { GridModelId(n, v) to it } }
@@ -446,19 +486,23 @@ class GridTestProtocol(
         speak(GridPrompt.TRIAL_INTRO) { startTrial() }
     }
 
-    private fun onPointsFailed() {
+    private fun onPointsFailed(target: GridTarget?) {
         if (step == Step.CALIBRATION) {
             dropCollector()
-            calibrationFailed()
+            calibrationFailed(target)
         } else {
             onSignalLost(null)
         }
     }
 
-    private fun calibrationFailed() {
+    private fun calibrationFailed(point: GridTarget?) {
+        failedPoint = point
         if (restarts >= config.maxCalibrationRestarts) return finish(GridPrompt.CALIBRATION_GAVE_UP)
         restarts++
-        speak(GridPrompt.CALIBRATION_RESTART) { startCalibration() }
+        // Volta pela espera: se o rosto saiu do quadro, avisa em vez de gastar outra calibração às cegas.
+        step = Step.WAIT_READY
+        waitSinceNanos = clock.nowNanos()
+        speak(GridPrompt.CALIBRATION_RESTART) { waitReady() }
     }
 
     /** Encerra com o que houver: melhor um resultado parcial agora que minutos olhando pontos que não medem nada. */
@@ -497,6 +541,7 @@ class GridTestProtocol(
             trialSkipped = trial?.skipped ?: 0,
             driftSkipped = drift?.skipped ?: 0,
             signalLost = signalLost,
+            failedPoint = failedPoint,
             headTrial = poseTrial.summary(),
             headDrift = poseDrift.summary(),
             rejectedNoFace = rejectedNoFace,
@@ -522,12 +567,12 @@ class GridTestProtocol(
             looErrorCm = model.looMeanErrorCm,
             trial = GridScore.of(model, trial?.samples.orEmpty(), trialCells, config.cells, trial?.framesInCell?.get(i) ?: Float.NaN),
             driftUncorrected = scoreOf(model, drift, driftCells),
-            driftOneFixation = scoreOf(d?.one?.get(i), drift, driftCells),
+            driftOneFixation = d?.one?.get(i).orEmpty().mapNotNull { scoreOf(it, drift, driftCells) },
             driftThreeFixations = scoreOf(d?.three?.get(i), drift, driftCells),
         )
     }
 
-    /** Quadros na célula certa por modelo; os de um alvo só contam se ele foi colhido ([close]). */
+    /** Quadros na célula certa por modelo, no teste; os de um alvo só contam se ele foi colhido ([close]). */
     private class FrameTally(private val n: Int) {
         private val pendingIn = IntArray(n)
         private val totalIn = IntArray(n)

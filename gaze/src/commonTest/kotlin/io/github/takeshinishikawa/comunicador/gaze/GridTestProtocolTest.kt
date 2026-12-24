@@ -48,6 +48,8 @@ class GridTestProtocolTest {
         rotation: Int = 0,
         private val blendshapes: Boolean = true,
     ) {
+        /** Câmera parada: nenhum quadro chega. */
+        var cameraOff = false
         val clock = FakeClock()
         val out = FakeOutput(clock)
         val protocol = GridTestProtocol(clock, out, seed, rotation).apply { screen = PHONE_PORTRAIT }
@@ -77,7 +79,7 @@ class GridTestProtocolTest {
             val (gx, gy) = if (now - since < 250_000_000L) from else gaze
             val d = if (GridPrompt.DRIFT_MOVE in out.prompts) driftGaze else 0f
             fun n() = (noise * rng.nextGaussian()).toFloat()
-            protocol.onFrame(
+            if (!cameraOff) protocol.onFrame(
                 if (noFace(protocol)) {
                     FaceFeatures.noFace(now)
                 } else {
@@ -122,7 +124,7 @@ class GridTestProtocolTest {
             assertEquals(listOf(6, 6, 6, 6), m.trial.rows.map { it.planned })
             assertTrue(m.trial.framesInCell > 0f && m.trial.framesInCell < 1f, "${m.id} ${m.trial.framesInCell}")
             assertEquals(12, assertNotNull(m.driftUncorrected).measured)
-            assertEquals(12, assertNotNull(m.driftOneFixation).measured)
+            assertEquals(listOf(12, 12, 12), m.driftOneFixation.map { it.measured })
             assertEquals(12, assertNotNull(m.driftThreeFixations).measured)
         }
         assertEquals(0, r.trialSkipped + r.driftSkipped + r.interruptions + r.pauses)
@@ -150,7 +152,7 @@ class GridTestProtocolTest {
             val m = Harness(seed = seed).finish().models.first { it.id == GridModelId(5, SignalVariant.BLENDSHAPES) }
             before += m.trial.meanErrorCm
             none += assertNotNull(m.driftUncorrected).meanErrorCm
-            one += assertNotNull(m.driftOneFixation).meanErrorCm
+            one += m.driftOneFixation.map { it.meanErrorCm }.average()
             three += assertNotNull(m.driftThreeFixations).meanErrorCm
         }
         val n = seeds.count()
@@ -168,6 +170,7 @@ class GridTestProtocolTest {
         assertTrue(r.rejectedNoFace > 0)
         assertEquals(1, h.out.prompts.count { it == GridPrompt.CALIBRATION_RESTART })
         assertEquals(GridPrompt.CALIBRATION_GAVE_UP, h.out.prompts.last())
+        assertEquals(GridTarget(0.5f, 0.5f), r.failedPoint)
         assertTrue(r.durationMillis < 20_000L, "preso por ${r.durationMillis} ms")
     }
 
@@ -222,7 +225,7 @@ class GridTestProtocolTest {
         val r = assertNotNull(h.protocol.result)
         assertEquals(2, r.interruptions)
         assertEquals(24, r.models.first().trial.measured)
-        assertEquals(12, assertNotNull(r.models.first().driftOneFixation).measured)
+        assertEquals(listOf(12, 12, 12), r.models.first().driftOneFixation.map { it.measured })
     }
 
     @Test
@@ -269,5 +272,62 @@ class GridTestProtocolTest {
     fun withoutBlendshapesOnlyIrisModels() {
         val r = Harness(blendshapes = false).finish()
         assertEquals(listOf(GridModelId(5, SignalVariant.IRIS_ONLY), GridModelId(9, SignalVariant.IRIS_ONLY)), r.models.map { it.id })
+    }
+
+    @Test
+    fun waitingForTheFaceHasALimitAndKeepsTheFinishedTrial() {
+        // Rosto fora depois de mexer a cabeça, sempre ou piscando no quadro: encerra com os 24 alvos já medidos.
+        for (flicker in listOf(false, true)) {
+            var n = 0
+            val h = Harness(noFace = { it.hasTrial && it.step == GridTestProtocol.Step.WAIT_READY && (!flicker || n++ % 15 == 0) })
+            val r = h.finish()
+            assertTrue(r.signalLost)
+            assertEquals(24, r.models.first().trial.measured)
+            assertNull(r.models.first().driftUncorrected)
+            assertTrue(h.out.prompts.count { it == GridPrompt.NO_FACE } in 1..3, "${h.out.prompts}")
+            assertTrue(r.durationMillis < 90_000L, "${r.durationMillis} ms")
+        }
+        // Antes de calibrar também: avisa e desiste.
+        val none = Harness(noFace = { true }).finish()
+        assertTrue(none.models.isEmpty() && none.durationMillis < 60_000L)
+    }
+
+    @Test
+    fun driftIsNeverMeasuredWithoutAskingToMove() {
+        val h = Harness()
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GridTestProtocol.Step.DRIFT_MOVE }
+        h.protocol.pause()
+        h.protocol.resume()
+        h.runUntil { h.protocol.step == GridTestProtocol.Step.DRIFT_POINTS }
+        assertEquals(2, h.out.prompts.count { it == GridPrompt.DRIFT_MOVE })
+        // Já mexeu: pausar depois não pede de novo.
+        h.protocol.pause()
+        h.protocol.resume()
+        h.runUntil { h.protocol.step == GridTestProtocol.Step.FINISHED }
+        assertEquals(2, h.out.prompts.count { it == GridPrompt.DRIFT_MOVE })
+    }
+
+    @Test
+    fun stoppedCameraPausesAndLeavingAfterTheTrialKeepsIt() {
+        val h = Harness()
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GridTestProtocol.Step.TRIAL }
+        assertFalse(h.protocol.hasTrial)
+        h.cameraOff = true
+        h.runUntil(maxSeconds = 5) { h.protocol.step == GridTestProtocol.Step.PAUSED }
+        assertEquals(GridTestProtocol.PauseReason.NO_FRAMES, h.protocol.pauseReason)
+        h.protocol.endEarly()
+        assertEquals(GridTestProtocol.Step.PAUSED, h.protocol.step) // nada medido ainda: sair é sair
+        h.cameraOff = false
+        h.protocol.resume()
+        h.runUntil { h.protocol.step == GridTestProtocol.Step.DRIFT_TRIAL }
+        h.protocol.pause()
+        h.protocol.endEarly()
+        val r = assertNotNull(h.protocol.result)
+        assertEquals(24, r.models.first().trial.measured)
+        assertNull(r.models.first().driftUncorrected)
+        assertTrue(r.models.first().driftOneFixation.isEmpty())
+        assertFalse(r.signalLost)
     }
 }

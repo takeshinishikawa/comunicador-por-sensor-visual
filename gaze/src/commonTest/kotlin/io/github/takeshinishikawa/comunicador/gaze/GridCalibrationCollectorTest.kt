@@ -132,14 +132,15 @@ class GridCalibrationCollectorTest {
     }
 
     @Test
-    fun skipsFailedPointsWhenAskedAndRestartsTheCurrentOne() {
+    fun skipsFailedPointsWhenAskedAndWaitsForFramesBetweenPoints() {
         val targets = listOf(GridTarget(0.1f, 0.1f), GridTarget(0.9f, 0.1f), GridTarget(0.1f, 0.9f))
         val c = GridCalibrationCollector(targets, GridCalibrationCollector.Config(maxAttemptsPerPoint = 2, skipFailedPoints = true))
-        var ts = feed(c, 1_000_000_000L, 1_000L) { t, _ -> face(t, irisX = 0.5f) }
+        var ts = feed(c, 1_000_000_000L, 1_000L) { t, _ -> face(t, irisX = 0.1f) }
         assertTrue(c.lastFrameAccepted)
-        c.restartCurrentTarget() // pausa no meio: as amostras velhas não contam
-        ts = feed(c, ts + 5_000_000_000L, 1_540L) { t, _ -> face(t, irisX = 0.1f) }
-        ts = feed(c, ts, 2 * 1_570L) { t, _ -> FaceFeatures.noFace(t) }
+        ts = feed(c, ts, 540L) { t, _ -> face(t, irisX = 0.1f) }
+        assertEquals(1, c.pointIndex)
+        // 5 s sem entregar quadros (fala) entre um alvo e outro não gastam o tempo do alvo.
+        ts = feed(c, ts + 5_000_000_000L, 2 * 1_570L) { t, _ -> FaceFeatures.noFace(t) }
         assertEquals(listOf(1), c.skipped)
         assertEquals(1, c.consecutiveSkips)
         assertFalse(c.lastFrameAccepted)
