@@ -67,6 +67,9 @@ internal class FaceLandmarkerEngine(
     @Volatile private var inputHeight: Int = 0
     @Volatile private var inFlightRotation: Int = 0
     @Volatile private var inFlightCameraNanos: Long = -1L
+    /** A câmera ligada declara `SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME` (posto por quem a liga). */
+    @Volatile var sensorDeclaresRealtime: Boolean = false
+
     @Volatile private var inFlightTimeBase: SensorTimeBase = SensorTimeBase.UNKNOWN
 
     // Só no ouvinte do MediaPipe (1 quadro em voo: o consumidor lê antes de liberar o próximo).
@@ -138,11 +141,11 @@ internal class FaceLandmarkerEngine(
         if (token == FrameGate.NONE) return
         try {
             // Atraso do sensor até aqui (etapa "câmera", TK-045). O carimbo do CameraX pode estar em elapsedRealtime ou
-            // em uptime conforme o aparelho (SENSOR_INFO_TIMESTAMP_SOURCE): escolhe a base plausível.
+            // em uptime conforme o aparelho: usa a base declarada pela câmera ou, sem declaração, a plausível.
             val sensorNanos = image.imageInfo.timestamp
             val realtimeNow = SystemClock.elapsedRealtimeNanos()
             val uptimeNow = SystemClock.uptimeMillis() * NANOS_PER_MILLI
-            val base = sensorTimeBaseOf(sensorNanos, realtimeNow, uptimeNow)
+            val base = sensorTimeBaseOf(sensorNanos, realtimeNow, uptimeNow, declaredRealtime = sensorDeclaresRealtime)
             inFlightTimeBase = base
             inFlightCameraNanos = sensorLagNanos(sensorNanos, realtimeNow, uptimeNow, base)
             val bmp = toBitmap(image)

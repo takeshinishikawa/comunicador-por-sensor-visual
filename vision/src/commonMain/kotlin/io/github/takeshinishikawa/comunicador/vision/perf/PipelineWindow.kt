@@ -111,14 +111,18 @@ internal class StageRecorder {
 /**
  * Base plausível do carimbo do sensor [sensorNanos]: `elapsedRealtime` ([realtimeNowNanos]) ou `uptime`
  * ([uptimeNowNanos]), a primeira em que o atraso até agora fica entre 0 e [maxLagNanos]; senão [SensorTimeBase.UNKNOWN].
+ * [declaredRealtime] = a câmera declara `SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME`: a base é essa, sem adivinhar (atraso
+ * fora da faixa = carimbo inválido). Sem a declaração, a origem é desconhecida e vale a plausível.
  */
 internal fun sensorTimeBaseOf(
     sensorNanos: Long,
     realtimeNowNanos: Long,
     uptimeNowNanos: Long,
     maxLagNanos: Long = 1_000_000_000L,
+    declaredRealtime: Boolean = false,
 ): SensorTimeBase = when {
     realtimeNowNanos - sensorNanos in 0..maxLagNanos -> SensorTimeBase.REALTIME
+    declaredRealtime -> SensorTimeBase.UNKNOWN
     uptimeNowNanos - sensorNanos in 0..maxLagNanos -> SensorTimeBase.UPTIME
     else -> SensorTimeBase.UNKNOWN
 }
