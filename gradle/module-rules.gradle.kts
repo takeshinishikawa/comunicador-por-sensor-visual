@@ -1,9 +1,10 @@
 // Regras de dependência entre módulos (AGENTS.md §4), aplicadas pelas DUAS raízes (build.gradle.kts e
 // build.jvm.gradle.kts): valem com e sem Android SDK. Conferidas no fim da configuração, em qualquer tarefa; o erro
-// lista todas as violações de uma vez. Prova com violações plantadas: scripts/test/build-rules-test.sh.
+// lista todas as violações de uma vez. O que entra depois disso reprova na hora, uma por vez. Prova com violações
+// plantadas: scripts/test/build-rules-test.sh.
 //
-// Limites: vê o que está DECLARADO nas configurações de cada módulo. Não vê dependência criada só na resolução
-// (withDependencies, detachedConfiguration), nem uso por reflexão ou por código copiado.
+// Limites: vê as dependências das configurações de cada módulo. Não vê detachedConfiguration, troca feita na resolução
+// (dependencySubstitution, eachDependency), nem uso por reflexão ou por código copiado.
 
 // Lista permitida: módulo → módulos de que pode depender, em qualquer configuração (inclusive teste).
 // Módulo sem linha aqui falha. Mudar a lista é mudar a arquitetura: decisão do dono, não da tarefa.
@@ -68,6 +69,28 @@ fun libraryViolation(owner: String, configuration: String, group: String): Strin
     }
 }
 
+fun pluginViolation(owner: String, plugin: String): String? =
+    if (!owner.startsWith(toolsPrefix)) null
+    else "$owner: ferramentas (:tools:*) não podem aplicar o plugin Android '$plugin'. Ver tools/replay/MODULE.md"
+
+fun dependencyViolation(owner: String, configuration: String, dependency: Dependency): String? {
+    val target = if (dependency is ProjectDependency) dependency.path else "${dependency.group}:${dependency.name}"
+    val reason = if (dependency is ProjectDependency) {
+        projectViolation(owner, configuration, target)
+    } else {
+        libraryViolation(owner, configuration, dependency.group.orEmpty())
+    }
+    return reason?.let { "$owner: '$configuration' depende de $target: $it" }
+}
+
+fun failIfAny(violations: Collection<String>) {
+    if (violations.isEmpty()) return
+    throw GradleException(
+        "Dependências proibidas entre módulos (gradle/module-rules.gradle.kts, AGENTS.md §4):\n" +
+            violations.joinToString("\n") { "  - $it" },
+    )
+}
+
 gradle.projectsEvaluated {
     val violations = sortedSetOf<String>()
     allprojects.forEach { module ->
@@ -76,27 +99,20 @@ gradle.projectsEvaluated {
         if (owner !in allowedModules && module.buildFile.isFile) {
             violations += "$owner: módulo sem linha na lista permitida"
         }
-        if (owner.startsWith(toolsPrefix)) {
-            androidPluginIds.filter { module.pluginManager.hasPlugin(it) }.forEach {
-                violations += "$owner: ferramentas (:tools:*) não podem aplicar o plugin Android '$it'. Ver tools/replay/MODULE.md"
-            }
-        }
+        androidPluginIds.filter { module.pluginManager.hasPlugin(it) }.mapNotNullTo(violations) { pluginViolation(owner, it) }
         module.configurations.toList().forEach { configuration ->
-            configuration.dependencies.toList().forEach { dependency ->
-                val target = if (dependency is ProjectDependency) dependency.path else "${dependency.group}:${dependency.name}"
-                val reason = if (dependency is ProjectDependency) {
-                    projectViolation(owner, configuration.name, target)
-                } else {
-                    libraryViolation(owner, configuration.name, dependency.group.orEmpty())
-                }
-                if (reason != null) violations += "$owner: '${configuration.name}' depende de $target: $reason"
-            }
+            configuration.dependencies.toList().mapNotNullTo(violations) { dependencyViolation(owner, configuration.name, it) }
         }
     }
-    if (violations.isNotEmpty()) {
-        throw GradleException(
-            "Dependências proibidas entre módulos (gradle/module-rules.gradle.kts, AGENTS.md §4):\n" +
-                violations.joinToString("\n") { "  - $it" },
-        )
+    failIfAny(violations)
+
+    // Daqui em diante, vigia: o que entrar depois (withDependencies e defaultDependencies só rodam na resolução) reprova na hora.
+    allprojects.forEach { module ->
+        val owner = module.path
+        androidPluginIds.forEach { id -> module.pluginManager.withPlugin(id) { failIfAny(listOfNotNull(pluginViolation(owner, id))) } }
+        module.configurations.configureEach {
+            val configuration = name
+            dependencies.configureEach { failIfAny(listOfNotNull(dependencyViolation(owner, configuration, this))) }
+        }
     }
 }

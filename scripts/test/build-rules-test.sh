@@ -59,6 +59,49 @@ EOF
   expect "plugin Android em :tools:*" ":tools:replay: ferramentas (:tools:*) não podem aplicar o plugin Android 'com.android.kotlin.multiplatform.library'"
 }
 
+# O que entra DEPOIS da conferência geral (fim da configuração) também reprova: um caso por execução, porque o primeiro
+# já interrompe o build.
+test_late_violations() {
+  mkdir -p "$TMP/plugin/META-INF/gradle-plugins"
+  echo "implementation-class=Falso" > "$TMP/plugin/META-INF/gradle-plugins/com.android.kotlin.multiplatform.library.properties"
+  cat > "$TMP/tarde.gradle" <<EOF
+import org.codehaus.groovy.control.*
+def caso = System.getProperty('caso')
+if (caso == 'plugin') { // plugin falso com id do Android: não precisa do SDK
+  def config = new CompilerConfiguration(targetDirectory: new File('$TMP/plugin'))
+  def unit = new CompilationUnit(config, null, new GroovyClassLoader(getClass().classLoader, config))
+  unit.addSource('Falso', 'class Falso implements org.gradle.api.Plugin<Object> { void apply(Object target) {} }')
+  unit.compile()
+  beforeProject { p -> if (p.path == ':tools:replay') p.buildscript.dependencies.add('classpath', p.files('$TMP/plugin')) }
+}
+afterProject { p ->
+  def testing = { p.dependencies.project(path: ':core:testing') }
+  if (p.path == ':gaze') {
+    if (caso == 'withDependencies') p.configurations.commonMainImplementation.withDependencies { it.add(testing()) }
+    if (caso == 'defaultDependencies') p.configurations.jvmMainRuntimeOnly.defaultDependencies { it.add(testing()) }
+    if (caso == 'projectsEvaluated') gradle.projectsEvaluated { p.dependencies.add('commonMainImplementation', testing()) }
+    if (caso == 'biblioteca') p.configurations.commonMainImplementation.withDependencies { it.add(p.dependencies.create('androidx.room:room-runtime:2.8.0')) }
+  }
+  if (p.path == ':tools:replay' && caso == 'plugin') gradle.projectsEvaluated { p.pluginManager.apply('com.android.kotlin.multiplatform.library') }
+}
+EOF
+  late() { run -I "$TMP/tarde.gradle" "-Dcaso=$1" :gaze:dependencies --configuration jvmRuntimeClasspath; }
+  late nenhum
+  pass "classpath de :gaze sem violação tardia resolve"
+  late withDependencies
+  expect ":core:testing posto por withDependencies" ":gaze: 'commonMainImplementation' depende de :core:testing: fixtures de teste só em"
+  late defaultDependencies
+  expect ":core:testing posto por defaultDependencies" ":gaze: 'jvmMainRuntimeOnly' depende de :core:testing: fixtures de teste só em"
+  late projectsEvaluated
+  expect ":core:testing posto em projectsEvaluated" ":gaze: 'commonMainImplementation' depende de :core:testing: fixtures de teste só em"
+  late biblioteca
+  expect "biblioteca de outro módulo posta por withDependencies" ":gaze: 'commonMainImplementation' depende de androidx.room:room-runtime: só :data pode usar"
+  if grep -qF "Android SDK não encontrado" <<<"$out"; then # com SDK, o id acharia o plugin de verdade, não o falso
+    late plugin
+    expect "plugin Android em :tools:* aplicado em projectsEvaluated" ":tools:replay: ferramentas (:tools:*) não podem aplicar o plugin Android 'com.android.kotlin.multiplatform.library'"
+  fi
+}
+
 pom() { # artefato, miolo do POM (grupo teste, versão 1.0)
   mkdir -p "$TMP/repo/teste/$1/1.0"
   echo "<project><modelVersion>4.0.0</modelVersion><groupId>teste</groupId><artifactId>$1</artifactId><version>1.0</version>$2</project>" \
@@ -114,9 +157,9 @@ EOF
 }
 
 case "${1:-}" in
-  modulos) test_modules ;;
+  modulos) test_modules; test_late_violations ;;
   licencas) test_licenses ;;
-  "") test_modules; test_licenses ;;
+  "") test_modules; test_late_violations; test_licenses ;;
   *) echo "argumento desconhecido: $1" >&2; exit 2 ;;
 esac
 exit "$fails"
