@@ -69,6 +69,17 @@ internal fun PaceContent(
             more = "Voz mais rápida",
             onStep = { update(settings.copy(speechRate = stepRate(settings.speechRate, it))) },
         )
+        Title("Sim e não")
+        YES_NO_OPTIONS.forEach { option ->
+            val chosen = option.isChosen(settings.yesNo)
+            BarButton(
+                text = option.label + if (chosen) " (escolhido)" else "",
+                onClick = { if (!chosen) update(settings.copy(yesNo = option.mapping)) },
+                modifier = button.semantics { selected = chosen },
+                tone = if (chosen) Tone.YES else Tone.QUIET,
+            )
+        }
+        Text(yesNoLabel(settings.yesNo), style = MaterialTheme.typography.bodyLarge)
         BarButton("Calibrar o olhar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
         Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)
         if (measurement != null) {

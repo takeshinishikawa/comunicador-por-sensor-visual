@@ -21,7 +21,7 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
   `EventCode.APP_ERROR` e as outras seguem.
 - Uma thread só para `AppController` (a principal, sem `immediate`); o que é lento suspende em outra.
 - A câmera e o Landmarker são do processo e só param sem o app à frente. Girar não recria a Activity (`configChanges`).
-- Sim/não: o mapeamento está só em `AppSettings.yesNo` (`:core`); para mudar o padrão, mude lá.
+- Sim/não: o padrão está só em `AppSettings.yesNo` (`:core`); para mudá-lo, mude lá. Quem cuida troca na tela Ritmo, e fica gravado.
 - Permissões: as quatro de `scripts/permissions-allowlist.txt`, nunca `INTERNET`. Mudar a lista é decisão do dono.
 - Cópia de segurança e transferência entre aparelhos desligadas: arquivo ou preferência nova continua coberta pelas duas listas em `res/xml`.
 - O ONNX Runtime que vem com `:voice` fica fora do APK (`packaging` no build e conferência na CI) até a voz embutida entrar.

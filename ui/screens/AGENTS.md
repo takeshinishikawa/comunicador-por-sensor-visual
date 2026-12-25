@@ -12,7 +12,7 @@ dentro de `ComunicadorTheme`.
 | `DirectionBoard` + `Slots` | frases, painel rápido e pausa: que ação está em cada lado; o meio fica vazio |
 | `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
 | `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app` |
-| `PaceScreen` + `Pace` | ritmo do cuidador; os três prontos partem do padrão de `AppSettings` |
+| `PaceScreen` + `Pace` | ritmo do cuidador e lugar do sim e não; os três prontos partem do padrão de `AppSettings` |
 
 O único estado guardado aqui é se o aviso inteiro está à mostra.
 

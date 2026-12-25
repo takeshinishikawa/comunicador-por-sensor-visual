@@ -25,6 +25,7 @@ import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.BellHold
@@ -274,6 +275,17 @@ class ComunicadorScreenTest : UiHostTest() {
                 ),
                 actions,
             )
+        }
+    }
+
+    @Test
+    fun paceMovesYesAndNoToTheSidesAndSaysWhereTheyAre() {
+        val settings = AppSettings(dwellMillis = 1_500)
+        showing(AppUiState(AppScreen.PACE, settings = settings)) {
+            onNodeWithText("Em cima e embaixo (escolhido)").performScrollTo().assertIsSelected().performClick()
+            onNodeWithText("Sim: em cima. Não: embaixo.").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Nos lados").performScrollTo().performClick()
+            assertEquals(listOf<UiAction>(UiAction.UpdateSettings(settings.copy(yesNo = YesNoMapping.LEFT_YES))), actions)
         }
     }
 

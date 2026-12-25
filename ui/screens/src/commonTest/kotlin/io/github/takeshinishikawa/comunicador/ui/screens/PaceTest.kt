@@ -1,6 +1,8 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -35,6 +37,17 @@ class PaceTest {
         assertEquals(20, steps)
         assertEquals(1f, stepRate(1.1f, -1))
         assertEquals(0.5f, stepRate(0.5f, -1))
+    }
+
+    @Test
+    fun everyYesNoMappingHasExactlyOneOptionAndTheLabelMatchesThePanel() {
+        val names = mapOf(Direction.UP to "em cima", Direction.DOWN to "embaixo", Direction.LEFT to "esquerda", Direction.RIGHT to "direita")
+        YesNoMapping.entries.forEach { mapping ->
+            assertEquals(1, YES_NO_OPTIONS.count { it.isChosen(mapping) }, "$mapping")
+            val slots = quickPanelSlots(mapping).associate { it.title to it.direction }
+            assertEquals("Sim: ${names[slots["Sim"]]}. Não: ${names[slots["Não"]]}.", yesNoLabel(mapping))
+        }
+        assertEquals(listOf(YesNoMapping.UP_YES, YesNoMapping.LEFT_YES), YES_NO_OPTIONS.map { it.mapping })
     }
 
     @Test

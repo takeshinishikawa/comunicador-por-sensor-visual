@@ -1,6 +1,7 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import kotlin.math.roundToInt
 
 /** Ritmo pronto: só o tempo de olhar para escolher; a velocidade da voz é escolha à parte. */
@@ -13,6 +14,24 @@ internal val PACE_PRESETS: List<PacePreset> = AppSettings().dwellMillis.let { fa
         PacePreset("Médio", stepDwell(fast * 3 / 2, 0)),
         PacePreset("Calmo", stepDwell(fast * 5 / 2, 0)),
     )
+}
+
+/** Onde ficam sim e não no Painel rápido. O padrão do app não se decide aqui: é o de `AppSettings.yesNo`. */
+internal data class YesNoOption(val label: String, val mapping: YesNoMapping, private val sameAxis: YesNoMapping) {
+    fun isChosen(current: YesNoMapping): Boolean = current == mapping || current == sameAxis
+}
+
+internal val YES_NO_OPTIONS: List<YesNoOption> = listOf(
+    YesNoOption("Em cima e embaixo", YesNoMapping.UP_YES, YesNoMapping.DOWN_YES),
+    YesNoOption("Nos lados", YesNoMapping.LEFT_YES, YesNoMapping.RIGHT_YES),
+)
+
+/** "Sim: esquerda. Não: direita." */
+internal fun yesNoLabel(mapping: YesNoMapping): String = when (mapping) {
+    YesNoMapping.UP_YES -> "Sim: em cima. Não: embaixo."
+    YesNoMapping.DOWN_YES -> "Sim: embaixo. Não: em cima."
+    YesNoMapping.LEFT_YES -> "Sim: esquerda. Não: direita."
+    YesNoMapping.RIGHT_YES -> "Sim: direita. Não: esquerda."
 }
 
 /** Próximo múltiplo de 100 ms para o lado de [steps], dentro da faixa. Valor fora de múltiplo primeiro se alinha. */
