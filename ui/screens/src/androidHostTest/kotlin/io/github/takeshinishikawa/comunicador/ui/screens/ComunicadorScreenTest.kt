@@ -276,4 +276,39 @@ class ComunicadorScreenTest : UiHostTest() {
             )
         }
     }
+
+    @Test
+    fun theInviteComesAfterTheNoticeInPlaceOfThePhrasesAndFitsEverywhere() = runComposeUiTest {
+        val message = "Para quem cuida: falta calibrar o olhar. Deixe o celular parado, de frente para a pessoa."
+        val pressed = mutableListOf<String>()
+        var size by mutableStateOf(PORTRAIT)
+        val invite = Invite(message, "Calibrar", { pressed += "sim" }, { pressed += "não" })
+        setContent { Phone(size, 1.3f) { ComunicadorScreen(phrases, { actions += it }, "0.1.7", invite) } }
+        onNodeWithText(NOTICE_TEXT).assertIsDisplayed()
+        assertTrue(onAllNodesWithText(message).fetchSemanticsNodes().isEmpty())
+        onNodeWithText("Entendi").performClick()
+        for (phone in listOf(PORTRAIT, LANDSCAPE)) {
+            size = phone
+            waitForIdle()
+            onNodeWithText("Calibrar").assertIsDisplayed().performClick()
+            onNodeWithText("Agora não, usar o toque").assertIsDisplayed().performClick()
+            onNodeWithText("Campainha").assertIsDisplayed()
+        }
+        assertEquals(listOf("sim", "não", "sim", "não"), pressed)
+    }
+
+    @Test
+    fun theMeasurementIsAtTheEndOfThePaceScreenOnlyWhenGiven() = runComposeUiTest {
+        var resets = 0
+        var measurement by mutableStateOf<TestMeasurement?>(null)
+        setContent {
+            Phone(LANDSCAPE, 1.3f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", measurement = measurement) }
+        }
+        onNodeWithText("Entendi").performClick()
+        assertTrue(onAllNodesWithText("Zerar a medição").fetchSemanticsNodes().isEmpty())
+        measurement = TestMeasurement(listOf("Escolhas pelo olhar: 3")) { resets++ }
+        onNodeWithText("Escolhas pelo olhar: 3").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Zerar a medição").performScrollTo().performClick()
+        assertEquals(1, resets)
+    }
 }

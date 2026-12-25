@@ -26,9 +26,18 @@ import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 
+/** Números do teste no aparelho, já em texto. */
+class TestMeasurement(val lines: List<String>, val onReset: () -> Unit)
+
 /** Ritmo: tela do cuidador, só por toque. Cada mudança vale na hora. */
 @Composable
-internal fun PaceContent(settings: AppSettings, version: String, onAction: (UiAction) -> Unit, modifier: Modifier) {
+internal fun PaceContent(
+    settings: AppSettings,
+    version: String,
+    measurement: TestMeasurement?,
+    onAction: (UiAction) -> Unit,
+    modifier: Modifier,
+) {
     val update = { changed: AppSettings -> onAction(UiAction.UpdateSettings(changed)) }
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(8.dp),
@@ -62,6 +71,11 @@ internal fun PaceContent(settings: AppSettings, version: String, onAction: (UiAc
         )
         BarButton("Calibrar o olhar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
         Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)
+        if (measurement != null) {
+            Title("Medição de teste")
+            measurement.lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            BarButton("Zerar a medição", measurement.onReset, button)
+        }
     }
 }
 

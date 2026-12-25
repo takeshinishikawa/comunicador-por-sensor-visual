@@ -42,9 +42,17 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
  * Única coisa que guarda: se o aviso inteiro está à mostra. Use dentro de `ComunicadorTheme`.
  *
  * @param versionLabel versão instalada, mostrada no aviso e no Ritmo.
+ * @param invite pedido a quem cuida, no lugar das frases e só depois do aviso; `null` = nenhum.
+ * @param measurement medição de teste, no fim do Ritmo; `null` = sem ela.
  */
 @Composable
-fun ComunicadorScreen(state: AppUiState, onAction: (UiAction) -> Unit, versionLabel: String) {
+fun ComunicadorScreen(
+    state: AppUiState,
+    onAction: (UiAction) -> Unit,
+    versionLabel: String,
+    invite: Invite? = null,
+    measurement: TestMeasurement? = null,
+) {
     var noticeOpen by rememberSaveable { mutableStateOf(true) }
     val started = hasStarted(state)
     LaunchedEffect(started) { if (started) noticeOpen = false }
@@ -57,10 +65,10 @@ fun ComunicadorScreen(state: AppUiState, onAction: (UiAction) -> Unit, versionLa
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
         val landscape = maxWidth > maxHeight
         val content: @Composable (Modifier) -> Unit = { modifier ->
-            if (noticeOpen) {
-                Notice(versionLabel, modifier, onClose = toggleNotice)
-            } else {
-                Content(state, versionLabel, landscape, act, modifier)
+            when {
+                noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
+                invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, modifier)
+                else -> Content(state, versionLabel, measurement, landscape, act, modifier)
             }
         }
         if (landscape) {
@@ -104,13 +112,14 @@ fun ComunicadorScreen(state: AppUiState, onAction: (UiAction) -> Unit, versionLa
 private fun Content(
     state: AppUiState,
     versionLabel: String,
+    measurement: TestMeasurement?,
     landscape: Boolean,
     onAction: (UiAction) -> Unit,
     modifier: Modifier,
 ) {
     when (state.screen) {
         AppScreen.CALIBRATION -> CalibrationContent(state.calibration, onAction, modifier)
-        AppScreen.PACE -> PaceContent(state.settings, versionLabel, onAction, modifier)
+        AppScreen.PACE -> PaceContent(state.settings, versionLabel, measurement, onAction, modifier)
         AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
             slots = remember(state.screen, state.regions, state.breadcrumb, state.settings, state.bell) { slotsFor(state) },
             progress = state.progress,

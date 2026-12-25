@@ -3,14 +3,15 @@
 **Tipo:** KMP com Compose Multiplatform, só alvo Android (entra só com SDK) · **Pacote:** `io.github.takeshinishikawa.comunicador.ui.screens`
 
 ## Responsabilidade
-As telas: recebem `AppUiState` (`core.ui`) e devolvem `UiAction`. Entrada única: `ComunicadorScreen(state, onAction, versionLabel)`,
-dentro de `ComunicadorTheme`. `NoticeScreen` é provisória e sai quando o `:app` passar a usar a entrada única.
+As telas: recebem `AppUiState` (`core.ui`) e devolvem `UiAction`. Entrada única: `ComunicadorScreen(state, onAction, versionLabel, invite, measurement)`,
+dentro de `ComunicadorTheme`.
 
 | Arquivo | O quê |
 | :--- | :--- |
 | `ComunicadorScreen` | moldura comum: aviso de versão, estado do olhar, destaque, caminho, "Parar", barra com a campainha |
 | `DirectionBoard` + `Slots` | frases, painel rápido e pausa: que ação está em cada lado; o meio fica vazio |
 | `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
+| `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app` |
 | `PaceScreen` + `Pace` | ritmo do cuidador; os três prontos partem do padrão de `AppSettings` |
 
 O único estado guardado aqui é se o aviso inteiro está à mostra.
