@@ -56,6 +56,9 @@ include(":tools:replay")
 if (hasAndroidSdk) {
     include(":vision")
     include(":voice")
+    include(":ui:designsystem")
+    include(":ui:screens")
+    include(":app")
     include(":lab:f0")
 } else {
     // Raiz sem o Android Gradle Plugin (build.gradle.kts declara AGP com `apply false`).

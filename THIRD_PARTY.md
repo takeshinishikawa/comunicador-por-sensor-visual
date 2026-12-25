@@ -11,9 +11,10 @@ Registre aqui **toda** dependência que entra em um binário ou arquivo copiado 
 | kotlinx-io | 0.9.3 | Apache-2.0 | `:core` | n/a |
 | kotlinx-datetime | 0.9.0 | Apache-2.0 | `:core` | n/a |
 | kotlinx-coroutines-core | 1.11.0 | Apache-2.0 | `:core` (portas: `Flow`, `CoroutineDispatcher`) e dependentes | n/a |
-| AndroidX Compose (BOM) | 2026.12.00 | Apache-2.0 | `:lab:f0` | n/a |
+| AndroidX Compose (BOM) | 2026.12.00 | Apache-2.0 | `:lab:f0`, `:app` | n/a |
+| Compose Multiplatform (`org.jetbrains.compose`: `ui`, `foundation`, `material3`) | 1.13.0 | Apache-2.0 | `:ui:*` e, por eles, `:app`. No Android traz o AndroidX Compose 1.13 e o material3 1.5 | n/a |
 | AndroidX Core (`androidx.core:core`) | 1.19.0 | Apache-2.0 | `:lab:f0` (exportação por `FileProvider`, `ContextCompat`); em `:vision` vem pelo CameraX | n/a |
-| AndroidX Activity Compose | 1.13.1 | Apache-2.0 | `:lab:f0` | n/a |
+| AndroidX Activity Compose | 1.13.1 | Apache-2.0 | `:lab:f0`, `:app` | n/a |
 | AndroidX CameraX (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) | 1.7.0 | Apache-2.0 | `:vision` (androidMain): câmera frontal, análise e pré-visualização | n/a |
 | ONNX Runtime Android (`com.microsoft.onnxruntime:onnxruntime-android`) | 1.28.0 | MIT | `:voice` (androidMain): motor A da voz (Piper/VITS em CPU). A 1.30.0+ traz telemetria e permissões de rede no AAR: não subir sem revisar (o manifesto de `:voice` remove por garantia) | MIT: aviso de copyright (Microsoft Corporation) e texto integral da licença na tela de créditos do lab (TK-051). O AAR traz componentes de terceiros listados no `ThirdPartyNotices.txt` do ONNX Runtime: incluir esse arquivo nos créditos/`NOTICE` antes de distribuir o app (tarefa futura) |
 | MediaPipe Tasks Vision (`com.google.mediapipe:tasks-vision`) | 0.10.35 (a 1.x exige minSdk 28) | Apache-2.0 | `:vision` (androidMain): Face Landmarker. Sem a telemetria que ele traz (`com.google.android.datatransport`, `com.google.firebase`): excluída, com substitutos vazios próprios no lugar | conferir no AAR ao fechar a F0 (sem NOTICE conhecido) |
@@ -41,6 +42,9 @@ Registre aqui **toda** dependência que entra em um binário ou arquivo copiado 
 | Gradle | 9.8.1 | Apache-2.0 |
 | Android Gradle Plugin | 9.4.0 | Apache-2.0 |
 | kotlin-test | 2.5.0 | Apache-2.0 |
+| kotlin-test-junit (com JUnit 4, EPL-1.0) | 2.5.0 | Apache-2.0 |
+| Compose ui-test (`org.jetbrains.compose.ui:ui-test` 1.13.0; `androidx.compose.ui:ui-test` pelo BOM) | ver nome | Apache-2.0 |
+| Robolectric (com os JARs `android-all` que ele baixa no teste, Apache-2.0) | 4.18.1 | MIT |
 | kotlinx-coroutines-test | 1.11.0 | Apache-2.0 |
 | Ferramentas da quantização int8 das vozes (venv no build do `:lab:f0`, versões fixadas com hash em `scripts/voice/requirements-quant.txt`): onnxruntime (Python) 1.28.0, onnx 1.24.0, numpy 2.5.5, ml_dtypes 0.7.0, protobuf 7.37.1, flatbuffers 26.12.11, packaging 26.4 | ver arquivo | MIT; Apache-2.0; BSD-3-Clause (+ partes 0BSD/MIT/Zlib/CC0); Apache-2.0; BSD-3-Clause; Apache-2.0; Apache-2.0 OR BSD-2-Clause |
 | Mapa padrão de fonemas do Piper (`DEFAULT_PHONEME_ID_MAP`, piper-phonemize), reconstruído em `SyntheticPiperPhonemeIdMap` (só teste) | — | MIT |
