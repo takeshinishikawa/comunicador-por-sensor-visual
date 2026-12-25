@@ -43,13 +43,15 @@ jobs:
         run: ./gradlew allTests :app:testDebugUnitTest :app:assembleDebug :lab:f0:assembleDebug --stacktrace
 
       # A voz embutida ainda não entra no app: sem esta conferência, ~29 MB por ABI voltariam calados com :voice.
-      - name: App sem ONNX Runtime
+      # Sem o modelo o app abre, mas a câmera nunca comanda nada: a falta só apareceria no aparelho.
+      - name: App sem ONNX Runtime e com o modelo do rosto
         run: |
           apks=(app/build/outputs/apk/debug/*.apk)
           [ -f "${apks[0]}" ]
           for f in "${apks[@]}"; do
             nomes="$(unzip -Z1 "$f")"
             if grep -i onnxruntime <<<"$nomes" | grep '\.so$'; then echo "::error::$f traz ONNX Runtime"; exit 1; fi
+            if ! grep -qx 'assets/face_landmarker.task' <<<"$nomes"; then echo "::error::$f sem face_landmarker.task"; exit 1; fi
           done
 
       - name: Permissões do manifesto mesclado (debug e release)

@@ -1,22 +1,135 @@
 package io.github.takeshinishikawa.comunicador
 
+import android.Manifest
+import android.os.Looper
+import android.view.WindowManager
+import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.lifecycle.Lifecycle
+import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
+import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
+import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.wiring.InviteKind
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
+import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
-/** Abre a Activity de verdade, com o manifesto mesclado. API 35: a 36 simulada pede JDK 21, e a CI usa o 17. */
+/**
+ * A Activity e o [AppGraph] de verdade, com o manifesto mesclado, num Android simulado: sem voz, sem áudio e sem a biblioteca
+ * nativa do MediaPipe. Ou seja, com tudo falhando, o app tem de abrir e servir por toque. O caminho do olhar está em
+ * `AppControllerTest`. API 35: a 36 simulada pede JDK 21, e a CI usa o 17.
+ */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
 class MainActivityTest {
+    private val application = RuntimeEnvironment.getApplication() as ComunicadorApp
+    private val state get() = application.graph.app.state.value
+
+    /** O arquivo do DataStore é um por processo de teste: uma campainha deixada tocando voltaria no teste seguinte. */
+    @AfterTest
+    fun silence() {
+        application.graph.app.act(UiAction.SilenceBell)
+        repeat(20) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        }
+    }
+
+    /** Tempo simulado na thread principal e um pouco de tempo real para as outras. */
+    private fun AndroidComposeUiTest<MainActivity>.passUntil(what: String, condition: () -> Boolean) {
+        repeat(200) {
+            if (condition()) return
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            waitForIdle()
+        }
+        throw AssertionError("não aconteceu: $what; estado: gaze=${state.gaze} tela=${state.screen} campainha=${state.bell}")
+    }
+
     @Test
-    fun opensOnTheNotice() = runAndroidComposeUiTest<MainActivity> {
+    fun opensOnTheNoticeAndThenAsksForTheCameraInPlainWords() = runAndroidComposeUiTest<MainActivity> {
         onNodeWithText("Versão de teste.").assertIsDisplayed()
         onNodeWithText(BuildConfig.VERSION_NAME).assertIsDisplayed()
+        onNodeWithText("Campainha").assertIsDisplayed()
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText(InviteKind.ALLOW_CAMERA.message).assertIsDisplayed()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Dor").assertIsDisplayed()
+        assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
+        val flags = assertNotNull(activity).window.attributes.flags
+        assertTrue(flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
+    }
+
+    @Test
+    fun touchGoesThroughEveryScreenWithTheBellAtHand() = runAndroidComposeUiTest<MainActivity> {
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        fun ringAndSilence() {
+            onNodeWithContentDescription("Tocar a campainha").performClick()
+            passUntil("campainha tocando em ${state.screen}") { state.bell.isActive }
+            onNodeWithContentDescription("Silenciar a campainha").performClick()
+            passUntil("campainha calada em ${state.screen}") { !state.bell.isActive }
+        }
+        ringAndSilence()
+        onNodeWithText("Dor").performClick()
+        assertEquals(listOf("Dor"), state.breadcrumb)
+        onNodeWithText("Sim ou não").performClick()
+        ringAndSilence()
+        onNodeWithContentDescription("Direita: Pausa", substring = true).performClick()
+        assertEquals(AppScreen.PAUSE, state.screen)
+        ringAndSilence()
+        onNodeWithContentDescription("Direita: Retomar", substring = true).performClick()
+        onNodeWithText("Ritmo").performClick()
+        ringAndSilence()
+        onNodeWithText("Zerar a medição").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Voltar às frases").performClick()
+        onNodeWithText("Cabeça").assertIsDisplayed() // o nível aberto não se perdeu
+        onNodeWithContentDescription("Baixo: Voltar", substring = true).performClick()
+        // Sem voz neste Android simulado: o texto fica em destaque.
+        onNodeWithText("Mudar posição").performClick()
+        passUntil("texto em destaque") { state.highlightText == "Quero mudar de posição." }
+    }
+
+    @Test
+    fun aLandmarkerThatCannotLoadBecomesAStateAndTheAppStays() {
+        shadowOf(application).grantPermissions(Manifest.permission.CAMERA)
+        runAndroidComposeUiTest<MainActivity> {
+            onNodeWithText("Entendi").performClick()
+            passUntil("câmera com erro") { state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.CAMERA_ERROR) }
+            onNodeWithText("Mudar posição").performClick()
+            passUntil("texto em destaque") { state.highlightText != null }
+            onNodeWithContentDescription("Tocar a campainha").performClick()
+            passUntil("campainha") { state.bell.isActive }
+        }
+    }
+
+    @Test
+    fun recreatingTheActivityKeepsTheGraphAndWhatWasOpen() = runAndroidComposeUiTest<MainActivity> {
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Dor").performClick()
+        val graph = application.graph
+        assertNotNull(activity).recreate()
+        waitForIdle()
+        assertSame(graph, application.graph)
+        assertEquals(listOf("Dor"), state.breadcrumb)
+        assertTrue(assertNotNull(activity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
 }

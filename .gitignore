@@ -9,7 +9,7 @@ captures/
 .cxx/
 .externalNativeBuild/
 
-# Modelos baixados no build (nunca versionar; ver lab/f0/build.gradle.kts)
+# Modelos baixados no build (nunca versionar; ver lab/f0/build.gradle.kts e gradle/face-landmarker.gradle.kts)
 *.task
 *.onnx
 *.onnx.json

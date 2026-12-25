@@ -25,7 +25,7 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 | `:voice` | fala offline em cadeia, "nunca mudo" | `SpeechOrchestrator` | `:core`, `:g2p` |
 | `:ui:designsystem` | tema e peças das telas (Compose Multiplatform) | `ComunicadorTheme` | `:core` |
 | `:ui:screens` | telas: `AppUiState` → desenho, toque → `UiAction` | `ui/screens/AGENTS.md` | `:core`, `:ui:designsystem` |
-| `:app` | o app: manifesto, `MainActivity`, ligação dos módulos | `MainActivity` | todos os do app (menos `:core:testing`, `:lab:*` e `:tools:*`) |
+| `:app` | o app: manifesto, `MainActivity`, ligação dos módulos | `app/AGENTS.md` | todos os do app (menos `:core:testing`, `:lab:*` e `:tools:*`) |
 | `:lab:f0` | app Android de medição da Fase 0 (nunca publicado) | `LiveScreen`, `VoiceScreen` | `:core`, `:vision`, `:gaze`, `:g2p`, `:voice` |
 | `:tools:replay` | linha de comando JVM: passa um `.ffs` pelos componentes de `:gaze` | `Replay.kt` | `:core`, `:core:testing`, `:gaze`, `:g2p`, `:interaction` |
 
