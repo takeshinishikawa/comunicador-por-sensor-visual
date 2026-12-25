@@ -1,0 +1,30 @@
+package io.github.takeshinishikawa.comunicador.core.ui
+
+import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+
+/** O que `:app` deve executar fora da tela, uma vez cada, na ordem em que saiu. */
+sealed interface AppEffect {
+    /** Interrompe a fala atual e fala [text]. @property alertCaregiver toca também o som de chamada. */
+    data class Speak(val text: String, val alertCaregiver: Boolean = false) : AppEffect
+    data object StopSpeech : AppEffect
+    data object RingBell : AppEffect
+    data object SilenceBell : AppEffect
+    data class Cue(val kind: CueKind) : AppEffect
+    data object StartCalibration : AppEffect
+    data object CancelCalibration : AppEffect
+
+    /** Refaz só um alvo da calibração ([Direction.CENTER] inclusive). */
+    data class RedoTarget(val direction: Direction) : AppEffect {
+        init {
+            require(direction != Direction.UNKNOWN) { "alvo desconhecido" }
+        }
+    }
+    data class SaveSettings(val settings: AppSettings) : AppEffect
+}
+
+/** Orientação por voz à pessoa; o texto é de quem executa. */
+enum class CueKind {
+    /** "Olhe para o meio da tela": o olhar está há tempo demais sem passar pelo centro. */
+    LOOK_AT_CENTER,
+}

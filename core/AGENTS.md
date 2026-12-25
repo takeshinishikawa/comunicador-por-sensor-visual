@@ -13,11 +13,17 @@ Tipos imutáveis do domínio e **contratos (portas)** que os outros módulos imp
   `SpeechSynthesizer` → `SpeechResult`, `Clock` (monotônico, ns), `DispatcherProvider` (`pipeline` = 1 tarefa por vez),
   `SafeLog` (só `EventCode` + `Long`; sem parâmetro de texto).
 - Dependência exposta: `kotlinx-coroutines-core` (`api`).
-- Previstos para a v1.0 (TK-073): `Target`, `SelectionEvent`, `AccessMode`, `PostureProfile`, `CalibrationModel`, `Phrase`, `VoiceProfile`;
-  portas `PhraseRepository`, `SettingsRepository`, `BellPort`.
+
+## API do app (primeira fatia, congelada no TK-073)
+- `core.model`: `DirectionMode`, `AccessMode`, `SelectionSource`, `YesNoMapping`; `PhraseNode`/`PhraseTree` (≤ 12 por nível, ids únicos);
+  `AppSettings` (faixas no companion); `CalibrationKey`/`StoredCalibration` (≤ 64 números, só agregados); `GazeAvailability`; `BellState`.
+- `core.ui` (dados, sem Compose): `AppUiState` (tudo que as telas mostram), `UiAction` (o que o toque pede), `AppEffect` (o que `:app` executa).
+  Caminho: olhar, toque e tempo → `:interaction` → `AppUiState` + `AppEffect`.
+- `core.port`: `PhraseRepository`, `SettingsRepository`, `CalibrationRepository`, `BellPort`, `BellSessionStore`. Leitura que falha
+  devolve o padrão; nada disso lança para a tela.
 
 ## Fixtures de teste
-Em `:core:testing` (ver `core/testing/AGENTS.md`): `FakeClock`, `FakeFeatureSource`, `FakeSpeechEngine`, formato `.ffs`, gerador sintético.
+Em `:core:testing` (ver `core/testing/AGENTS.md`): `FakeClock`, `FakeFeatureSource`, `FakeSpeechEngine`, um fake por porta do app, formato `.ffs`, gerador sintético.
 
 ## Regras
 - Contratos congelados no 1º lote de cada marco; mudar contrato = tarefa própria.

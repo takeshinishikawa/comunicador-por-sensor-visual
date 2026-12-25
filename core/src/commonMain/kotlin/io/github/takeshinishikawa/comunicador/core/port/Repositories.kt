@@ -1,0 +1,34 @@
+package io.github.takeshinishikawa.comunicador.core.port
+
+import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
+import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
+import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
+import kotlinx.coroutines.flow.StateFlow
+
+// Contrato comum (implementação em :data; fakes em :core:testing). Thread: todos são main-safe, a implementação troca de
+// contexto. Erro: leitura que falha devolve o padrão e gravação que falha mantém o valor em memória; nada disso lança
+// para a tela. CancellationException sempre se propaga.
+
+/** Frases da pessoa. [tree] já nasce com uma árvore usável, sem esperar disco. */
+interface PhraseRepository {
+    val tree: StateFlow<PhraseTree>
+}
+
+/** Ajustes. [settings] começa no padrão até a leitura terminar. */
+interface SettingsRepository {
+    val settings: StateFlow<AppSettings>
+
+    /** Publica em [settings] e grava. */
+    suspend fun update(settings: AppSettings)
+}
+
+/** Calibração do olhar, uma por [CalibrationKey]. Só agregados: ver [StoredCalibration]. */
+interface CalibrationRepository {
+    /** A calibração gravada, ou `null` se não há, se não dá para ler ou se está corrompida. */
+    suspend fun load(key: CalibrationKey): StoredCalibration?
+
+    /** Substitui a da mesma [key]. */
+    suspend fun save(key: CalibrationKey, value: StoredCalibration)
+    suspend fun clearAll()
+}

@@ -1,0 +1,32 @@
+package io.github.takeshinishikawa.comunicador.core.port
+
+import io.github.takeshinishikawa.comunicador.core.model.BellState
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Campainha (implementação em `:safety`; `FakeBell` em `:core:testing`). Toca no canal de alarme, repete até [silence] ou
+ * até o teto e funciona em qualquer estado do app.
+ *
+ * **Thread:** qualquer uma; não bloqueia. **Erro:** nunca lança; o que aconteceu de fato aparece em [state].
+ */
+interface BellPort {
+    val state: StateFlow<BellState>
+
+    /** Começa a chamada. Com uma em curso, não faz nada (não zera o teto). */
+    fun ring()
+
+    /** Encerra a chamada em curso. Sem chamada, não faz nada. */
+    fun silence()
+}
+
+/**
+ * Guarda o início da chamada em curso, para retomá-la se o app reabrir dentro do teto.
+ * *Main-safe*; falha de leitura devolve `null` e falha de gravação não lança. `CancellationException` se propaga.
+ */
+interface BellSessionStore {
+    /** Hora do dia (ms) em que a chamada começou, ou `null` se não há chamada em curso. */
+    suspend fun load(): Long?
+
+    /** `null` = não há mais chamada em curso. */
+    suspend fun save(startedAtEpochMillis: Long?)
+}
