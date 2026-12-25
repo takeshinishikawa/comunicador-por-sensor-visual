@@ -1,7 +1,10 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -25,11 +28,11 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
 internal val PORTRAIT = DpSize(360.dp, 712.dp)
 internal val LANDSCAPE = DpSize(712.dp, 336.dp)
 
-/** Desenha num espaço exato e com a fonte do sistema em [fontScale]. */
+/** Desenha num espaço exato e com a fonte do sistema em [fontScale]. As barras já saíram de [size]: não descontar de novo. */
 @Composable
 internal fun Phone(size: DpSize, fontScale: Float, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.size(size)) {
+        Box(Modifier.size(size).consumeWindowInsets(WindowInsets.safeDrawing)) {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 ComunicadorTheme(content)
             }
@@ -50,7 +53,11 @@ internal fun ComposeUiTest.readingProblems(): List<String> {
         val layout = node.textLayout()
         val text = layout.layoutInput.text.text
         val size = layout.layoutInput.style.fontSize
-        if (layout.hasVisualOverflow) problems += "\"$text\" ($size) não coube em ${node.size}"
+        // `hasVisualOverflow` acusa toda linha única centralizada; aqui se mede a tinta: linhas dentro do espaço e texto até o fim.
+        val last = layout.lineCount - 1
+        val widest = (0..last).maxOf { layout.getLineRight(it) - layout.getLineLeft(it) }
+        val inked = widest <= node.size.width + 1 && layout.getLineBottom(last) <= node.size.height + 1
+        if (!inked || layout.getLineEnd(last) < text.length) problems += "\"$text\" ($size) não coube em ${node.size}"
         if (!node.isWhole()) problems += "\"$text\" ($size) cortado: ${node.boundsInRoot} de ${node.size}"
         for (line in 0 until layout.lineCount - 1) {
             val end = layout.getLineEnd(line)

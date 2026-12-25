@@ -7,7 +7,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -164,8 +167,16 @@ class LayoutTest : UiHostTest() {
     fun hugeLabelsScrollInsteadOfBeingCut() {
         val huge = long.map { region -> region.copy(items = region.items.map { it.copy(label = it.label + ", por favor, o mais rápido que você puder") }) }
         forEachCase(mapOf("enormes" to AppUiState(AppScreen.PHRASES, huge, gaze = available)), scales = listOf(2f)) {
-            huge.flatMap { it.items }.forEach { onNodeWithText(it.label).performScrollTo().assertIsDisplayed() }
-            emptyList()
+            var scrolled = 0
+            huge.flatMap { it.items }.forEach {
+                val inScroll = hasText(it.label) and hasAnyAncestor(hasScrollAction())
+                if (onAllNodes(inScroll).fetchSemanticsNodes().isNotEmpty()) {
+                    onNodeWithText(it.label).performScrollTo()
+                    scrolled++
+                }
+                onNodeWithText(it.label).assertIsDisplayed()
+            }
+            if (scrolled == 0) listOf("nada rolou: o caso não testa o que diz") else emptyList()
         }
     }
 }
