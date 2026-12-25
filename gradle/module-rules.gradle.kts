@@ -51,10 +51,10 @@ fun projectViolation(owner: String, configuration: String, target: String): Stri
     return when {
         target == owner -> null // o AGP liga o teste de um módulo ao próprio módulo
         target.startsWith(":lab:") -> "nenhum módulo pode depender de :lab:*"
-        target.startsWith(toolsPrefix) -> "ferramentas (:tools:*) ficam fora dos módulos do app. Ver tools/replay/MODULE.md"
+        target.startsWith(toolsPrefix) -> "ferramentas (:tools:*) ficam fora dos módulos do app. Ver tools/replay/AGENTS.md"
         target == testingPath && isTestConfiguration(configuration) -> null
         target == testingPath && target !in allowed ->
-            "fixtures de teste só em configurações de teste (ex.: commonTest.dependencies). Ver core/testing/MODULE.md"
+            "fixtures de teste só em configurações de teste (ex.: commonTest.dependencies). Ver core/testing/AGENTS.md"
         target !in allowed -> "fora da lista permitida (permitidos: ${allowed.joinToString().ifEmpty { "nenhum" }})"
         else -> null
     }
@@ -71,7 +71,7 @@ fun libraryViolation(owner: String, configuration: String, group: String): Strin
 
 fun pluginViolation(owner: String, plugin: String): String? =
     if (!owner.startsWith(toolsPrefix)) null
-    else "$owner: ferramentas (:tools:*) não podem aplicar o plugin Android '$plugin'. Ver tools/replay/MODULE.md"
+    else "$owner: ferramentas (:tools:*) não podem aplicar o plugin Android '$plugin'. Ver tools/replay/AGENTS.md"
 
 fun dependencyViolation(owner: String, configuration: String, dependency: Dependency): String? {
     val target = if (dependency is ProjectDependency) dependency.path else "${dependency.group}:${dependency.name}"

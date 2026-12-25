@@ -1,0 +1,74 @@
+# `:gaze`
+
+**Tipo:** KMP, só `commonMain` (alvos `jvm()` e Android — este só com SDK, ver AGENTS.md da raiz §5) · **Pacote:** `io.github.takeshinishikawa.comunicador.gaze`
+
+## Responsabilidade
+Transformar `FaceFeatures` em direção do olhar, ponto na grade e piscada longa: calibração, estimadores, filtros, deriva e
+os roteiros de teste do lab. Parâmetros, valores padrão e casos de borda estão no KDoc de cada tipo; aqui fica só o que não
+se vê num arquivo só.
+
+## Por onde começar
+| Tipo | Contrato |
+| :--- | :--- |
+| `DirectionSignals`, `EyeClosure` | sinais brutos sem calibração (`NaN` = indisponível) e critério de olho fechado |
+| `DirectionCalibrationCollector` → `DirectionCalibration` | coleta guiada (centro, cima, baixo, esquerda, direita); só agregados. `weakSides()` = lados que quem coleta refaz (`redo`) |
+| `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) opcionais, desligados por padrão |
+| `LongBlinkDetector` | `update` → `SwitchEvent(LONG_BLINK)` **ao reabrir** o olho |
+| `GridCalibrationCollector` → `GridRegression.fitBoth` → `CalibrationModel` | medianas por alvo → `predict` → `ScreenPoint` em cm (não limitado à tela) ou `null`; `DriftCorrection` só translada |
+| `GridScore`, `GridCriteria` | acerto por célula e critérios da Fase 0 da grade |
+| `GuidedOrientationProtocol` (retrato × paisagem), `GridTestProtocol` (grade) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`GridTestOutput` |
+| `DirectionAccuracyTrial`, `LongBlinkTrial` | contam acertos, erros e falsos dentro dos testes |
+
+## Invariantes
+- **Duas variantes, mesmas amostras:** `BLENDSHAPES` e `IRIS_ONLY` são colhidas, calibradas e pontuadas sobre os mesmos
+  quadros; nenhuma decide sozinha o início de um alvo. Sem blendshapes na calibração, só a íris é pontuada e decide.
+- **Nenhum sinal bruto tem lado garantido** (depende do extrator, do espelhamento e da rotação): o lado vem da calibração.
+  Só o normalizado tem sentido fixo: 0 no neutro, ±1 no extremo, > 0 = direita/cima.
+- **Uma calibração por rotação da tela** (o neutro muda com a posição da câmera); quem guarda escolhe pela rotação atual.
+- **Olhar para baixo abaixa a pálpebra e sobe `eyeBlink` sem ser piscada.** Com calibração, olho fechado é relativo ao
+  neutro, e na piscada longa também ao BAIXO calibrado; limite fixo só sem essa referência.
+- **Ruído do neutro (MAD) é o piso:** lado calibrado com menos de 3 MAD não conta. "A menos de 3 MAD do neutro é centro"
+  vale só na `CenterStabilityPolicy` (início do alvo e diagnóstico do centro no teste guiado); direção, acerto e erro seguem
+  o sinal calibrado.
+- **Olho fechado congela** o estado do estimador (saída `UNKNOWN`) por até 300 ms; acima disso, ou sem rosto ou sinal, zera.
+- **Tempo da coleta = `tsNanos` dos quadros; tempo do roteiro = `Clock`.** As bases podem ser diferentes: só valem
+  diferenças dentro de cada uma. Não entregar quadros pausa a coleta (é assim que se fala entre alvos da grade).
+- **Os roteiros nunca colhem durante a fala nem com texto novo na tela:** coleta só 200 ms depois do fim da fala (30 s sem o
+  aviso do fim contam como fim). Fala inaudível pausa (`NO_VOICE`): no guiado, só nas etapas de coleta; na grade, em todas.
+- **A grade não fica presa esperando** (`GridTestProtocol`): a espera por retrato e rosto tem limite (45 s; 20 s com o teste feito),
+  câmera parada pausa e, com os 24 alvos prontos, sair na pausa mostra o resultado (`endEarly`).
+- **O teste guiado pode ficar preso e perder resultado** (`GuidedOrientationProtocol`): a espera por orientação e rosto **não
+  tem limite** (só lembra a cada 8 s), câmera parada não pausa nem avisa, e sair na pausa descarta tudo, até a parte
+  pronta (o resumo só aparece em `FINISHED`).
+- **Recomeços:** calibração que falha tem teto (guiado 3×, grade 1×); giro e pausa, não. Giro na calibração ou no teste
+  (inclusive 90° ↔ 270°) refaz a calibração da parte; na grade com o teste feito, só a deriva.
+- Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.
+- **Nada daqui grava.** Amostras e pose por quadro ficam só em RAM, até virar mediana; saem só agregados. Quem grava calibração
+  é o lab.
+
+## Regras
+- Depende só de `:core`. Aritmética pura, sem alocação por amostra no caminho quente. Uma thread por vez em cada objeto.
+- Nunca recebe quadros nem landmarks.
+- Fora deste recorte: compensação de pose, "melhor olho", modos 2/3 e só vertical.
+
+## Armadilhas
+- A maioria em janela (`MajorityWindow`) conta por quadros e **soma** latência aos 150 ms de permanência: entra no tempo de
+  seleção.
+- Durante a piscada a saída é `UNKNOWN`: manter a direção nas piscadas curtas antes da seleção por permanência é tarefa
+  futura.
+- `gapToleranceMillis` da piscada vem desligado de propósito (emenda duas piscadas lentas num falso).
+- `minHoldMillis` = 1.000 ms é provisório, a confirmar na F0. A meta de falsos (≤ 1 por 10 min) só vale com ≥ 30 min
+  efetivos somados (`FalseRateTally`).
+- O erro LOO mede contra o alvo; o erro 3×4 dos testes, contra onde o olho olhou: **não se comparam**.
+- **Número de série sintética é sanidade, não evidência:** variante, grade e taxa de falsos só o aparelho decide
+  (TK-036/037, TK-064/065).
+
+## Como testar
+`./gradlew :gaze:allTests`, por replay de séries de características (`.ffs` sintético) e `FakeClock`; nunca quadros.
+- `DirectionGoldenTest` quebra se a saída de direção mudar (estimador, filtros, coleta ou gerador) e imprime as linhas
+  novas; atualize `DirectionGoldens` **só com justificativa no PR**.
+- `GridTestProtocolTest` e `GuidedOrientationProtocolTest` travam a duração dos roteiros (velocidade é princípio do
+  produto).
+
+Abra [`docs/f0/gaze_notas.md`](../docs/f0/gaze_notas.md) antes de mudar limiar, regularização, piscada ou correção de deriva
+(números sintéticos e por que cada escolha foi feita). O que a pessoa faz em cada teste: [`docs/f0/lab_roteiro.md`](../docs/f0/lab_roteiro.md).

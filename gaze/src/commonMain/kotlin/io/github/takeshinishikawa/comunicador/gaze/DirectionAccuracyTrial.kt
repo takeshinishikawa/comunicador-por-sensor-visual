@@ -10,8 +10,8 @@ import kotlin.random.Random
  * [Config.timeoutMillis].
  *
  * - **Início do alvo:** só depois do descanso **e** de centro estável por [Config.centerHoldMillis] sem interrupção.
- *   "Centro" é o `centered` que quem chama passa em [onFrame] (no laboratório, [CenterStabilityPolicy] sobre o sinal
- *   calibrado da variante principal: |h| e |v| < 0,35); sem ele, CENTRO em todas as variantes pontuadas. Se o centro
+ *   "Centro" é o `centered` que quem chama passa em [onFrame] (no laboratório, [CenterStabilityPolicy] nas **duas**
+ *   variantes pontuadas: |h| e |v| calibrados < 0,35 ou no piso de ruído); sem ele, CENTRO em todas elas. Se o centro
  *   não estabilizar em [Config.maxCenterWaitMillis] depois do descanso, é uma tentativa perdida: até
  *   [Config.maxCenterAttempts] tentativas por alvo (com [Config.pauseForCenterPrompt], o teste para em
  *   [Phase.HOLD] até [resumeAfterCenterPrompt], para quem chama pedir "olhe para o centro"). Esgotadas as tentativas, o

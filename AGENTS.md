@@ -1,8 +1,27 @@
 # AGENTS.md — regras para agentes (e pessoas) que codificam aqui
 
 App open source (MIT) de comunicação alternativa operado pelo olhar pela câmera frontal, offline, em PT-BR.
-Kotlin Multiplatform, Android primeiro. Leia **este arquivo + o `MODULE.md` do módulo + os contratos de `:core`**;
-não leia a arquitetura inteira para uma tarefa.
+Kotlin Multiplatform, Android primeiro. Leia **este arquivo + o `AGENTS.md` de cada módulo que você toca + os contratos
+de `:core`**; não leia a arquitetura inteira para uma tarefa. "AGENTS.md §N" em código e scripts = este arquivo.
+
+O Claude Code só carrega sozinho o `AGENTS.md` de um módulo com a pasta do repositório como pasta de trabalho e ao abrir
+um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): abra o guia você mesmo. **Nunca crie
+`CLAUDE.md` nem `CLAUDE.local.md`** no repositório: eles desligam os `AGENTS.md`.
+
+## Mapa dos módulos
+"Depende de" resume `gradle/module-rules.gradle.kts`, que vale em caso de diferença. Além disso, qualquer módulo pode usar
+`:core:testing` em configuração de **teste**. **P** = módulo puro (compila e testa sem Android SDK).
+
+| Módulo | O que faz | Comece por | Depende de |
+| :--- | :--- | :--- | :--- |
+| `:core` P | tipos do domínio e contratos (portas) | `FaceFeatures`, pacote `core.port` | nenhum |
+| `:core:testing` P | só para teste: relógio, câmera e voz falsos, formato `.ffs`, séries sintéticas | `SyntheticSeries`, `Ffs` | `:core` |
+| `:gaze` P | `FaceFeatures` → direção, ponto na grade, piscada longa; calibração e roteiros de teste | `CalibratedDirectionEstimator` | `:core` |
+| `:g2p` P | texto em português → fonemas → IDs da voz Piper | `G2p` | `:core` |
+| `:vision` | câmera frontal + MediaPipe → `FaceFeatures`; único que vê quadros | `CameraFeatureSource` | `:core` |
+| `:voice` | fala offline em cadeia, "nunca mudo" | `SpeechOrchestrator` | `:core`, `:g2p` |
+| `:lab:f0` | app Android de medição da Fase 0 (nunca publicado) | `LiveScreen`, `VoiceScreen` | `:core`, `:vision`, `:gaze`, `:g2p`, `:voice` |
+| `:tools:replay` | linha de comando JVM: passa um `.ffs` pelos componentes de `:gaze` | `Replay.kt` | `:core`, `:core:testing`, `:gaze`, `:g2p` |
 
 ## 1. Privacidade (inegociável)
 - Quadros da câmera e landmarks **só em RAM**. Nunca gravar em disco, log, banco, backup, cache ou rede.
@@ -33,7 +52,7 @@ não leia a arquitetura inteira para uma tarefa.
 - Domínio em `commonMain`: nada de `java.*` nem `android.*`. Use `kotlinx-io` e `kotlinx-datetime`/`kotlin.time`.
 - Código de plataforma só em `androidMain` (e `jvmMain` quando preciso para testes/ferramentas).
 - Só `:vision` usa CameraX/MediaPipe; só `:voice` usa ONNX Runtime; só `:data` usa Room/DataStore.
-- Quem pode depender de quem (e a regra acima): lista em `gradle/module-rules.gradle.kts`. O build falha fora dela, e módulo novo sem linha também falha; mudar a lista é decisão do dono.
+- Dependência entre módulos (mapa) e a regra acima: o build falha fora de `gradle/module-rules.gradle.kts`, e módulo novo sem linha também falha; mudar a lista é decisão do dono.
 - DI manual; ligação de contratos a implementações só em `:app`. Sem ciclos entre módulos.
 - Testes em `commonTest` com `kotlin.test`; replay de séries de características, **nunca de quadros**.
 
@@ -49,18 +68,17 @@ scripts/check-permissions           # manifesto mesclado x lista permitida (debu
 ```
 **Com e sem Android SDK.** `settings.gradle.kts` procura o SDK (`ANDROID_HOME`, `ANDROID_SDK_ROOT` ou `sdk.dir` em
 `local.properties`; a pasta precisa ter `platforms/<plataforma>/android.jar`).
-- **Com SDK** (CI, Android Studio): entram todos os módulos; os puros (`:core`, `:core:testing`, `:gaze`, `:g2p`) ganham o alvo Android
+- **Com SDK** (CI, Android Studio): entram todos os módulos; os puros ganham o alvo Android
   (`com.android.kotlin.multiplatform.library`, convenção em `build.gradle.kts` da raiz) além de `jvm()`.
-- **Sem SDK**: entram só os módulos puros (`:core`, `:core:testing`, `:gaze`, `:g2p`), só com `jvm()`; `:vision`,
-  `:voice` e `:lab:f0` ficam fora (`:tools:replay`, só JVM, entra sempre) e a raiz usa `build.jvm.gradle.kts` (o Android Gradle Plugin nem é baixado). Rode
-  `./gradlew allTests` ou `./gradlew :core:jvmTest`. Código comum que compila na JVM pode ainda falhar no alvo
-  Android: a CI é quem confirma.
+- **Sem SDK**: entram só os puros, só com `jvm()`, e `:tools:replay` (só JVM, entra sempre); a raiz usa
+  `build.jvm.gradle.kts` (o Android Gradle Plugin nem é baixado). Rode `./gradlew allTests` ou `./gradlew :core:jvmTest`.
+  Código comum que compila na JVM pode ainda falhar no alvo Android: a CI é quem confirma.
 
 A CI (`.github/workflows/ci.yml`) roda tudo isso em todo PR e push na `main`. Pronto = PR com CI verde.
 
 ## 6. Fluxo de trabalho
 - **1 tarefa = 1 commit**, mensagem `TK-xxx: <resumo>`. Correção da mesma tarefa: `TK-xxx: fix <resumo>`.
-- 1 tarefa = 1 módulo sempre que possível. Atualize o `MODULE.md` do módulo quando a API pública mudar.
+- 1 tarefa = 1 módulo sempre que possível. Atualize o `AGENTS.md` do módulo quando a API pública mudar.
 - Não faça merge; o PR é revisado.
 - Não escreva nada além do que a tarefa pede.
 

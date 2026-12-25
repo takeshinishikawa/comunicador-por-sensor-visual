@@ -1,6 +1,6 @@
 # `:core:testing`
 
-**Tipo:** KMP, só `commonMain` (alvos `jvm()` e Android — este só com SDK, ver AGENTS.md §5) · **Pacote:** `io.github.takeshinishikawa.comunicador.core.testing`
+**Tipo:** KMP, só `commonMain` (alvos `jvm()` e Android — este só com SDK, ver AGENTS.md da raiz §5) · **Pacote:** `io.github.takeshinishikawa.comunicador.core.testing`
 
 ## Responsabilidade
 Fixtures de teste do domínio (ADR-008): tocar séries de `FaceFeatures` sem câmera, tempo virtual e voz falsa.

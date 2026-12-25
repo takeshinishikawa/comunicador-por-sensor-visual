@@ -24,7 +24,7 @@ Este software é uma ferramenta de comunicação. **Não é um dispositivo médi
 
 ## Stack
 
-Kotlin Multiplatform (lógica compartilhada) com câmera, rastreamento (MediaPipe Face Landmarker) e voz nativos por plataforma. Detalhes de módulos, comandos de build e regras de contribuição estão em [`AGENTS.md`](AGENTS.md) e nos `MODULE.md` de cada módulo.
+Kotlin Multiplatform (lógica compartilhada) com câmera, rastreamento (MediaPipe Face Landmarker) e voz nativos por plataforma. Detalhes de módulos, comandos de build e regras de contribuição estão em [`AGENTS.md`](AGENTS.md) e no `AGENTS.md` da pasta de cada módulo.
 
 ## Como compilar
 
