@@ -5,6 +5,7 @@ import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.port.BellSessionStore
 import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.testing.FakeBellSessionStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -267,6 +268,25 @@ class BellControllerTest {
             advance(5 * MINUTE)
             assertTrue(bell.state.value.isActive)
             assertEquals(T0, bell.state.value.startedAtEpochMillis)
+        }
+    }
+
+    @Test
+    fun aSlowReadDoesNotBringBackACallThatWasAlreadySilenced() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : BellSessionStore {
+            override suspend fun load(): Long = (T0 - MINUTE).also { gate.await() }
+            override suspend fun save(startedAtEpochMillis: Long?) = Unit
+        }
+        with(Setup(this, slow)) {
+            bell.resume()
+            bell.ring()
+            bell.silence()
+            runCurrent()
+            gate.complete(Unit)
+            advance(MINUTE)
+            assertEquals(BellPhase.SILENCED, phase)
+            assertFalse(sound.playing)
         }
     }
 
