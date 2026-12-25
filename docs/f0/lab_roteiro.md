@@ -101,9 +101,9 @@ na orientação em que o celular estiver.
 3. **Fotografe o resumo**: por etapa, acerto e direção falsa no centro (sem → com compensação), quanto mudaram distância, ângulos
    e posição do rosto, e o deslocamento do centro medido | previsto.
 
-"Movimento não percebido" = a espera acabou sem ver o movimento parar: confira os números de "mudou". Pausa e sair na pausa como
-no teste guiado. Giro depois da 1ª medida: volte à posição de antes e a etapa é repetida; em 60 s sem voltar, acaba com as
-etapas prontas. **Uma sessão de uma pessoa não decide o ganho nem o limite.**
+"Movimento não percebido" = a espera acabou sem ver o movimento parar: confira os números de "mudou". Sair na pausa como no
+teste guiado; **Continuar** depois de um movimento pede o movimento de novo e repete a etapa. Giro depois
+da 1ª medida: volte à posição de antes e a etapa é repetida; em 60 s sem voltar, acaba com as etapas prontas. **Uma sessão de uma pessoa não decide o ganho nem o limite.**
 
 ## Teste da grade 3×4 (botão Teste da grade, TK-064)
 Em **retrato**, por voz, **~1 min e meio** (75 s de pontos + ~15 s de fala a 1,3×). Uma regra só: "a cada bipe acende um

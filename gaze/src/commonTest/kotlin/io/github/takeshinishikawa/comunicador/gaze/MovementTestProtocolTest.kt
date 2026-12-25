@@ -170,6 +170,32 @@ class MovementTestProtocolTest {
         }
     }
 
+    /** Roteiro inteiro com a pessoa [seed] do [EyeScene]; uma [OrientationResult] por etapa. */
+    private fun simulate(seed: Long, layout: Layout, chinDegrees: Double = -8.0): List<OrientationResult> {
+        val scene = EyeScene(seed * 7919L, layout)
+        var gaze = Direction.UNKNOWN
+        var at = scene.lookAt(Direction.CENTER)
+        val h = Harness(rotation = layout.rotation, seed = seed, person = { _, d, move ->
+            if (d != gaze) {
+                gaze = d
+                at = scene.lookAt(d)
+            }
+            scene.apply(
+                when (move) {
+                    null -> Move()
+                    TestMovement.CHIN_DOWN -> Move(headPitchDeg = chinDegrees)
+                    TestMovement.PHONE_ASIDE -> Move(phoneRight = 10.0)
+                    TestMovement.PHONE_FARTHER -> Move(fartherCm = 20.0)
+                },
+            )
+            scene.frame(at)
+        })
+        h.protocol.start()
+        h.runToEnd()
+        assertEquals(4, h.finished.size)
+        return h.finished
+    }
+
     /** Pessoa e câmera do [EyeScene]: a compensação ganha depois de mover e o previsto acompanha o medido. Sanidade. */
     @Test
     fun simulatedPeopleScoreBetterWithCompensationAndPredictedFollowsMeasured() {
@@ -177,28 +203,7 @@ class MovementTestProtocolTest {
         val offHits = IntArray(4); val onHits = IntArray(4); val offFalse = IntArray(4); val onFalse = IntArray(4); val total = IntArray(4)
         val measured = Array(4) { FloatSeries() }; val predicted = Array(4) { FloatSeries() }
         for (seed in 1L..12L) {
-            val scene = EyeScene(seed * 7919L, Layout.PORTRAIT)
-            var gaze = Direction.UNKNOWN
-            var at = scene.lookAt(Direction.CENTER)
-            val h = Harness(seed = seed, person = { _, d, move ->
-                if (d != gaze) {
-                    gaze = d
-                    at = scene.lookAt(d)
-                }
-                scene.apply(
-                    when (move) {
-                        null -> Move()
-                        TestMovement.CHIN_DOWN -> Move(headPitchDeg = -8.0)
-                        TestMovement.PHONE_ASIDE -> Move(phoneRight = 10.0)
-                        TestMovement.PHONE_FARTHER -> Move(fartherCm = 20.0)
-                    },
-                )
-                scene.frame(at)
-            })
-            h.protocol.start()
-            h.runToEnd()
-            assertEquals(4, h.finished.size)
-            h.finished.forEachIndexed { i, r ->
+            simulate(seed, Layout.PORTRAIT).forEachIndexed { i, r ->
                 assertEquals(0, r.discarded, "${names[i]}, pessoa $seed")
                 r.results.forEach {
                     if (it.compensated) { onHits[i] += it.hits; onFalse[i] += it.falseCenter } else { offHits[i] += it.hits; offFalse[i] += it.falseCenter }
@@ -222,6 +227,60 @@ class MovementTestProtocolTest {
             assertTrue(onFalse[i] * 2 < offFalse[i], names[i])
             val ratio = predicted[i].median() / measured[i].median()
             assertTrue(ratio in 0.5f..1.5f, "${names[i]}: previsto/medido $ratio")
+        }
+    }
+
+    /** Em paisagem a câmera fica ao lado do centro da tela: a compensação da distância depende da rotação da calibração. */
+    @Test
+    fun landscapeDistanceIsCompensatedWithTheRotationOfTheCalibration() {
+        val hits = SignalVariant.entries.associateWith { 0 }.toMutableMap()
+        val measured = FloatSeries(); val predicted = FloatSeries()
+        for (seed in 1L..8L) {
+            val far = simulate(seed, Layout.LANDSCAPE).last()
+            assertEquals(90, far.rotationDegrees)
+            for (r in far.results.filter { it.compensated }) hits[r.variant] = hits.getValue(r.variant) + r.hits
+            val s = assertNotNull(far.movement).centerShift.getValue(SignalVariant.BLENDSHAPES)
+            measured.add(s.measuredHorizontal)
+            predicted.add(s.predictedHorizontal)
+        }
+        println("MOVIMENTO paisagem, longe: com compensação $hits de 96; BLEND medido ${measured.median()} previsto ${predicted.median()}")
+        assertTrue(hits.getValue(SignalVariant.BLENDSHAPES) >= 88, "$hits")
+        assertTrue(hits.getValue(SignalVariant.IRIS_ONLY) >= 80, "$hits")
+        assertEquals(measured.median(), predicted.median(), 0.12f)
+    }
+
+    /** O previsto do resumo é a conta inteira: nem o limite (1,25) nem a zona morta (0,1) da compensação aparecem nele. */
+    @Test
+    fun predictedShiftHasNeitherTheLimitNorTheDeadZone() {
+        fun predicted(chinDegrees: Float): Float {
+            val h = Harness(person = { ts, gaze, move ->
+                val f = steady(ts, gaze, move)
+                if (move == TestMovement.CHIN_DOWN) f.copy(headPitch = chinDegrees) else f
+            })
+            h.protocol.start()
+            h.runUntil { h.finished.size == 2 }
+            return assertNotNull(h.finished[1].movement).centerShift.getValue(SignalVariant.BLENDSHAPES).predictedVertical
+        }
+        val perDegree = predicted(-8f) / 8f
+        println("MOVIMENTO previsto por grau de queixo: $perDegree")
+        assertTrue(abs(perDegree * 25f) > 1.4f && abs(perDegree) in 0.02f..0.09f, "$perDegree")
+        assertEquals(perDegree * 25f, predicted(-25f), 0.02f)
+        assertEquals(perDegree, predicted(-1f), 0.005f)
+    }
+
+    /** Cada leitura compensada sai com o nome da própria variante: aqui só os blendshapes acompanham os alvos. */
+    @Test
+    fun compensatedReadingsKeepTheirVariant() {
+        val h = Harness(person = { ts, gaze, move ->
+            val f = steady(ts, gaze, null)
+            if (move == null) f else f.copy(irisLeftX = 0.06f, irisRightX = 0.06f, irisLeftY = 0f, irisRightY = 0f)
+        })
+        h.protocol.start()
+        h.runUntil { h.finished.size == 2 }
+        for (r in h.finished[1].results) {
+            val follows = r.variant == SignalVariant.BLENDSHAPES
+            assertEquals(if (follows) 12 else 0, r.hits, "${r.variant} ${r.compensated} ${r.line()}")
+            assertEquals(if (follows) 0 else 12, r.falseCenter, "${r.variant} ${r.compensated} ${r.line()}")
         }
     }
 
@@ -401,6 +460,52 @@ class MovementTestProtocolTest {
         h.runToEnd()
         assertEquals(1, h.prompts.count { it == GuidedPrompt.CalibrationIntro })
         assertEquals(4, h.finished.size)
+    }
+
+    /** Pausa no meio de uma etapa de movimento: a pessoa volta à posição original; a etapa não mistura as duas. */
+    @Test
+    fun pauseInAMovementStageRepeatsItFromTheRequest() {
+        for (from in listOf(Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CUE)) {
+            val h = Harness()
+            h.protocol.start()
+            h.runToMoveWait()
+            h.runUntil { h.protocol.step == Step.TRIAL_INTRO }
+            // 9 dos 12 alvos já medidos na posição pedida (menos quando a pausa vem antes deles).
+            if (from != Step.TRIAL_INTRO) {
+                val before = h.beeps.count { it == GuidedBeep.TARGET }
+                h.runUntil { h.beeps.count { it == GuidedBeep.TARGET } == before + 10 && h.protocol.step == from }
+            }
+            h.protocol.pause()
+            h.moves = false
+            h.protocol.resume()
+            assertEquals<GuidedPrompt>(GuidedPrompt.Move(TestMovement.CHIN_DOWN), h.prompts.last())
+            h.runUntil { h.finished.size == 2 }
+            val r = h.finished[1]
+            val stage = assertNotNull(r.movement)
+            assertFalse(stage.settled, "$from")
+            assertEquals(0f, assertNotNull(stage.poseChange).headPitch, "$from")
+            assertTrue(r.results.all { it.total == 12 && it.hits == 12 }, "$from")
+            assertEquals(1, r.pauses)
+            h.moves = true
+            h.runToEnd()
+            assertEquals(4, h.finished.size)
+            assertEquals(1, h.finished.map { it.calibration }.distinct().size)
+            assertEquals(1, h.prompts.count { it == GuidedPrompt.CalibrationIntro })
+        }
+    }
+
+    /** Na medida parada, continuar segue do alvo atual, como no teste guiado. */
+    @Test
+    fun pauseInTheStillStageContinuesFromTheCurrentTarget() {
+        val h = Harness()
+        h.protocol.start()
+        h.runUntil { h.protocol.step == Step.TRIAL && h.beeps.count { it == GuidedBeep.TARGET } == 5 }
+        h.protocol.pause()
+        h.protocol.resume()
+        assertEquals<GuidedPrompt>(GuidedPrompt.Resumed, h.prompts.last())
+        h.runUntil { h.finished.size == 1 }
+        assertEquals(13, h.beeps.count { it == GuidedBeep.TARGET })
+        assertEquals(12, h.finished[0].results[0].total)
     }
 
     @Test

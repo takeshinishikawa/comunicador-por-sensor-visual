@@ -500,7 +500,7 @@ class GuidedOrientationProtocol(
 
     /**
      * Pausa pelo botão, app em segundo plano ou falha da câmera ([PauseReason.NO_FRAMES], avisada por voz): para a fala;
-     * [resume] recomeça a etapa atual do começo.
+     * [resume] recomeça a etapa atual do começo (depois de um movimento, pede o movimento e refaz os alvos da etapa).
      */
     fun pause(reason: PauseReason = PauseReason.USER) = pauseWith(reason)
 
@@ -548,10 +548,13 @@ class GuidedOrientationProtocol(
                     speak(GuidedPrompt.Resumed) { promptCalibrationTarget(repeat = false) }
                 }
             }
-            Step.TRIAL_INTRO -> startTrial()
-            Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT -> {
+            Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT -> {
                 val t = trial
-                if (t == null) {
+                if (stageIndex > 0) {
+                    // Na pausa a pessoa pode ter desfeito o movimento: a etapa recomeça como no giro, para não misturar posições.
+                    dropPart()
+                    startMove()
+                } else if (t == null || pausedFrom == Step.TRIAL_INTRO) {
                     startTrial()
                 } else {
                     t.restartCurrentTarget()

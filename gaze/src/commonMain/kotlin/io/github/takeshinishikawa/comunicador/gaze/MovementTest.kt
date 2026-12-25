@@ -26,7 +26,7 @@ data class MovementPlan(
     val trial: DirectionAccuracyTrial.Config = DirectionAccuracyTrial.Config(
         perDirection = 3,
         firstRestMillis = 1_000L,
-        restMillis = 800L,
+        restMillis = 1_000L,
         timeoutMillis = 2_500L,
         maxCenterWaitMillis = 2_500L,
         pauseForCenterPrompt = true,

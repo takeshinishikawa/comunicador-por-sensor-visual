@@ -113,7 +113,8 @@ private fun StageBlock(entry: GuidedEntry) {
     }
     val h = r.headPose
     val c = stage.poseChange
-    Mono("z ${fmt(h.headZMedian, 1)} cm  yaw ${fmt(h.yawMedian, 1)}°  pitch ${fmt(h.pitchMedian, 1)}°")
+    // Só na parada: nas outras, "mudou" já dá a diferença, e o resumo precisa caber numa foto.
+    if (stage.movement == null) Mono("z ${fmt(h.headZMedian, 1)} cm  yaw ${fmt(h.yawMedian, 1)}°  pitch ${fmt(h.pitchMedian, 1)}°")
     Mono(
         if (c == null) {
             "mudou: sem pose"
