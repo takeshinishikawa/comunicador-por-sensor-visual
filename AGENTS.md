@@ -101,6 +101,7 @@ A CI (`.github/workflows/ci.yml`) roda tudo isso em todo PR e push na `main`. Pr
 | kotlinx-io / kotlinx-datetime / kotlinx-coroutines | 0.9.3 / 0.9.0 / 1.11.0 |
 | Compose BOM / activity-compose | 2026.12.00 / 1.13.1 |
 | Compose Multiplatform (`:ui:*`) | 1.13.0 |
+| DataStore (só `:data`) | 1.3.0 |
 | Robolectric (só teste; simula a API 35) | 4.18.1 |
 
 Mudar versão é tarefa própria, com CI verde. Compatibilidade conferida na tabela oficial do Kotlin Multiplatform
