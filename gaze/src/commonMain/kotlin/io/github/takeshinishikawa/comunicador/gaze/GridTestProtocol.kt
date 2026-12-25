@@ -67,7 +67,10 @@ data class GridTestResult(
     val driftSkipped: Int,
     /** Parou antes por falta de sinal (alvos previstos da fase interrompida contam como não acerto). */
     val signalLost: Boolean,
-    /** Ponto da calibração que não deu amostras na última falha (`null` = nenhuma falha). */
+    /**
+     * Ponto sem amostras na última tentativa que falhou, só quando a calibração falhou de vez. `null` = calibrou (mesmo que
+     * num recomeço, ver [calibrationRestarts]), nenhuma tentativa falhou, ou o que falhou por último foi o ajuste do modelo.
+     */
     val failedPoint: GridTarget?,
     /** Pose da cabeça no teste e depois de mexer: mostra quanta deriva houve de fato. */
     val headTrial: HeadPoseSummary,
@@ -478,6 +481,7 @@ class GridTestProtocol(
         val nine = GridRegression.fitBoth(samples, s, neutralOpenness = c.neutralOpenness, neutralBlink = c.neutralBlink)
         dropCollector()
         if (five == null || nine == null) return calibrationFailed(null)
+        failedPoint = null // o recomeço deu certo
         calibrations = listOf(five, nine)
         models = listOf(5 to five, 9 to nine).flatMap { (n, cal) ->
             SignalVariant.entries.mapNotNull { v -> cal.forVariant(v)?.let { GridModelId(n, v) to it } }

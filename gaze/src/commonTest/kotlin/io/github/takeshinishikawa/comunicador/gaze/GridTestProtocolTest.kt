@@ -3,6 +3,7 @@ package io.github.takeshinishikawa.comunicador.gaze
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.testing.FakeClock
 import io.github.takeshinishikawa.comunicador.core.testing.SplitMix64
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -50,6 +51,9 @@ class GridTestProtocolTest {
     ) {
         /** Câmera parada: nenhum quadro chega. */
         var cameraOff = false
+
+        /** Quadros da calibração, do que a abre ao que a fecha: refazem a conta por fora do protocolo. */
+        val calibrationFrames = mutableListOf<FaceFeatures>()
         val clock = FakeClock()
         val out = FakeOutput(clock)
         val protocol = GridTestProtocol(clock, out, seed, rotation).apply { screen = PHONE_PORTRAIT }
@@ -79,14 +83,17 @@ class GridTestProtocolTest {
             val (gx, gy) = if (now - since < 250_000_000L) from else gaze
             val d = if (GridPrompt.DRIFT_MOVE in out.prompts) driftGaze else 0f
             fun n() = (noise * rng.nextGaussian()).toFloat()
-            if (!cameraOff) protocol.onFrame(
-                if (noFace(protocol)) {
+            if (!cameraOff) {
+                val f = if (noFace(protocol)) {
                     FaceFeatures.noFace(now)
                 } else {
                     val v = 2f * (gy + d + n())
                     face(now, gx + d + n(), gy + d + n(), up = maxOf(v, 0f), down = maxOf(-v, 0f), hBlend = 2f * (gx + d + n()), blend = blendshapes)
-                },
-            )
+                }
+                val calibrating = protocol.step == GridTestProtocol.Step.CALIBRATION
+                protocol.onFrame(f)
+                if (calibrating || protocol.step == GridTestProtocol.Step.CALIBRATION) calibrationFrames += f
+            }
             assertFalse(protocol.collecting && protocol.speaking)
         }
 
@@ -134,6 +141,40 @@ class GridTestProtocolTest {
     }
 
     @Test
+    fun fivePointModelUsesOnlyTheCenterAndTheCorners() {
+        val h = Harness()
+        val r = h.finish()
+        // Mesma coleta, ajustada aqui: 5 = centro e cantos (escrito à mão, sem GridLayouts.fivePoints), 9 = tudo.
+        val all = collectGrid(h.calibrationFrames, GridLayouts.ninePoints()).collected
+        assertEquals(9, all.size)
+        val centerAndCorners = all.filter { (it.target.xFrac == 0.5f) == (it.target.yFrac == 0.5f) }
+        assertEquals(5, centerAndCorners.size)
+        for (v in SignalVariant.entries) {
+            val five = assertNotNull(GridRegression.fit(centerAndCorners, PHONE_PORTRAIT, v)).looMeanErrorCm
+            val nine = assertNotNull(GridRegression.fit(all, PHONE_PORTRAIT, v)).looMeanErrorCm
+            assertTrue(abs(five - nine) > 0.01f, "$v: 5 e 9 pontos indistinguíveis ($five, $nine)")
+            assertEquals(five, r.models.single { it.id == GridModelId(5, v) }.looErrorCm, 1e-4f, "5 pontos, $v")
+            assertEquals(nine, r.models.single { it.id == GridModelId(9, v) }.looErrorCm, 1e-4f, "9 pontos, $v")
+        }
+    }
+
+    @Test
+    fun threeFixationCorrectionIsTheMeanOfAllThree() {
+        // Correção = deslocamento constante; logo o viés da média é a média dos vieses, sobre os mesmos 12 alvos.
+        for (m in Harness().finish().models) {
+            val three = assertNotNull(m.driftThreeFixations)
+            for (bias in listOf(GridScore::biasXCm, GridScore::biasYCm)) {
+                val each = m.driftOneFixation.map(bias)
+                assertEquals(3, each.size)
+                val mean = each.average().toFloat()
+                assertEquals(mean, bias(three), 1e-3f, "${m.id} ${bias.name} $each")
+                // Se uma fixação sozinha já desse a média, o teste não distinguiria usar só ela.
+                assertTrue(each.all { abs(it - mean) > 0.02f }, "${m.id} ${bias.name}: fixações parecidas demais $each")
+            }
+        }
+    }
+
+    @Test
     fun waitsStayUnderEightySeconds() {
         // Velocidade é princípio do produto (RNF-10): esperas de um teste sem erro, com fala instantânea.
         val r = Harness().finish()
@@ -172,6 +213,51 @@ class GridTestProtocolTest {
         assertEquals(GridPrompt.CALIBRATION_GAVE_UP, h.out.prompts.last())
         assertEquals(GridTarget(0.5f, 0.5f), r.failedPoint)
         assertTrue(r.durationMillis < 20_000L, "preso por ${r.durationMillis} ms")
+    }
+
+    @Test
+    fun failedPointIsForgottenWhenTheRestartCalibrates() {
+        fun failsOnlyTheFirstTime(): Harness {
+            var h: Harness? = null
+            h = Harness(noFace = { it.step == GridTestProtocol.Step.CALIBRATION && GridPrompt.CALIBRATION_RESTART !in h!!.out.prompts })
+            return h
+        }
+        val recovered = failsOnlyTheFirstTime().finish()
+        assertEquals(1, recovered.calibrationRestarts)
+        assertEquals(24, recovered.models.first().trial.measured)
+        assertNull(recovered.failedPoint)
+
+        // Calibrou no recomeço e o teste foi abandonado depois: sem medida, mas não por causa daquele ponto.
+        val h = failsOnlyTheFirstTime()
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GridTestProtocol.Step.TRIAL }
+        h.protocol.onRotation(90)
+        h.runUntil(maxSeconds = 60) { h.protocol.step == GridTestProtocol.Step.FINISHED }
+        val abandoned = assertNotNull(h.protocol.result)
+        assertTrue(abandoned.models.isEmpty())
+        assertNull(abandoned.failedPoint)
+    }
+
+    @Test
+    fun failedPointIsTheOneOfTheLastAttemptWhenCalibrationGivesUp() {
+        // 1ª tentativa cai no centro; a 2ª, no 4º ponto.
+        val fourth = GridLayouts.ninePoints()[3]
+        var h: Harness? = null
+        h = Harness(noFace = {
+            val failing = if (GridPrompt.CALIBRATION_RESTART in h!!.out.prompts) fourth else GridTarget(0.5f, 0.5f)
+            it.step == GridTestProtocol.Step.CALIBRATION && it.displayTarget == failing
+        })
+        val twice = h.finish()
+        assertEquals(GridPrompt.CALIBRATION_GAVE_UP, h.out.prompts.last())
+        assertTrue(twice.models.isEmpty())
+        assertEquals(fourth, twice.failedPoint)
+
+        // Falhou uma vez e o rosto não voltou para o recomeço: também é falha de vez, e o ponto é o da única tentativa.
+        var g: Harness? = null
+        g = Harness(noFace = { it.step == GridTestProtocol.Step.CALIBRATION || GridPrompt.CALIBRATION_RESTART in g!!.out.prompts })
+        val once = g.finish()
+        assertEquals(GridPrompt.CALIBRATION_GAVE_UP, g.out.prompts.last())
+        assertEquals(GridTarget(0.5f, 0.5f), once.failedPoint)
     }
 
     @Test
