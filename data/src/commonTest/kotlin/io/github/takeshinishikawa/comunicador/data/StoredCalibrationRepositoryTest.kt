@@ -3,6 +3,7 @@ package io.github.takeshinishikawa.comunicador.data
 import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
 import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -15,6 +16,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class StoredCalibrationRepositoryTest {
     private val portrait = CalibrationKey(0, 480, 640)
     private val landscape = CalibrationKey(90, 640, 480)

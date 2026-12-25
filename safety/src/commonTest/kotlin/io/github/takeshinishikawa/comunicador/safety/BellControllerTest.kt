@@ -7,6 +7,7 @@ import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.testing.FakeBellSessionStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -23,6 +24,7 @@ import kotlin.test.assertTrue
 private const val MINUTE = 60_000L
 private const val T0 = 1_766_689_000_000L
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BellControllerTest {
     private class RecordingSound(private val now: () -> Long) : BellSound {
         val calls = mutableListOf<Pair<Long, String>>()
