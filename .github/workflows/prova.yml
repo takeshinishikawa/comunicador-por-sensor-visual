@@ -3,33 +3,120 @@ on:
   push:
     branches: ['prova/**']
 permissions:
+  actions: read
   contents: read
+env:
+  BASE: 391793b
+  HEAD_FIX: 651a6bda15a306df771559bfc529eb4a18907a21
 jobs:
-  diag:
+  testes:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { fetch-depth: 0 }
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-      - name: arvore
+      - run: git worktree add --detach "$RUNNER_TEMP/v" "$HEAD_FIX"
+      - name: HEAD passa e o teste roda
         run: |
-          for d in datatransport firebase-encoders; do
-            ./gradlew -q :lab:f0:dependencyInsight --dependency $d --configuration debugRuntimeClasspath
-          done
-      - name: quem referencia
+          cd "$RUNNER_TEMP/v"
+          ./gradlew --console=plain :vision:allTests 2>&1 | tail -60
+          find vision/build/test-results -name '*TelemetryStubs*' | while read f; do echo "XML $f"; grep -E '<testsuite |<testcase |<failure' "$f"; done
+          test -n "$(find vision/build/test-results -name '*TelemetryStubs*')"
+      - name: Mutações (cada uma tem de reprovar)
         run: |
-          mkdir -p /tmp/aar && cd /tmp/aar
-          for m in tasks-core tasks-vision; do
-            f=$(find ~/.gradle/caches/modules-2 -name "$m-0.10.35.aar" | head -1)
-            [ -n "$f" ] || { echo "sem $m"; continue; }
-            mkdir -p $m && unzip -qo "$f" -d $m
-            echo "== $m"; unzip -l "$f"; cat $m/AndroidManifest.xml; cat $m/proguard.txt 2>/dev/null || true
-            mkdir -p $m/c && unzip -qo $m/classes.jar -d $m/c
-            echo "-- classes com referência"; grep -rl 'datatransport\|firebase/encoders' $m/c || true
+          cd "$RUNNER_TEMP/v"; D=vision/src/androidMain/kotlin/com/google/android/datatransport; bad=0
+          mut() { # nome, comando
+            bash -c "$2"; [ -n "$(git status --porcelain)" ] || { echo "MUT $1: não mudou nada"; bad=1; return; }
+            if ./gradlew --console=plain :vision:testAndroidHostTest > /tmp/m.txt 2>&1; then echo "MUT $1: PASSOU (ruim)"; bad=1
+            else echo "MUT $1: reprovou: $(grep -m3 -E 'e: file|Error|Exception|AssertionError|Unresolved' /tmp/m.txt | cut -c1-220 | tr '\n' '|')"; fi
+            git checkout -q . ; git clean -fdq vision/src
+          }
+          mut sem-classes "rm -r $D"
+          mut sem-CCTDestination "rm -r $D/cct"
+          mut destino-sem-interface "sed -i 's/object CCTDestination : Destination/object CCTDestination/' $D/cct/CCTDestination.kt"
+          mut retorno-de-newFactory "sed -i 's/): TransportFactory = this/): TransportRuntime = this/' $D/runtime/TransportRuntime.kt"
+          mut tipo-em-ofData "sed -i 's/payload: Any?): Event = this/payload: String?): Event = this/' $D/DataTransport.kt"
+          mut of-sem-static "python3 - <<P
+          p='$D/DataTransport.kt'; s=open(p).read(); a=s.index('internal object Encoding'); open(p,'w').write(s[:a]+s[a:].replace('    @JvmStatic\n','',1))
+          P"
+          mut send-renomeado "sed -i 's/fun send(/fun envia(/' $D/DataTransport.kt $D/runtime/TransportRuntime.kt"
+          mut sem-exclusao "sed -i '/exclude(group/d' vision/build.gradle.kts"
+          exit $bad
+  ci:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - run: git worktree add --detach "$RUNNER_TEMP/v" "$HEAD_FIX"
+      - name: Os mesmos passos do ci.yml, no HEAD do lote
+        run: |
+          cd "$RUNNER_TEMP/v"; set -x
+          scripts/test/check-permissions-test.sh
+          LAB_COMMIT="$HEAD_FIX" ./gradlew --console=plain allTests :lab:f0:assembleDebug --stacktrace | tail -30
+          scripts/check-permissions | tail -5
+          scripts/test/build-rules-test.sh modulos | grep -v '^  - '
+          env -u ANDROID_HOME -u ANDROID_SDK_ROOT scripts/test/build-rules-test.sh modulos | grep -v '^  - '
+          scripts/check-licenses | tail -8
+          scripts/test/build-rules-test.sh licencas
+  apk:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [base, head, so-exclusao]
+    env:
+      OUT: ${{ github.workspace }}/saida
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - run: |
+          mkdir -p "$OUT"
+          case ${{ matrix.v }} in base) r=$BASE ;; *) r=$HEAD_FIX ;; esac
+          git worktree add --detach "$RUNNER_TEMP/v" "$r"
+          if [ ${{ matrix.v }} = so-exclusao ]; then rm -r "$RUNNER_TEMP/v/vision/src/androidMain/kotlin/com"; fi
+      - name: APK puro (arm64 e armv7) e conferência estática
+        run: |
+          (cd "$RUNNER_TEMP/v" && ./gradlew --console=plain -q :lab:f0:assembleDebug)
+          prova/estatico.sh "$RUNNER_TEMP/v"
+          echo "== AARs que declaram INTERNET"
+          for a in $(find ~/.gradle/caches/modules-2/files-2.1 -name '*.aar'); do unzip -p "$a" AndroidManifest.xml | grep -q 'permission.INTERNET' && echo "INTERNET $(basename $a)"; done || true
+      - name: APK x86_64 com a prova
+        run: |
+          prova/overlay.sh "$RUNNER_TEMP/v" "$PWD/prova"
+          (cd "$RUNNER_TEMP/v" && ./gradlew --console=plain -q :lab:f0:assembleDebug)
+          ls -l "$RUNNER_TEMP"/v/lab/f0/build/outputs/apk/debug
+      - name: Emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; ls -l /dev/kvm
+          prova/emulador.sh ${{ matrix.v }} "$(ls "$RUNNER_TEMP"/v/lab/f0/build/outputs/apk/debug/*x86_64*.apk)" "$OUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "saida-${{ matrix.v }}", path: saida }
+  compara:
+    needs: apk
+    if: always()
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download ${{ github.run_id }} -D saidas -p 'saida-*' && ls -R saidas | head -40
+      - run: |
+          python3 prova/compara.py saidas/saida-base/prova.txt saidas/saida-head/prova.txt
+          grep -m12 -E 'IMAGE0 (lm0|lm468|bs_eyeBlinkLeft|bs_jawOpen|mat|faces)' saidas/saida-head/prova.txt
+          for a in arm64-v8a armeabi-v7a; do
+            b=$(ls saidas/saida-base/def-*$a*); h=$(ls saidas/saida-head/def-*$a*)
+            echo "PACOTES só na BASE ($a):"; comm -23 $b $h | sed -E 's#/[^/]*$##' | sort | uniq -c
+            echo "PACOTES só no HEAD ($a):"; comm -13 $b $h | sort | head -40
           done
-          echo "== logging"; find . -path '*logging*' -name '*.class'
-          for c in $(find . -path '*logging*' -name '*.class') $(find . -name 'TaskRunner.class' -o -name 'BaseVisionTaskApi.class'); do echo "#### $c"; javap -p -c "$c"; done
