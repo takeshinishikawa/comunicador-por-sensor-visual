@@ -29,6 +29,7 @@ import kotlin.test.assertTrue
 
 class TalkSessionTest {
     private fun speak(text: String) = AppEffect.Speak(text)
+    private fun SessionDriver.itemIds() = state.regions.flatMap { it.items }.map { it.id }
 
     // Frases
 
@@ -177,15 +178,36 @@ class TalkSessionTest {
         d.touch(UiAction.SelectItem(DirectionNavigator.ITEM_BACK))
         assertEquals(emptyList(), d.state.breadcrumb)
         d.touch(UiAction.SelectRegion(LEFT))
-        assertEquals(1, d.state.breadcrumb.size)
+        assertEquals(listOf("a", "b"), d.itemIds().take(2))
         d.touch(UiAction.OpenQuickPanel)
         assertEquals(listOf<AppEffect>(speak("Não")), d.touch(UiAction.SelectItem(TalkSession.ITEM_NO)))
         d.touch(UiAction.SelectItem(TalkSession.ITEM_PAUSE))
         assertEquals(AppScreen.PAUSE, d.state.screen)
         d.touch(UiAction.SelectItem(TalkSession.ITEM_RESUME))
         assertEquals(AppScreen.PHRASES, d.state.screen)
-        assertEquals(1, d.state.breadcrumb.size, "painel e pausa não perdem o nível")
+        assertEquals(listOf("a", "b"), d.itemIds().take(2), "painel e pausa não perdem o nível")
         assertEquals(emptyList(), d.touch(UiAction.SelectItem("não existe")))
+    }
+
+    /** O toque vale para o nível em que o item aparecia: nunca um grupo dentro dele mesmo ou do vizinho. */
+    @Test
+    fun touchingAGroupTwiceOrJustAfterTheGazeOpenedAnotherOpensItOnce() {
+        val twice = SessionDriver()
+        twice.touch(UiAction.SelectItem("c"))
+        twice.touch(UiAction.SelectItem("c"))
+        assertEquals(listOf("C"), twice.state.breadcrumb)
+        assertEquals(listOf("c1", "c2", "c3", DirectionNavigator.ITEM_BACK), twice.itemIds())
+        twice.touch(UiAction.Back)
+        assertEquals(listOf("a", "b", "c", "d"), twice.itemIds())
+
+        val late = SessionDriver()
+        late.center()
+        late.look(UP, 1_050)
+        assertEquals(listOf("D"), late.state.breadcrumb)
+        late.touch(UiAction.SelectItem("c"))
+        assertEquals(listOf("C"), late.state.breadcrumb)
+        late.touch(UiAction.Back)
+        assertEquals(listOf("a", "b", "c", "d"), late.itemIds())
     }
 
     // Painel rápido
@@ -295,12 +317,13 @@ class TalkSessionTest {
     // Centro que não vem
 
     @Test
-    fun asksForTheCenterAtMostEveryTwentySecondsAndThenGivesUp() {
+    fun asksForTheCenterThreeTimesThenSlowlyAndNeverStops() {
         val d = SessionDriver()
         assertEquals(emptyList(), d.look(LEFT, 3_900))
         assertEquals(listOf(LOOK_AT_CENTER), d.look(LEFT, 19_000))
         assertEquals(listOf(LOOK_AT_CENTER), d.look(LEFT, 2_000))
-        assertEquals(listOf(LOOK_AT_CENTER), d.look(LEFT, 600_000), "3 seguidos e silêncio")
+        assertEquals(listOf(LOOK_AT_CENTER), d.look(LEFT, 130_000), "o 3º, e depois espaça")
+        assertEquals(List(10) { LOOK_AT_CENTER }, d.look(LEFT, 1_200_000), "1 a cada 2 min, sem fim")
         assertEquals(listOf<AppEffect>(speak("fala a")), d.touch(UiAction.SelectItem("a")))
         d.finishSpeech()
         d.center()
@@ -309,10 +332,30 @@ class TalkSessionTest {
     }
 
     @Test
-    fun asksForTheCenterOnlyOnceInPauseAndNeverInTouchOnly() {
+    fun asksAgainAtTheNormalPaceWhenTheFaceReturnsTheCalibrationEndsOrTheScreenChanges() {
+        val news: List<SessionDriver.() -> Unit> = listOf(
+            {
+                session.onGazeAvailability(GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE))
+                session.onGazeAvailability(GazeAvailability.Available)
+            },
+            { session.onCalibration(CalibrationUi(UP, "")); session.onCalibration(null) },
+            { touch(UiAction.OpenPace) },
+        )
+        for ((i, happen) in news.withIndex()) {
+            val d = SessionDriver()
+            assertEquals(3, d.look(LEFT, 70_000).size)
+            d.happen()
+            assertEquals(3, d.look(LEFT, 50_000).size, "caso $i")
+            assertEquals(1, d.look(LEFT, 120_000).size, "caso $i: e volta a espaçar")
+        }
+    }
+
+    @Test
+    fun asksForTheCenterRarelyInPauseAndNeverInTouchOnly() {
         val d = SessionDriver()
         d.touch(UiAction.Pause)
-        assertEquals(listOf(LOOK_AT_CENTER), d.look(LEFT, 120_000))
+        assertEquals(listOf(LOOK_AT_CENTER), d.look(LEFT, 290_000))
+        assertEquals(listOf(LOOK_AT_CENTER), d.look(LEFT, 30_000))
         d.touch(UiAction.UpdateSettings(AppSettings(accessMode = AccessMode.TOUCH_ONLY)))
         d.session.onGazeAvailability(GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY))
         assertEquals(emptyList(), d.look(LEFT, 60_000))

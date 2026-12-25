@@ -8,7 +8,7 @@ import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 /** Tela à mostra. A navegação é só [AppUiState.screen]. */
 enum class AppScreen { CALIBRATION, PHRASES, QUICK_PANEL, PAUSE, PACE }
 
-/** Região da tela escolhida ao olhar para [direction], com os itens que ela agrupa. */
+/** Região da tela escolhida ao olhar para [direction], com os itens que ela agrupa. @property title vazio = grupo sem nome. */
 data class Region(val direction: Direction, val title: String, val items: List<RegionItem>) {
     init {
         requireSide(direction)
@@ -61,7 +61,7 @@ data class CalibrationUi(
  * @property bellHold `null` = sem gesto da campainha.
  * @property speaking frase sendo falada agora; enquanto não é `null`, a tela oferece "Parar".
  * @property highlightText texto grande para o cuidador ler quando a voz falha.
- * @property breadcrumb títulos dos níveis abertos, da raiz ao atual; vazio na raiz.
+ * @property breadcrumb nomes dos itens abertos, da raiz ao atual. Vazio na raiz **e** num pedaço de lista dividida, que não tem nome.
  * @property calibration só em [AppScreen.CALIBRATION].
  */
 data class AppUiState(

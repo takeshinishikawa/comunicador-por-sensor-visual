@@ -36,8 +36,8 @@ class DirectionNavigator private constructor(private val mode: DirectionMode, pr
 
     val isRoot: Boolean get() = levels.size == 1
 
-    /** Títulos dos níveis abertos, sem a raiz. */
-    val breadcrumb: List<String> get() = levels.drop(1).map { it.title }
+    /** Nomes dos itens abertos. Pedaço de uma lista dividida não tem nome e não aparece: aqui vazio não quer dizer raiz. */
+    val breadcrumb: List<String> get() = levels.drop(1).map { it.title }.filter { it.isNotEmpty() }
 
     private val groups: List<Group> = split(levels.last().items)
 
@@ -60,6 +60,15 @@ class DirectionNavigator private constructor(private val mode: DirectionMode, pr
     /** Abre [node] (grupo) ou o escolhe (frase), a partir do nível atual. */
     fun open(node: PhraseNode): Outcome =
         if (node.isLeaf) Outcome.Chosen(node) else Outcome.Moved(DirectionNavigator(mode, levels + Level(node.label, node.children)))
+
+    /**
+     * Como [open], para um item tocado na tela: abre a partir do nível mais fundo que o contém. Toque duplo, ou toque no
+     * nível que o olhar acabou de trocar, não abre um grupo dentro dele mesmo nem do vizinho.
+     */
+    fun openTouched(node: PhraseNode): Outcome {
+        val depth = levels.indexOfLast { level -> level.items.any { it.id == node.id } }.coerceAtLeast(0)
+        return DirectionNavigator(mode, levels.take(depth + 1)).open(node)
+    }
 
     /** Um nível acima; na raiz, ela mesma. */
     fun back(): DirectionNavigator = if (isRoot) this else DirectionNavigator(mode, levels.dropLast(1))
@@ -91,8 +100,12 @@ class DirectionNavigator private constructor(private val mode: DirectionMode, pr
         }
     }
 
-    private fun title(group: Group): String =
-        (group.items.map { it.label } + if (group.back) listOf(BACK_LABEL) else emptyList()).joinToString(" · ")
+    /** Só o grupo de um item tem nome; juntar os nomes dos itens repetiria o que o cartão já mostra. */
+    private fun title(group: Group): String = when {
+        group.items.isEmpty() -> BACK_LABEL
+        group.items.size == 1 && !group.back -> group.items.single().label
+        else -> ""
+    }
 
     companion object {
         /** Id do item "Voltar" (a árvore de frases não usa ids com "@"). */

@@ -111,16 +111,35 @@ class GlobalGestureTest {
     }
 
     @Test
-    fun ringsWhileSpeakingAndWhileOnThePaceScreen() {
-        val speaking = SessionDriver()
-        speaking.touch(UiAction.SelectItem("a"))
-        speaking.center()
-        assertMillis(3_000, speaking.millisToBell())
-        val pace = SessionDriver()
-        pace.touch(UiAction.OpenPace)
-        pace.center()
-        assertMillis(3_000, pace.millisToBell())
-        assertEquals(AppScreen.PACE, pace.state.screen)
+    fun ringsWhileSpeaking() {
+        val d = SessionDriver()
+        d.touch(UiAction.SelectItem("a"))
+        d.center()
+        assertMillis(3_000, d.millisToBell())
+    }
+
+    @Test
+    fun opensThePanelAndRingsFromThePaceScreen() {
+        val d = SessionDriver()
+        d.touch(UiAction.OpenPace)
+        d.center()
+        assertMillis(2_000, d.millisUntil(UP) { it == SELECTED })
+        assertEquals(AppScreen.QUICK_PANEL, d.state.screen)
+        assertMillis(1_000 - frame, d.millisToBell())
+        d.center()
+        d.look(LEFT, 1_050)
+        assertEquals(AppScreen.PHRASES, d.state.screen, "quem ficou na tela do cuidador volta às frases só com o olhar")
+    }
+
+    /** Com 2 frases na raiz CIMA não tem função ali; o tempo já olhado não pode virar "Sim" quando o Painel abre. */
+    @Test
+    fun theGazeThatOpenedThePanelNeverAnswersIt() {
+        val d = SessionDriver(tree = PhraseTree(PhraseNode("raiz", "Raiz", children = listOf(leaf("a"), leaf("b")))))
+        d.center()
+        assertMillis(2_000, d.millisUntil(UP) { it == SELECTED })
+        assertEquals(AppScreen.QUICK_PANEL, d.state.screen)
+        assertEquals(listOf<AppEffect>(AppEffect.RingBell), d.look(UP, 3_900))
+        assertNull(d.state.speaking)
     }
 
     @Test
@@ -168,6 +187,23 @@ class GlobalGestureTest {
         d.finishSpeech()
         d.center()
         assertTrue(AppEffect.RingBell in d.look(UP, 3_200), "depois de sair do lado, chama de novo")
+    }
+
+    @Test
+    fun callsAgainBetweenRepetitionsButOncePerGesture() {
+        val d = SessionDriver()
+        d.touch(UiAction.Pause)
+        d.center()
+        assertMillis(2_700, d.millisToBell())
+        d.session.onBell(BellState(BellPhase.RINGING, 5L))
+        assertFalse(AppEffect.RingBell in d.look(UP, 3_900))
+        d.session.onBell(BellState(BellPhase.SILENT_WAIT, 5L))
+        assertFalse(AppEffect.RingBell in d.look(UP, 3_900), "o gesto que já tocou não toca de novo")
+
+        d.center()
+        d.look(UP, 2_000)
+        assertNotNull(d.state.bellHold, "entre repetições o progresso aparece")
+        assertEquals(1, d.look(UP, 3_900).count { it == AppEffect.RingBell })
     }
 
     @Test

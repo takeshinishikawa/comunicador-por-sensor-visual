@@ -8,7 +8,7 @@ internal data class GestureTimes(
     val panelMillis: Long?,
     /** A partir daqui a tela mostra o progresso da campainha. */
     val showFromMillis: Long,
-    /** Toca a campainha; `null` = ela já está chamando. */
+    /** Toca a campainha; `null` = ela já está soando. */
     val ringMillis: Long?,
 )
 
@@ -20,7 +20,7 @@ internal data class GestureTimes(
  *   repouso de antes ou de depois.
  * - Só começa com o olhar armado (passou pelo centro), para quem descansa olhando para cima não chamar ninguém; depois de
  *   começar, uma escolha feita por CIMA no caminho não o interrompe.
- * - Toca uma vez por gesto.
+ * - Toca uma vez por gesto. O gesto que pegou a campainha soando também não toca: é preciso sair de CIMA e voltar.
  */
 internal class GlobalCommandLayer {
     enum class Event { OPEN_PANEL, RING }

@@ -80,10 +80,9 @@ class DirectionNavigatorTest {
         assertNull(root.choose(DOWN))
         val inner = root.moved(LEFT)
         val deeper = inner.moved(RIGHT.takeIf { inner.regions.first { r -> r.direction == it }.items.size > 1 } ?: LEFT)
-        assertEquals(inner.breadcrumb, deeper.moved(DOWN).breadcrumb)
+        assertEquals(inner.regions, deeper.moved(DOWN).regions)
         assertEquals(root.regions, inner.moved(DOWN).regions)
         assertEquals(DirectionNavigator.ITEM_BACK, inner.regions.single { it.direction == DOWN }.items.single().id)
-        assertEquals(2, deeper.breadcrumb.size)
     }
 
     @Test
@@ -93,12 +92,25 @@ class DirectionNavigatorTest {
             repeat(4) {
                 frontier = frontier.flatMap { nav ->
                     nav.regions.mapNotNull { (nav.choose(it.direction) as? Outcome.Moved)?.navigator }
-                }.filter { !it.isRoot }.distinctBy { it.breadcrumb }
+                }.filter { !it.isRoot }.distinctBy { it.regions }
                 for (nav in frontier) {
-                    assertTrue(nav.regions.any { r -> r.items.any { it.id == DirectionNavigator.ITEM_BACK } }, "$mode $n ${nav.breadcrumb}")
+                    assertTrue(nav.regions.any { r -> r.items.any { it.id == DirectionNavigator.ITEM_BACK } }, "$mode $n ${nav.regions}")
                 }
             }
         }
+    }
+
+    /** Um pedaço da lista não tem nome: repetir os itens no título encheria a tela e o caminho. */
+    @Test
+    fun aSliceOfTheListHasNoNameAndThePathHasOnlyOpenedItems() {
+        val many = PhraseTree(PhraseNode("raiz", "Raiz", children = List(5) { leaf("i$it") } + testTree.root.children))
+        for (mode in DirectionMode.entries) for (region in DirectionNavigator(many, mode).regions) {
+            assertEquals(region.items.singleOrNull()?.label.orEmpty(), region.title, "$mode ${region.direction}")
+        }
+        val slice = DirectionNavigator(many, DirectionMode.THREE).moved(UP) // b, c, d
+        assertEquals(emptyList(), slice.breadcrumb)
+        assertEquals(listOf("rótulo b", "C", "D", "Voltar"), slice.regions.map { it.title })
+        assertEquals(listOf("C"), slice.moved(RIGHT).breadcrumb)
     }
 
     @Test

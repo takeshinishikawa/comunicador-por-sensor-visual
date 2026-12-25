@@ -12,6 +12,8 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
   Uma thread por vez. Contrato (bases de tempo, piscada, fala, centro que não vem) no KDoc.
 - `SpeechUpdate`: `Started`/`Finished`/`Failed`, sempre com o texto de `AppEffect.Speak`. Notícia com outro texto é ignorada.
 - `DirectionNavigator`: divisão sucessiva em 2, 3 e 4 direções; imutável.
+- `Region.title` só vem preenchido em região de 1 item; `breadcrumb` só traz itens abertos, e fica vazio também num pedaço de
+  lista dividida: para saber se há volta, olhe `ITEM_BACK` nas regiões.
 - Ids fixos para `UiAction.SelectItem`: `TalkSession.ITEM_*` e `DirectionNavigator.ITEM_BACK`.
 
 ## Quem faz o quê (interno)
@@ -20,13 +22,17 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 | `SelectionArbiter` | toque > campainha > olhar; tempo dos quadros, piscada, câmera parada |
 | `DwellMachine` | armar no centro (300 ms), permanência com decaimento, 250 ms fora zeram |
 | `GazeStrength` | olhar forte: média ≥ 0,75 do extremo calibrado (`confidence` do estimador de `:gaze`) |
-| `GlobalCommandLayer` | cima sustentado: Painel rápido em permanência + 1 s, campainha `bellHoldMillis` depois; na pausa, permanência + 0,7 s + `bellHoldMillis` |
+| `GlobalCommandLayer` | cima sustentado, também no Ritmo e entre repetições da campainha: Painel rápido em permanência + 1 s, campainha `bellHoldMillis` depois; na pausa, permanência + 0,7 s + `bellHoldMillis` |
 | `YesNoMapper` | direções do Painel rápido |
 
 ## Quem liga precisa
 - Chamar `onTick` a cada 100–250 ms, também sem câmera, com o mesmo relógio de `onAction`.
 - Dizer `GazeAvailability.Available` antes de o olhar valer; em "só toque", continuar mandando quadros mantém a campainha pelo olhar.
 - Devolver em `onSpeech` só a fala de `AppEffect.Speak`, nunca a voz de `Cue`.
+
+## A medir no aparelho
+- **`MIN_STRENGTH` = 0,75:** quem só sustenta 0,74 do extremo calibrado nunca escolhe pelo olhar; o progresso para em 0,99, sem
+  aviso. O valor saiu de repouso simulado; falta ver no aparelho a força de quem olha de propósito, principalmente com fadiga.
 
 ## Regras
 - Depende só de `:core`. Sem Compose, sem Android, sem corrotina própria: quem chama dá o tempo (`Clock` ou carimbo).

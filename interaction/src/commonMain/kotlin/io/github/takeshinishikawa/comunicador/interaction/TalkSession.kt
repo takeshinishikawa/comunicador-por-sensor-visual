@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.interaction
 
 import io.github.takeshinishikawa.comunicador.core.model.AccessMode
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.BellPhase
 import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
@@ -50,8 +51,9 @@ sealed interface SpeechUpdate {
  * - **Pausa:** só Retomar e a campainha; o gesto não abre o Painel rápido, para o descanso não sair da pausa sozinho.
  *
  * **Centro que não vem:** sem armar por [CENTER_WAIT_MILLIS], sai [CueKind.LOOK_AT_CENTER], no máximo 1 a cada
- * [CUE_INTERVAL_MILLIS] e [MAX_CUES] seguidos ([MAX_CUES_IN_PAUSE] na pausa): quem olha para o lado por minutos, numa
- * conversa, não fica ouvindo a mesma ordem. Volta a contar quando o olhar arma.
+ * [CUE_INTERVAL_MILLIS]. Depois de [MAX_CUES] seguidos ([MAX_CUES_IN_PAUSE] na pausa) espaça para [SLOW_CUE_INTERVAL_MILLIS]
+ * ([PAUSE_CUE_INTERVAL_MILLIS] na pausa): quem olha para o lado por minutos, numa conversa, não ouve a mesma ordem sem parar,
+ * e quem precisa dela nunca fica sem. Volta ao ritmo normal quando o olhar arma, o rosto volta ou a tela muda.
  */
 class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
     private val arbiter = SelectionArbiter()
@@ -161,6 +163,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
     fun onGazeAvailability(availability: GazeAvailability): List<AppEffect> = input {
         if (availability != gaze) {
             gaze = availability
+            cuesSinceArmed = 0
             arbiter.cancel()
         }
     }
@@ -185,6 +188,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
         val target = if (calibration != null) AppScreen.CALIBRATION else AppScreen.PHRASES
         if (screen != target && (calibration != null || screen == AppScreen.CALIBRATION)) {
             screen = target
+            cuesSinceArmed = 0
             arbiter.cancel()
             contextChanged()
         }
@@ -251,10 +255,15 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
     private fun remindCenter(sample: GazeSample) {
         if (arbiter.armed) cuesSinceArmed = 0
         val last = lastCueNanos
-        val limit = if (screen == AppScreen.PAUSE) MAX_CUES_IN_PAUSE else MAX_CUES
-        if (touchOnly || speaking != null || cuesSinceArmed >= limit ||
+        val paused = screen == AppScreen.PAUSE
+        val interval = when {
+            cuesSinceArmed < (if (paused) MAX_CUES_IN_PAUSE else MAX_CUES) -> CUE_INTERVAL_MILLIS
+            paused -> PAUSE_CUE_INTERVAL_MILLIS
+            else -> SLOW_CUE_INTERVAL_MILLIS
+        }
+        if (touchOnly || speaking != null ||
             arbiter.waitingCenterNanos < CENTER_WAIT_MILLIS * NANOS_PER_MILLI ||
-            (last != null && sample.tsNanos - last in 0 until CUE_INTERVAL_MILLIS * NANOS_PER_MILLI)
+            (last != null && sample.tsNanos - last in 0 until interval * NANOS_PER_MILLI)
         ) return
         lastCueNanos = sample.tsNanos
         cuesSinceArmed++
@@ -284,7 +293,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
             ITEM_NO -> speak(NO)
             ITEM_PHRASES, ITEM_RESUME -> goTo(AppScreen.PHRASES)
             ITEM_PAUSE -> goTo(AppScreen.PAUSE)
-            else -> tree.find(id)?.let { follow(navigator.open(it)) }
+            else -> tree.find(id)?.let { follow(navigator.openTouched(it)) }
         }
     }
 
@@ -329,6 +338,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
             effects += AppEffect.CancelCalibration
             calibration = null
         }
+        if (screen != target) cuesSinceArmed = 0
         screen = target
         contextChanged()
     }
@@ -360,10 +370,11 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
             screen == AppScreen.PAUSE -> mapOf(Direction.RIGHT to maxOf(MIN_RESUME_MILLIS, dwell * 3 / 2))
             else -> regions.associate { it.direction to dwell }
         }
-        val opensPanel = !touchOnly && screen == AppScreen.PHRASES
+        val opensPanel = !touchOnly && (screen == AppScreen.PHRASES || screen == AppScreen.PACE)
+        val sounding = bell.phase == BellPhase.RINGING // entre repetições quem pede de novo tem de ouvir na hora
         val showFrom = if (screen == AppScreen.PAUSE) dwell else dwell + GESTURE_EXTRA_MILLIS
         val ring = dwell + settings.bellHoldMillis + if (screen == AppScreen.PAUSE) PAUSE_GESTURE_EXTRA_MILLIS else GESTURE_EXTRA_MILLIS
-        gestureTimes = GestureTimes((dwell + GESTURE_EXTRA_MILLIS).takeIf { opensPanel }, showFrom, ring.takeIf { !bell.isActive })
+        gestureTimes = GestureTimes((dwell + GESTURE_EXTRA_MILLIS).takeIf { opensPanel }, showFrom, ring.takeIf { !sounding })
     }
 
     private fun region(direction: Direction, id: String, label: String) = Region(direction, label, listOf(RegionItem(id, label)))
@@ -395,6 +406,10 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
         const val CUE_INTERVAL_MILLIS: Long = 20_000L
         const val MAX_CUES: Int = 3
         const val MAX_CUES_IN_PAUSE: Int = 1
+        const val SLOW_CUE_INTERVAL_MILLIS: Long = 120_000L
+
+        /** Na pausa a pessoa descansa: lembrar pouco, mas lembrar. */
+        const val PAUSE_CUE_INTERVAL_MILLIS: Long = 300_000L
 
         /** Retomar da pausa pede pelo menos isto, ou 1,5 × a permanência. */
         const val MIN_RESUME_MILLIS: Long = 1_500L
