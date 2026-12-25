@@ -3,12 +3,15 @@
 kotlin = "2.5.0"
 agp = "9.4.0"
 android-compileSdk = "37"
-# Versão menor do compileSdk só no :lab:f0 (app): Compose BOM 2026.12.00 e androidx.core 1.19 exigem API 37.1.
+# Versão menor do compileSdk só onde há Compose (:lab:f0, :app e :ui:*): Compose BOM 2026.12.00 e androidx.core 1.19 exigem API 37.1.
 android-compileSdkMinor = "1"
 android-minSdk = "26"
 android-targetSdk = "36"
 androidx-compose-bom = "2026.12.00"
 androidx-activity-compose = "1.13.1"
+# Compose Multiplatform (:ui:*): no Android é o próprio AndroidX Compose 1.13 e material3 1.5. Sem o plugin Gradle
+# org.jetbrains.compose: só os recursos (Res) e o desktop precisariam dele.
+compose-multiplatform = "1.13.0"
 # androidx.core (FileProvider/ContextCompat no :lab:f0): a mesma que o Compose BOM já trazia.
 androidx-core = "1.19.0"
 kotlinx-io = "0.9.3"
@@ -24,9 +27,12 @@ mediapipe-tasks = "0.10.35"
 # ONNX Runtime Android (só :voice, motor A da voz). MIT. Fixado na 1.28.0: a partir da 1.30.0 o AAR traz telemetria
 # (provedor ai.onnxruntime.TelemetryInitializer + INTERNET/ACCESS_NETWORK_STATE); a 1.28.0 não tem.
 onnxruntime = "1.28.0"
+# Só teste: Android simulado na JVM para os testes de tela.
+robolectric = "4.18.1"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinx-io" }
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
@@ -42,8 +48,15 @@ onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android"
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "androidx-compose-bom" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-compose-ui-test = { module = "androidx.compose.ui:ui-test" }
 androidx-core = { module = "androidx.core:core", version.ref = "androidx-core" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity-compose" }
+
+compose-mp-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose-multiplatform" }
+compose-mp-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose-multiplatform" }
+compose-mp-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose-multiplatform" }
+compose-mp-ui-test = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "compose-multiplatform" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

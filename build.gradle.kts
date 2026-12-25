@@ -14,19 +14,26 @@ plugins {
 // Convenção do alvo Android para módulos KMP com com.android.kotlin.multiplatform.library (ex.: :core, :gaze, :g2p,
 // que aplicam o plugin só quando há SDK). O bloco `kotlin { android { ... } }` do próprio módulo, se existir, prevalece.
 val androidCompileSdk = libs.versions.android.compileSdk.get().toInt()
+val androidCompileSdkMinor = libs.versions.android.compileSdkMinor.get().toInt()
 val androidMinSdk = libs.versions.android.minSdk.get().toInt()
 subprojects {
     val modulePath = path
+    val usesCompose = modulePath.startsWith(":ui:")
     pluginManager.withPlugin("com.android.kotlin.multiplatform.library") {
         extensions.configure<KotlinMultiplatformExtension> {
             targets.withType<KotlinMultiplatformAndroidLibraryTarget>().configureEach {
                 // :core:testing -> io.github.takeshinishikawa.comunicador.core.testing
                 namespace = "io.github.takeshinishikawa.comunicador" + modulePath.replace(':', '.')
-                compileSdk = androidCompileSdk
+                if (usesCompose) {
+                    compileSdk { version = release(androidCompileSdk) { minorApiLevel = androidCompileSdkMinor } }
+                } else {
+                    compileSdk = androidCompileSdk
+                }
                 minSdk = androidMinSdk
                 // Roda o commonTest também no alvo Android (testes de host na JVM do Android); sem isto o plugin
                 // ignora commonTest no Android.
-                withHostTest {}
+                // Os testes de tela (Robolectric) precisam dos recursos das bibliotecas do Compose.
+                withHostTest { isIncludeAndroidResources = usesCompose }
             }
         }
         tasks.withType<KotlinJvmCompile>().configureEach {

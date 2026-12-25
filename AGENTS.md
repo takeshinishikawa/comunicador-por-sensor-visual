@@ -14,14 +14,20 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 
 | Módulo | O que faz | Comece por | Depende de |
 | :--- | :--- | :--- | :--- |
-| `:core` P | tipos do domínio e contratos (portas) | `FaceFeatures`, pacote `core.port` | nenhum |
+| `:core` P | tipos do domínio e contratos (portas) | `FaceFeatures`, pacotes `core.port` e `core.ui` | nenhum |
 | `:core:testing` P | só para teste: relógio, câmera e voz falsos, formato `.ffs`, séries sintéticas | `SyntheticSeries`, `Ffs` | `:core` |
 | `:gaze` P | `FaceFeatures` → direção, ponto na grade, piscada longa; calibração e roteiros de teste | `CalibratedDirectionEstimator` | `:core` |
 | `:g2p` P | texto em português → fonemas → IDs da voz Piper | `G2p` | `:core` |
+| `:interaction` P | máquina do app: olhar, toque e tempo → `AppUiState` e `AppEffect` | `interaction/AGENTS.md` | `:core` |
+| `:safety` P | campainha e sua retomada | `safety/AGENTS.md` | `:core` |
+| `:data` P | frases padrão, ajustes e calibração gravados | `data/AGENTS.md` | `:core` |
 | `:vision` | câmera frontal + MediaPipe → `FaceFeatures`; único que vê quadros | `CameraFeatureSource` | `:core` |
 | `:voice` | fala offline em cadeia, "nunca mudo" | `SpeechOrchestrator` | `:core`, `:g2p` |
+| `:ui:designsystem` | tema e peças das telas (Compose Multiplatform) | `ComunicadorTheme` | `:core` |
+| `:ui:screens` | telas: `AppUiState` → desenho, toque → `UiAction` | `ui/screens/AGENTS.md` | `:core`, `:ui:designsystem` |
+| `:app` | o app: manifesto, `MainActivity`, ligação dos módulos | `MainActivity` | todos os do app (menos `:core:testing`, `:lab:*` e `:tools:*`) |
 | `:lab:f0` | app Android de medição da Fase 0 (nunca publicado) | `LiveScreen`, `VoiceScreen` | `:core`, `:vision`, `:gaze`, `:g2p`, `:voice` |
-| `:tools:replay` | linha de comando JVM: passa um `.ffs` pelos componentes de `:gaze` | `Replay.kt` | `:core`, `:core:testing`, `:gaze`, `:g2p` |
+| `:tools:replay` | linha de comando JVM: passa um `.ffs` pelos componentes de `:gaze` | `Replay.kt` | `:core`, `:core:testing`, `:gaze`, `:g2p`, `:interaction` |
 
 ## 1. Privacidade (inegociável)
 - Quadros da câmera e landmarks **só em RAM**. Nunca gravar em disco, log, banco, backup, cache ou rede.
@@ -34,7 +40,7 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 | Módulo | Permitidas |
 | :--- | :--- |
 | `:lab:f0` | `CAMERA`, `VIBRATE` |
-| `:app` (quando existir) | `CAMERA`, `VIBRATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` |
+| `:app` | `CAMERA`, `VIBRATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` |
 
 **Nunca `INTERNET`.** Links externos só por `Intent`. A lista fica em `scripts/permissions-allowlist.txt`; mudar a lista
 é decisão do dono, não da tarefa. A checagem lê o manifesto **mesclado** (debug e release).
@@ -59,6 +65,7 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 ## 5. Comandos
 ```bash
 ./gradlew allTests                  # testes JVM de todos os módulos incluídos
+./gradlew :app:testDebugUnitTest :app:assembleDebug   # testes e APK do app (precisa do SDK)
 ./gradlew :lab:f0:assembleDebug     # APK do laboratório (precisa do Android SDK e de python3 ≥ 3.12 com venv: gera as vozes int8)
 scripts/test/check-permissions-test.sh   # teste do próprio script (fixtures)
 scripts/check-licenses              # licença (POM) de tudo que vai para o binário + nomes proibidos no APK (precisa do SDK e do APK gerado)
@@ -88,11 +95,13 @@ A CI (`.github/workflows/ci.yml`) roda tudo isso em todo PR e push na `main`. Pr
 | Gradle (wrapper) | 9.8.1 |
 | Kotlin (KMP, Compose Compiler) | 2.5.0 |
 | Android Gradle Plugin | 9.4.0 (Kotlin embutido; KMP Android via `com.android.kotlin.multiplatform.library`) |
-| compileSdk / targetSdk / minSdk | 37 (37.1 no `:lab:f0`, exigido pelo Compose BOM 2026.12.00) / 36 / 26 |
+| compileSdk / targetSdk / minSdk | 37 (37.1 em `:app`, `:lab:f0` e `:ui:*`, exigido pelo Compose) / 36 / 26 |
 | ABIs | `arm64-v8a`, `armeabi-v7a` |
 | JDK (CI) / bytecode | 17 / 17 |
 | kotlinx-io / kotlinx-datetime / kotlinx-coroutines | 0.9.3 / 0.9.0 / 1.11.0 |
 | Compose BOM / activity-compose | 2026.12.00 / 1.13.1 |
+| Compose Multiplatform (`:ui:*`) | 1.13.0 |
+| Robolectric (só teste; simula a API 35) | 4.18.1 |
 
 Mudar versão é tarefa própria, com CI verde. Compatibilidade conferida na tabela oficial do Kotlin Multiplatform
 (Kotlin 2.5.0: Gradle 8.14–9.8.1, AGP 8.8.2–9.4.1) e nas notas do AGP 9.4 (Gradle ≥ 9.6.0, JDK 17).

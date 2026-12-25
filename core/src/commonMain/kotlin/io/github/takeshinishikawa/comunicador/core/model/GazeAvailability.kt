@@ -1,0 +1,24 @@
+package io.github.takeshinishikawa.comunicador.core.model
+
+/** Se o olhar está comandando. O toque e a campainha seguem valendo em qualquer estado (TK-079). */
+sealed interface GazeAvailability {
+    /** Câmera e modelo ainda abrindo. */
+    data object Starting : GazeAvailability
+
+    data object Available : GazeAvailability
+
+    data class Unavailable(val reason: GazeUnavailableReason) : GazeAvailability
+}
+
+enum class GazeUnavailableReason {
+    NO_PERMISSION,
+    CAMERA_ERROR,
+
+    /** A câmera abriu, mas parou de entregar quadros. */
+    NO_FRAMES,
+    NO_FACE,
+    NOT_CALIBRATED,
+
+    /** Desligado de propósito ([AccessMode.TOUCH_ONLY]). */
+    TOUCH_ONLY,
+}

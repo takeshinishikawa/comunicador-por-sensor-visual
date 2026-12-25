@@ -39,11 +39,18 @@ afterProject { p ->
     lib('commonMainImplementation', 'com.microsoft.onnxruntime:onnxruntime-android:1.28.0')
     if (p.rootProject.findProject(':lab:f0')) mod('commonMainImplementation', ':lab:f0')
   }
+  if (p.path in [':data', ':safety'])
+    mod('commonMainImplementation', p.rootProject.findProject(':vision') ? ':vision' : ':gaze')
+  if (p.path == ':ui:designsystem') mod('commonMainImplementation', ':interaction')
+  if (p.path == ':ui:screens') mod('commonMainImplementation', ':data')
   if (p.path == ':vision') lib('androidMainApi', 'com.google.mediapipe:tasks-vision:0.10.35')
 }
 EOF
   run -I "$TMP/modulos.gradle" help
-  expect "módulo fora da lista" ":core: 'commonMainImplementation' depende de :gaze: fora da lista permitida (permitidos: nenhum)"
+  expect "ciclo (:gaze já usa :core)" ":core: 'commonMainImplementation' depende de :gaze: fora da lista permitida (permitidos: nenhum)"
+  local tracker=":gaze"; grep -qF "Android SDK não encontrado" <<<"$out" || tracker=":vision"
+  expect ":data com o rastreio" ":data: 'commonMainImplementation' depende de $tracker: fora da lista permitida (permitidos: :core)"
+  expect ":safety com o rastreio" ":safety: 'commonMainImplementation' depende de $tracker: fora da lista permitida (permitidos: :core)"
   expect "módulo novo sem linha na lista" ":novo: módulo sem linha na lista permitida"
   expect ":core:testing em configuração que não é de teste" ":gaze: 'commonMainImplementation' depende de :core:testing: fixtures de teste só em"
   expect "dependência de :tools:*" ":gaze: 'commonTestImplementation' depende de :tools:replay: ferramentas (:tools:*) ficam fora"
@@ -52,9 +59,11 @@ EOF
   expect "Room fora de :data" ":core: 'commonMainImplementation' depende de androidx.room:room-runtime: só :data pode usar"
   reject ":core:testing em configuração de teste continua permitido" ":gaze: 'commonTestImplementation' depende de :core:testing"
   if grep -qF "Android SDK não encontrado" <<<"$out"; then
-    echo "pulado (sem Android SDK) - :lab:*, MediaPipe como api e plugin Android em :tools:*"; return
+    echo "pulado (sem Android SDK) - :lab:*, :ui:*, MediaPipe como api e plugin Android em :tools:*"; return
   fi
   expect "dependência de :lab:*" ":gaze: 'commonMainImplementation' depende de :lab:f0: nenhum módulo pode depender de :lab:*"
+  expect ":ui:designsystem além de :core" ":ui:designsystem: 'commonMainImplementation' depende de :interaction: fora da lista permitida (permitidos: :core)"
+  expect ":ui:screens além de :core e :ui:designsystem" ":ui:screens: 'commonMainImplementation' depende de :data: fora da lista permitida (permitidos: :core, :ui:designsystem)"
   expect "MediaPipe como api" ":vision: 'androidMainApi' depende de com.google.mediapipe:tasks-vision: com.google.mediapipe não pode ser 'api'"
   expect "plugin Android em :tools:*" ":tools:replay: ferramentas (:tools:*) não podem aplicar o plugin Android 'com.android.kotlin.multiplatform.library'"
 }
