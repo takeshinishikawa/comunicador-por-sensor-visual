@@ -3,3 +3,4 @@
 # Sempre aceita: <applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION quando o próprio
 # manifesto a declara com protectionLevel="signature" (injetada pelo androidx.core; não dá acesso a nada externo).
 :lab:f0 android.permission.CAMERA android.permission.VIBRATE
+:app android.permission.CAMERA android.permission.VIBRATE android.permission.FOREGROUND_SERVICE android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK
