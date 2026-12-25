@@ -10,7 +10,7 @@ Fixtures de teste do domínio (ADR-008): tocar séries de `FaceFeatures` sem câ
 Nunca `commonMain`/`androidMain`, nunca `:app` nem `:lab:*` — o escritor `.ffs` e o gerador não podem entrar em binário.
 Única exceção: ferramentas JVM em `:tools:*` (ex.: `:tools:replay`, que lê `.ffs`), que não entram em binário; nenhum
 outro módulo pode depender de `:tools:*`.
-Guarda: `gradle/core-testing-guard.gradle.kts` (aplicada pelas duas raízes) falha o build se uma configuração que não
+Guarda: `gradle/module-rules.gradle.kts` (aplicada pelas duas raízes) falha o build se uma configuração que não
 seja de teste (fora de `:tools:*`) declarar `project(":core:testing")`, se um módulo fora de `:tools:*` depender de
 `:tools:*`, ou se um módulo `:tools:*` aplicar plugin Android (não pode virar APK/AAR).
 

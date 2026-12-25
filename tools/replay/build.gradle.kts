@@ -5,7 +5,7 @@ plugins {
 }
 
 // Ferramenta de desenvolvimento (fora de qualquer binário do app, ADR-006/ADR-008): só JVM, sem alvo Android.
-// Pode depender de :core:testing em main (leitor .ffs); a guarda (gradle/core-testing-guard.gradle.kts) libera só
+// Pode depender de :core:testing em main (leitor .ffs); a guarda (gradle/module-rules.gradle.kts) libera só
 // projetos :tools:* e proíbe qualquer outro módulo de depender de :tools:*.
 kotlin {
     jvm {

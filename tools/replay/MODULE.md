@@ -27,7 +27,7 @@ FIM quadros=570 eventos=20
 `.ffs` inválido, 2 = argumentos errados.
 
 ## Regras
-- Pode depender de `:core:testing` em main (leitor `.ffs`): a guarda `gradle/core-testing-guard.gradle.kts` libera só
+- Pode depender de `:core:testing` em main (leitor `.ffs`): a guarda `gradle/module-rules.gradle.kts` libera só
   `:tools:*`, proíbe qualquer outro módulo de depender de `:tools:*` e proíbe `:tools:*` de aplicar plugin Android.
 - Séries só sintéticas (gerador de `:core:testing`); séries reais só com a exceção de laboratório (PREMISSA-8, não
   aprovada). Nada é gravado: só imprime eventos.

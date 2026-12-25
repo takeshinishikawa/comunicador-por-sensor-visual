@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Prova que as regras de build reprovam: planta violações por init script do Gradle (-I) e um repositório Maven falso,
+# tudo em pasta temporária (nada versionado muda), e exige a mensagem certa de cada uma, não só o código de saída.
+# Uso: build-rules-test.sh [modulos|licencas]   (sem argumento: os dois). `licencas` precisa do Android SDK e de rede.
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+fails=0
+
+run() { out="$(cd "$ROOT" && ./gradlew --console=plain "$@" 2>&1)"; code=$?; }
+expect() { # descrição, trecho exato da mensagem
+  if [ "$code" -ne 0 ] && grep -qF -- "$2" <<<"$out"; then echo "ok - $1"; grep -m1 -F -- "$2" <<<"$out"
+  else echo "FALHOU - $1 (código $code): faltou \"$2\""; fails=1; fi
+}
+reject() { # descrição, trecho que não pode aparecer entre os erros
+  if ! grep -qF -- "  - " <<<"$out" || grep -qF -- "  - $2" <<<"$out"; then echo "FALHOU - $1"; fails=1; else echo "ok - $1"; fi
+}
+pass() { if [ "$code" -eq 0 ]; then echo "ok - $1"; else echo "FALHOU - $1 (código $code): $(tail -n 40 <<<"$out")"; fails=1; fi; }
+
+test_modules() {
+  run help
+  pass "módulos como estão no repositório passam"
+
+  mkdir -p "$TMP/novo"; echo > "$TMP/novo/build.gradle"
+  cat > "$TMP/modulos.gradle" <<EOF
+settingsEvaluated { s -> s.include(':novo'); s.project(':novo').projectDir = new File('$TMP/novo') }
+beforeProject { p ->
+  if (p.path == ':tools:replay' && gradle.ext['comunicador.hasAndroidSdk'])
+    p.pluginManager.withPlugin('org.jetbrains.kotlin.multiplatform') { p.pluginManager.apply('com.android.kotlin.multiplatform.library') }
+}
+afterProject { p ->
+  def lib = { conf, dep -> p.dependencies.add(conf, dep) }
+  def mod = { conf, path -> p.dependencies.add(conf, p.dependencies.project(path: path)) }
+  if (p.path == ':core') { mod('commonMainImplementation', ':gaze'); lib('commonMainImplementation', 'androidx.room:room-runtime:2.8.0') }
+  if (p.path == ':gaze') {
+    mod('commonMainImplementation', ':core:testing')
+    mod('commonTestImplementation', ':tools:replay')
+    lib('commonMainImplementation', 'androidx.camera:camera-core:1.7.0')
+    lib('commonMainImplementation', 'com.microsoft.onnxruntime:onnxruntime-android:1.28.0')
+    if (p.rootProject.findProject(':lab:f0')) mod('commonMainImplementation', ':lab:f0')
+  }
+  if (p.path == ':vision') lib('androidMainApi', 'com.google.mediapipe:tasks-vision:0.10.35')
+}
+EOF
+  run -I "$TMP/modulos.gradle" help
+  expect "módulo fora da lista" ":core: 'commonMainImplementation' depende de :gaze: fora da lista permitida (permitidos: nenhum)"
+  expect "módulo novo sem linha na lista" ":novo: módulo sem linha na lista permitida"
+  expect ":core:testing em configuração que não é de teste" ":gaze: 'commonMainImplementation' depende de :core:testing: fixtures de teste só em"
+  expect "dependência de :tools:*" ":gaze: 'commonTestImplementation' depende de :tools:replay: ferramentas (:tools:*) ficam fora"
+  expect "CameraX fora de :vision" ":gaze: 'commonMainImplementation' depende de androidx.camera:camera-core: só :vision pode usar"
+  expect "ONNX Runtime fora de :voice" ":gaze: 'commonMainImplementation' depende de com.microsoft.onnxruntime:onnxruntime-android: só :voice pode usar"
+  expect "Room fora de :data" ":core: 'commonMainImplementation' depende de androidx.room:room-runtime: só :data pode usar"
+  reject ":core:testing em configuração de teste continua permitido" ":gaze: 'commonTestImplementation' depende de :core:testing"
+  if grep -qF "Android SDK não encontrado" <<<"$out"; then
+    echo "pulado (sem Android SDK) - :lab:*, MediaPipe como api e plugin Android em :tools:*"; return
+  fi
+  expect "dependência de :lab:*" ":gaze: 'commonMainImplementation' depende de :lab:f0: nenhum módulo pode depender de :lab:*"
+  expect "MediaPipe como api" ":vision: 'androidMainApi' depende de com.google.mediapipe:tasks-vision: com.google.mediapipe não pode ser 'api'"
+  expect "plugin Android em :tools:*" ":tools:replay: ferramentas (:tools:*) não podem aplicar o plugin Android 'com.android.kotlin.multiplatform.library'"
+}
+
+# O que entra DEPOIS da conferência geral (fim da configuração) também reprova: um caso por execução, porque o primeiro
+# já interrompe o build.
+test_late_violations() {
+  mkdir -p "$TMP/plugin/META-INF/gradle-plugins"
+  echo "implementation-class=Falso" > "$TMP/plugin/META-INF/gradle-plugins/com.android.kotlin.multiplatform.library.properties"
+  cat > "$TMP/tarde.gradle" <<EOF
+import org.codehaus.groovy.control.*
+def caso = System.getProperty('caso')
+if (caso == 'plugin') { // plugin falso com id do Android: não precisa do SDK
+  def config = new CompilerConfiguration(targetDirectory: new File('$TMP/plugin'))
+  def unit = new CompilationUnit(config, null, new GroovyClassLoader(getClass().classLoader, config))
+  unit.addSource('Falso', 'class Falso implements org.gradle.api.Plugin<Object> { void apply(Object target) {} }')
+  unit.compile()
+  beforeProject { p -> if (p.path == ':tools:replay') p.buildscript.dependencies.add('classpath', p.files('$TMP/plugin')) }
+}
+afterProject { p ->
+  def testing = { p.dependencies.project(path: ':core:testing') }
+  if (p.path == ':gaze') {
+    if (caso == 'withDependencies') p.configurations.commonMainImplementation.withDependencies { it.add(testing()) }
+    if (caso == 'defaultDependencies') p.configurations.jvmMainRuntimeOnly.defaultDependencies { it.add(testing()) }
+    if (caso == 'projectsEvaluated') gradle.projectsEvaluated { p.dependencies.add('commonMainImplementation', testing()) }
+    if (caso == 'biblioteca') p.configurations.commonMainImplementation.withDependencies { it.add(p.dependencies.create('androidx.room:room-runtime:2.8.0')) }
+  }
+  if (p.path == ':tools:replay' && caso == 'plugin') gradle.projectsEvaluated { p.pluginManager.apply('com.android.kotlin.multiplatform.library') }
+}
+EOF
+  late() { run -I "$TMP/tarde.gradle" "-Dcaso=$1" :gaze:dependencies --configuration jvmRuntimeClasspath; }
+  late nenhum
+  pass "classpath de :gaze sem violação tardia resolve"
+  late withDependencies
+  expect ":core:testing posto por withDependencies" ":gaze: 'commonMainImplementation' depende de :core:testing: fixtures de teste só em"
+  late defaultDependencies
+  expect ":core:testing posto por defaultDependencies" ":gaze: 'jvmMainRuntimeOnly' depende de :core:testing: fixtures de teste só em"
+  late projectsEvaluated
+  expect ":core:testing posto em projectsEvaluated" ":gaze: 'commonMainImplementation' depende de :core:testing: fixtures de teste só em"
+  late biblioteca
+  expect "biblioteca de outro módulo posta por withDependencies" ":gaze: 'commonMainImplementation' depende de androidx.room:room-runtime: só :data pode usar"
+  if grep -qF "Android SDK não encontrado" <<<"$out"; then # com SDK, o id acharia o plugin de verdade, não o falso
+    late plugin
+    expect "plugin Android em :tools:* aplicado em projectsEvaluated" ":tools:replay: ferramentas (:tools:*) não podem aplicar o plugin Android 'com.android.kotlin.multiplatform.library'"
+  fi
+}
+
+pom() { # artefato, miolo do POM (grupo teste, versão 1.0)
+  mkdir -p "$TMP/repo/teste/$1/1.0"
+  echo "<project><modelVersion>4.0.0</modelVersion><groupId>teste</groupId><artifactId>$1</artifactId><version>1.0</version>$2</project>" \
+    > "$TMP/repo/teste/$1/1.0/$1-1.0.pom"
+}
+lic() { printf '<license><name>%s</name><url>%s</url></license>' "$1" "${2:-}"; } # nome, URL (opcional)
+
+test_licenses() {
+  local apache="<licenses>$(lic 'The Apache Software License, Version 2.0')</licenses>"
+  local parent='<parent><groupId>teste</groupId><artifactId>%s</artifactId><version>1.0</version></parent>'
+  pom sem-licenca ""
+  pom lgpl "<licenses>$(lic 'LGPL-2.1')</licenses>"
+  pom nao-comercial "<licenses>$(lic 'CC BY-NC 4.0 (non-commercial)')</licenses>"
+  pom desconhecida "<licenses>$(lic 'Licença da Casa')</licenses>"
+  pom gpl-excecao "<licenses>$(lic 'GNU General Public License, version 2, with the Classpath Exception')</licenses>"
+  pom pai-gpl "<packaging>pom</packaging><licenses>$(lic 'GPL-3.0')</licenses>"
+  pom filho-de-gpl "$(printf "$parent" pai-gpl)"
+  pom pai-apache "<packaging>pom</packaging>$apache"
+  pom limpa-pelo-pai "$(printf "$parent" pai-apache)"
+  pom limpa-dupla "<licenses>$(lic 'GPL-2.0')$(lic 'The Apache Software License, Version 2.0')</licenses>"
+  pom url-gpl "<licenses>$(lic 'The Apache Software License, Version 2.0' 'https://www.gnu.org/licenses/gpl-3.0.txt')</licenses>"
+  pom gpl-so-debug "<licenses>$(lic 'GPL-3.0')</licenses>"
+  pom piper-phonemize "$apache"
+  pom limpa-direta "$apache<dependencies><dependency><groupId>teste</groupId><artifactId>transitiva-agpl</artifactId><version>1.0</version></dependency></dependencies>"
+  pom transitiva-agpl "<licenses>$(lic 'AGPL-3.0')</licenses>"
+  cat > "$TMP/licencas.gradle" <<EOF
+settingsEvaluated { s -> s.dependencyResolutionManagement.repositories {
+  maven { url = new File('$TMP/repo').toURI(); content { includeGroup('teste') } } } }
+afterProject { p -> if (p.path == ':lab:f0') {
+  ['sem-licenca', 'lgpl', 'nao-comercial', 'desconhecida', 'gpl-excecao', 'filho-de-gpl', 'limpa-pelo-pai', 'limpa-dupla',
+   'url-gpl', 'nao-existe', 'piper-phonemize', 'limpa-direta'].each { p.dependencies.add('implementation', "teste:\$it:1.0") }
+  p.dependencies.add('releaseImplementation', 'com.itextpdf:itextpdf:5.5.13.4') // AGPL de verdade, só no release
+  p.dependencies.add('debugImplementation', 'teste:gpl-so-debug:1.0')
+} else if (p.path == ':core') { p.dependencies.add('commonMainImplementation', p.files('$TMP/avulsa.aar')) } }
+EOF
+  run --no-configuration-cache -I "$TMP/licencas.gradle" :lab:f0:checkLicenses
+  expect "AGPL real (itextpdf), só no release" "com.itextpdf:itextpdf:5.5.13.4: licença proibida: "
+  expect "GPL só no debug" "teste:gpl-so-debug:1.0: licença proibida: GPL-3.0"
+  expect "dependência não resolvida" "teste:nao-existe:1.0: não resolvida em "
+  expect "nome permitido com URL de licença proibida" "teste:url-gpl:1.0: licença proibida: The Apache Software License, Version 2.0 https://www.gnu.org/licenses/gpl-3.0.txt"
+  expect "POM sem licença" "teste:sem-licenca:1.0: licença ausente: nenhuma licença no POM nem nos POMs pai"
+  expect "LGPL" "teste:lgpl:1.0: licença proibida: LGPL-2.1"
+  expect "não comercial" "teste:nao-comercial:1.0: licença proibida: CC BY-NC 4.0"
+  expect "licença fora da lista" "teste:desconhecida:1.0: licença fora da lista permitida: Licença da Casa"
+  expect "GPL com exceção, sozinha" "teste:gpl-excecao:1.0: licença proibida: GNU General Public License"
+  expect "GPL herdada do POM pai" "teste:filho-de-gpl:1.0: licença proibida: GPL-3.0 (do POM pai teste:pai-gpl:1.0)"
+  expect "nome proibido com POM Apache" "teste:piper-phonemize:1.0: componente proibido pelo nome"
+  expect "arquivo local sem POM" ":core: 'commonMainImplementation' usa arquivo local, sem POM para ler a licença: [avulsa.aar]"
+  expect "AGPL transitiva, com o caminho" "teste:transitiva-agpl:1.0: licença proibida: AGPL-3.0. Puxada por: :lab:f0 → teste:limpa-direta:1.0 →"
+  reject "licença permitida herdada do POM pai passa" "teste:limpa-pelo-pai"
+  reject "licença dupla com uma opção permitida passa" "teste:limpa-dupla"
+
+  mkdir -p "$TMP/apk/lib/arm64-v8a"; touch "$TMP/apk/classes.dex" "$TMP/apk/lib/arm64-v8a/libonnxruntime.so"
+  (cd "$TMP/apk" && zip -qr ../limpo.apk . && touch lib/arm64-v8a/libespeak-ng.so && zip -qr ../sujo.apk .)
+  out="$("$ROOT/scripts/check-licenses" --apk "$TMP/sujo.apk" 2>&1)"; code=$?
+  expect "espeak-ng dentro do APK" "sujo.apk contém lib/arm64-v8a/libespeak-ng.so: componente proibido"
+  out="$("$ROOT/scripts/check-licenses" --apk "$TMP/limpo.apk" 2>&1)"; code=$?
+  pass "APK sem nome proibido passa"
+
+  # O modo completo, que é o que a CI usa: script real numa raiz temporária, com um gradlew falso que só imita o resultado.
+  local root="$TMP/raiz" apks="$TMP/raiz/lab/f0/build/outputs/apk/debug"
+  mkdir -p "$root/scripts" "$apks"
+  cp "$ROOT/scripts/check-licenses" "$ROOT/scripts/forbidden-components.txt" "$root/scripts/"
+  cat > "$root/gradlew" <<'EOF'
+#!/usr/bin/env bash
+case " $* " in *" checkLicenses "*) echo "checkLicenses falso saiu com $GRADLEW_FALSO"; exit "$GRADLEW_FALSO" ;; esac
+EOF
+  chmod +x "$root/gradlew"
+  full() { out="$(GRADLEW_FALSO="$1" "$root/scripts/check-licenses" 2>&1)"; code=$?; }
+  full 0
+  expect "modo completo sem APK gerado" "nenhum APK encontrado"
+  cp "$TMP/limpo.apk" "$apks/b-limpo.apk"
+  full 0
+  pass "modo completo com licenças e APK limpos passa"
+  full 1
+  expect "modo completo com licença reprovada e APK limpo" "checkLicenses falso saiu com 1"
+  cp "$TMP/sujo.apk" "$apks/a-sujo.apk"
+  full 0
+  expect "modo completo com licenças limpas e um APK sujo antes de um limpo" "a-sujo.apk contém lib/arm64-v8a/libespeak-ng.so"
+}
+
+case "${1:-}" in
+  modulos) test_modules; test_late_violations ;;
+  licencas) test_licenses ;;
+  "") test_modules; test_late_violations; test_licenses ;;
+  *) echo "argumento desconhecido: $1" >&2; exit 2 ;;
+esac
+exit "$fails"
