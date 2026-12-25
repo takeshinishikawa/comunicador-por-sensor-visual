@@ -27,4 +27,15 @@ kotlin {
 // namespace/compileSdk/minSdk/jvmTarget vêm da convenção em build.gradle.kts da raiz.
 if (gradle.extra["comunicador.hasAndroidSdk"] == true) {
     apply(plugin = libs.plugins.android.kotlin.multiplatform.library.get().pluginId)
+    kotlin.sourceSets {
+        // Só aqui entra o DataStore (AGENTS.md §4).
+        getByName("androidMain").dependencies {
+            implementation(libs.androidx.datastore.preferences)
+        }
+        // O DataStore de verdade, num Android simulado (Robolectric); só roda na CI.
+        getByName("androidHostTest").dependencies {
+            implementation(libs.kotlin.test.junit)
+            implementation(libs.robolectric)
+        }
+    }
 }

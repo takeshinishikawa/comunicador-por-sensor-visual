@@ -83,4 +83,5 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
 ## Como testar
 `./gradlew :voice:allTests` (cadeia, watchdog e PCM na JVM com motores falsos sobre o `FakeSpeechEngine` de
 `:core:testing`; escolha da voz do sistema e ordem da cadeia em `SystemVoicePolicyTest`; nomes das vozes embutidas em
-`EmbeddedVoicesTest`). No aparelho: tela de voz do `:lab:f0`.
+`EmbeddedVoicesTest`). `ChainWithoutOnnxTest` (`androidHostTest`, só na CI) prova que voz do sistema + texto e bipe, a cadeia
+do `:app`, não toca no ONNX Runtime, cuja biblioteca nativa o `:app` não empacota. No aparelho: tela de voz do `:lab:f0`.
