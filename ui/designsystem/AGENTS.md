@@ -3,15 +3,20 @@
 **Tipo:** KMP com Compose Multiplatform, só alvo Android (entra só com SDK) · **Pacote:** `io.github.takeshinishikawa.comunicador.ui.designsystem`
 
 ## Responsabilidade
-Tema e peças reutilizáveis das telas. Hoje: `ComunicadorTheme` (provisório: tema escuro padrão do Material).
+Tema e peças reutilizáveis das telas:
+- `ComunicadorTheme` (escuro, letras em sp) e `Tone`: as únicas combinações de cor com texto. Cor nova = entrada nova em `Tone`, que os testes conferem.
+- `GazeTarget` (alvo que enche), `RegionCard` (um lado da tela, com itens tocáveis um a um), `BellButton`, `BarButton`, `StatusStrip` + `statusLine` (estado do olhar e o que fazer).
+- `FitText`: texto inteiro na maior letra que cabe, sem partir palavra; se não couber na menor, rola. `modifier` precisa limitar largura e altura.
+- Contas sem Compose, testadas em `commonTest`: contraste (`Tone.kt`), ajuste da letra (`Fit.kt`), alternâncias (`SteadyFill.kt`), textos (`StatusLine.kt`).
 
 ## Regras
 - Depende só de `:core`. Expõe o Compose por `api`: `:ui:screens` não o declara de novo.
 - Código em `commonMain`, sem `android.*`. Sem o plugin `org.jetbrains.compose` (não há recursos `Res`).
-- Contraste ≥ 4,5:1, estado nunca só por cor, no máximo 3 alternâncias de brilho por segundo.
+- Contraste ≥ 4,5:1, estado nunca só por cor, no máximo 3 alternâncias de brilho por segundo (todo andamento passa por `SteadyFill`).
+- Fundo novo fica abaixo de 10% de luminância: trocar de um para outro nunca é clarão.
 
 ## Como escrever um teste de tela
-Em `src/androidHostTest/kotlin`, herdando `UiHostTest` (Robolectric, sem aparelho). Exemplo: `ComunicadorThemeTest`.
+Em `src/androidHostTest/kotlin`, herdando `UiHostTest` (Robolectric com gráficos nativos: a letra tem tamanho de verdade). Exemplo: `ComunicadorThemeTest`.
 ```kotlin
 @OptIn(ExperimentalTestApi::class)
 class MinhaTelaTest : UiHostTest() {
