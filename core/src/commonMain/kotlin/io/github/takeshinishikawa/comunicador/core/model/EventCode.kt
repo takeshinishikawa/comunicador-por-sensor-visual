@@ -11,6 +11,9 @@ package io.github.takeshinishikawa.comunicador.core.model
 enum class EventCode(val code: Int) {
     APP_STARTED(1),
 
+    /** Exceção inesperada contida numa peça do app; as outras seguem. */
+    APP_ERROR(2),
+
     CAMERA_OPENED(10),
     CAMERA_CLOSED(11),
     CAMERA_ERROR(12),
