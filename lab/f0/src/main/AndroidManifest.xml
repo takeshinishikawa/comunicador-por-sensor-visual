@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- INTERNET e ACCESS_NETWORK_STATE (declaradas pelo MediaPipe) são removidas no manifesto de :vision, herdado aqui.
+    <!-- INTERNET e ACCESS_NETWORK_STATE (declaradas por dependências) são removidas no manifesto de :vision, herdado aqui.
          Não repetidas de propósito: scripts/check-permissions no manifesto mesclado do lab prova que a remoção herdada
          funciona para qualquer app que use :vision. -->
 

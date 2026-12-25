@@ -135,7 +135,9 @@ afterProject { p -> if (p.path == ':lab:f0') {
    'url-gpl', 'nao-existe', 'piper-phonemize', 'limpa-direta'].each { p.dependencies.add('implementation', "teste:\$it:1.0") }
   p.dependencies.add('releaseImplementation', 'com.itextpdf:itextpdf:5.5.13.4') // AGPL de verdade, só no release
   p.dependencies.add('debugImplementation', 'teste:gpl-so-debug:1.0')
-} else if (p.path == ':core') { p.dependencies.add('commonMainImplementation', p.files('$TMP/avulsa.aar')) } }
+} else if (p.path == ':core') { p.dependencies.add('commonMainImplementation', p.files('$TMP/avulsa.aar'))
+} else if (p.path == ':vision') { // sem as exclusões de vision/build.gradle.kts, a telemetria volta por aqui
+  p.dependencies.add('androidMainImplementation', 'com.google.mediapipe:tasks-core:0.10.35') } }
 EOF
   run --no-configuration-cache -I "$TMP/licencas.gradle" :lab:f0:checkLicenses
   expect "AGPL real (itextpdf), só no release" "com.itextpdf:itextpdf:5.5.13.4: licença proibida: "
@@ -149,6 +151,8 @@ EOF
   expect "GPL com exceção, sozinha" "teste:gpl-excecao:1.0: licença proibida: GNU General Public License"
   expect "GPL herdada do POM pai" "teste:filho-de-gpl:1.0: licença proibida: GPL-3.0 (do POM pai teste:pai-gpl:1.0)"
   expect "nome proibido com POM Apache" "teste:piper-phonemize:1.0: componente proibido pelo nome"
+  expect "telemetria que volta pelo MediaPipe" "com.google.android.datatransport:transport-runtime:3.1.0: componente proibido pelo nome"
+  expect "firebase que volta pelo MediaPipe" "com.google.firebase:firebase-encoders:17.0.0: componente proibido pelo nome"
   expect "arquivo local sem POM" ":core: 'commonMainImplementation' usa arquivo local, sem POM para ler a licença: [avulsa.aar]"
   expect "AGPL transitiva, com o caminho" "teste:transitiva-agpl:1.0: licença proibida: AGPL-3.0. Puxada por: :lab:f0 → teste:limpa-direta:1.0 →"
   reject "licença permitida herdada do POM pai passa" "teste:limpa-pelo-pai"
