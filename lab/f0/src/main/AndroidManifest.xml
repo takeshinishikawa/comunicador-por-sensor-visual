@@ -6,9 +6,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- INTERNET e ACCESS_NETWORK_STATE (declaradas pelo MediaPipe) são removidas no manifesto de :vision, herdado aqui.
-         Não repetidas de propósito: scripts/check-permissions no manifesto mesclado do lab prova que a remoção herdada
-         funciona para qualquer app que use :vision. -->
+    <!-- Se uma dependência declarar INTERNET ou ACCESS_NETWORK_STATE, os manifestos de :vision e :voice, herdados aqui, as
+         removem. Não repetido de propósito: assim scripts/check-permissions confere, no manifesto mesclado do lab, o que
+         vale para qualquer app que use :vision. -->
 
     <!-- Câmera frontal é obrigatória para o laboratório fazer sentido; não exige câmera traseira. -->
     <uses-feature android:name="android.hardware.camera.front" android:required="true" />

@@ -18,6 +18,7 @@ kotlinx-coroutines = "1.11.0"
 androidx-camera = "1.7.0"
 # MediaPipe Tasks Vision (Face Landmarker, só :vision). Apache-2.0. Última da linha 0.10: a 1.x (1.4.0, atual) declara
 # minSdk 28 e o projeto fixa minSdk 26 — subir para 1.x depende de decisão do dono sobre o minSdk.
+# Ao subir, TelemetryStubsTest (:vision) diz se os substitutos vazios da telemetria ainda servem.
 mediapipe-tasks = "0.10.35"
 # ONNX Runtime Android (só :voice, motor A da voz). MIT. Fixado na 1.28.0: a partir da 1.30.0 o AAR traz telemetria
 # (provedor ai.onnxruntime.TelemetryInitializer + INTERNET/ACCESS_NETWORK_STATE); a 1.28.0 não tem.

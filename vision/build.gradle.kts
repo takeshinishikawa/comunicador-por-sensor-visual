@@ -32,7 +32,12 @@ kotlin {
             implementation(libs.androidx.camera.camera2)
             implementation(libs.androidx.camera.lifecycle)
             implementation(libs.androidx.camera.view)
-            implementation(libs.mediapipe.tasks.vision)
+            // Sem a telemetria do Google que o MediaPipe traz (AGENTS.md §1). O MediaPipe ainda chama essas classes: os
+            // substitutos vazios estão em src/androidMain/kotlin/com/google/android/datatransport.
+            implementation(libs.mediapipe.tasks.vision.get().toString()) {
+                exclude(group = "com.google.android.datatransport")
+                exclude(group = "com.google.firebase")
+            }
         }
     }
 }
