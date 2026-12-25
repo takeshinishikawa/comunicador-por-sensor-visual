@@ -61,6 +61,7 @@ Tempo de escolher de propósito com o mesmo ruído (mediana / p95): 600 → 0,78
 
 - **A meta cabe em A e, com sim/não na horizontal, em C; não cabe em B** (vertical deslocado e largo o tempo todo), em nenhuma
   permanência. Subir `enter`/`exit` não ajuda.
+- **Lacuna também em C:** com sim = cima, o padrão do app, C passa da meta de 1 fala por hora: 1,3 a 1.000 ms (só cabe a 1.500).
 - **Sim/não na horizontal não falou nenhuma vez** em perfil nenhum; na vertical, sim.
 - Refazer o centro (desvio a 1/3) derruba B de 51 para 3 falas por hora no painel e de 6 para 0,1 campainha.
 - A correlação do ruído no tempo é **suposição** (tremor 0,25 s, deriva 5 s): mais lento, C chega a 5 falas por hora com sim = cima.
