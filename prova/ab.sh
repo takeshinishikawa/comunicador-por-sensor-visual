@@ -19,7 +19,7 @@ one() { # rotulo apk
   adb uninstall $PKG > /dev/null 2>&1; adb install -g "$2" > /dev/null || exit 1
   adb shell am start -W -n "$PKG/.MainActivity" > /dev/null; sleep 25
   for i in 1 2 3 4 5; do sleep 8; adb shell uiautomator dump /sdcard/d.xml > /dev/null 2>&1
-    adb shell cat /sdcard/d.xml | grep -oE 'text="[^"]*fps [^"]*"' | head -1 | sed "s/^/AB $1 /"; done
+    adb shell cat /sdcard/d.xml | grep -oE 'text="fps [0-9][^"]*"' | head -1 | sed "s/^/AB $1 /"; done
   adb shell am force-stop $PKG; sleep 5
 }
 one aquece "$1"
