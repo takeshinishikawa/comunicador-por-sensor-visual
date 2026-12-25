@@ -1,6 +1,7 @@
 # Componentes proibidos em qualquer binário (AGENTS.md §3), lidos por gradle/licenses.gradle.kts (coordenadas Maven) e
 # scripts/check-licenses (nomes de arquivo dentro do APK). Um por linha: trecho do nome, em minúsculas, só letras e
 # números (os nomes são comparados assim: "libespeak-ng.so" vira "libespeakngso").
+# Não cobre "SDKs de análise, anúncio ou rede": esses ainda dependem da revisão.
 espeak
 piper1gpl
 piperphonemize

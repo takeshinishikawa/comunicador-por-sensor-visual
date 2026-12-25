@@ -31,7 +31,7 @@ if [ "${1:-}" = "--apk" ]; then check_apk "$2"; exit; fi
 [ $# -eq 0 ] || { echo "argumento desconhecido: $1" >&2; exit 2; }
 
 status=0
-(cd "$ROOT" && ./gradlew --console=plain checkLicenses) || status=1
+(cd "$ROOT" && ./gradlew --console=plain --no-configuration-cache checkLicenses) || status=1
 mapfile -t apks < <(find "$ROOT" -path '*/build/outputs/apk/*' -name '*.apk' | sort)
 [ "${#apks[@]}" -gt 0 ] || { echo "ERRO: nenhum APK encontrado (rode antes ./gradlew :lab:f0:assembleDebug)" >&2; exit 1; }
 for apk in "${apks[@]}"; do check_apk "$apk" || status=1; done

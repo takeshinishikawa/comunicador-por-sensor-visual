@@ -91,7 +91,7 @@ afterProject { p -> if (p.path == ':lab:f0') {
   p.dependencies.add('releaseImplementation', 'com.itextpdf:itextpdf:5.5.13.4') // AGPL de verdade, só no release
 } else if (p.path == ':core') { p.dependencies.add('commonMainImplementation', p.files('$TMP/avulsa.aar')) } }
 EOF
-  run -I "$TMP/licencas.gradle" :lab:f0:checkLicenses
+  run --no-configuration-cache -I "$TMP/licencas.gradle" :lab:f0:checkLicenses
   expect "AGPL real (itextpdf), só no release" "com.itextpdf:itextpdf:5.5.13.4: licença proibida: "
   expect "POM sem licença" "teste:sem-licenca:1.0: licença ausente: nenhuma licença no POM nem nos POMs pai"
   expect "LGPL" "teste:lgpl:1.0: licença proibida: LGPL-2.1"
