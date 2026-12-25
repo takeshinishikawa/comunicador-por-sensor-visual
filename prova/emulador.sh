@@ -18,7 +18,8 @@ adb root; sleep 3; adb wait-for-device
 adb install -g "$APK" || exit 1
 db() { # rótulo
   echo "DISCO $V $1"; adb shell "ls -la /data/data/$PKG /data/data/$PKG/databases /data/data/$PKG/no_backup 2>&1" | sed 's/^/  /'
-  adb shell "for f in /data/data/$PKG/databases/*.events; do [ -f \$f ] && sqlite3 \$f 'select count(*) from events; select c.transport_name, e.num_attempts, length(e.payload), e.timestamp_ms from events e left join events e2 on 0 left join (select _id, backend_name as transport_name from transport_contexts) c on c._id=e.context_id limit 5; select transport_name, count(*) from events group by 1;' 2>&1; done" | sed 's/^/  SQL /'
+  local f=/data/data/$PKG/databases/com.google.android.datatransport.events
+  adb shell "[ -f $f ] && for t in \$(sqlite3 $f .tables); do echo SQL \$t \$(sqlite3 $f \"select count(*) from \$t\"); done"
 }
 echo "== $V app do lab"
 adb logcat -c
@@ -30,7 +31,7 @@ for i in 1 2 3 4 5 6; do
   echo "  PID $V $i $(adb shell pidof $PKG)"
 done
 adb logcat -d > "$O/logcat-app.txt"
-grep -aE 'FATAL|NoClassDefFound|AndroidRuntime|TransportRuntime|datatransport' "$O/logcat-app.txt" | cut -c1-260 | head -25 | sed "s/^/  LOG $V /"
+grep -aE 'FATAL|NoClassDefFound|E AndroidRuntime|TransportRuntime|datatransport' "$O/logcat-app.txt" | cut -c1-260 | head -25 | sed "s/^/  LOG $V /"
 db depois-do-app
 adb shell input keyevent HOME; sleep 5; adb shell am force-stop $PKG
 echo "== $V imagem fixa"
