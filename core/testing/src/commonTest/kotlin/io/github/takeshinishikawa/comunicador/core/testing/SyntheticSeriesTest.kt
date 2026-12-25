@@ -9,7 +9,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * Tolerâncias (documentadas também em core/testing/MODULE.md), escolhidas com folga ≥ 3 erros-padrão:
+ * Tolerâncias (documentadas também em core/testing/AGENTS.md), escolhidas com folga ≥ 3 erros-padrão:
  * - σ por eixo: ±5% (36.000 amostras → erro-padrão de σ ≈ 0,4%).
  * - contagens de eventos (Poisson) em 60 min: piscadas e sacadas ±15%; perda de rosto ±30%.
  * - proporção de cada faixa do histograma de piscadas: ±0,07 (absoluto); duração dentro da faixa + 1 quadro.

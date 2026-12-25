@@ -75,7 +75,7 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
 - ONNX Runtime fixado em 1.28.0: da 1.30.0 em diante o AAR traz telemetria e declara `INTERNET`; o manifesto de
   `:voice` remove permissões de rede e o provedor `ai.onnxruntime.TelemetryInitializer` por garantia.
 - Modelos (L07b): faber fp32 como publicada (referência) e faber/cadu/jeff **int8** geradas no build do app (quantização
-  dinâmica do ONNX Runtime, pesos uint8, ≈ 18,7 MB cada; ver `lab/f0/MODULE.md`). As três têm `.onnx.json` idêntico
+  dinâmica do ONNX Runtime, pesos uint8, ≈ 18,7 MB cada; ver `lab/f0/AGENTS.md`). As três têm `.onnx.json` idêntico
   (mesmo `phoneme_id_map` de 166 IDs): o mesmo G2P e o mesmo runner servem. A int8 roda no ORT 1.28.0 (CPU) como
   `ConvInteger` + `DynamicQuantizeLinear`; **na CI (x86) ela foi 6–9× mais lenta que a fp32** — medir o RTF no aparelho
   antes de adotar.

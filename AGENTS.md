@@ -1,8 +1,12 @@
 # AGENTS.md — regras para agentes (e pessoas) que codificam aqui
 
 App open source (MIT) de comunicação alternativa operado pelo olhar pela câmera frontal, offline, em PT-BR.
-Kotlin Multiplatform, Android primeiro. Leia **este arquivo + o `MODULE.md` do módulo + os contratos de `:core`**;
-não leia a arquitetura inteira para uma tarefa.
+Kotlin Multiplatform, Android primeiro. Leia **este arquivo + o `AGENTS.md` de cada módulo que você toca + os contratos
+de `:core`**; não leia a arquitetura inteira para uma tarefa. "AGENTS.md §N" em código e scripts = este arquivo.
+
+O Claude Code só carrega sozinho o `AGENTS.md` de um módulo com a pasta do repositório como pasta de trabalho e ao abrir
+um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): abra o guia você mesmo. **Nunca crie
+`CLAUDE.md` nem `CLAUDE.local.md`** no repositório: eles desligam os `AGENTS.md`.
 
 ## 1. Privacidade (inegociável)
 - Quadros da câmera e landmarks **só em RAM**. Nunca gravar em disco, log, banco, backup, cache ou rede.
@@ -60,7 +64,7 @@ A CI (`.github/workflows/ci.yml`) roda tudo isso em todo PR e push na `main`. Pr
 
 ## 6. Fluxo de trabalho
 - **1 tarefa = 1 commit**, mensagem `TK-xxx: <resumo>`. Correção da mesma tarefa: `TK-xxx: fix <resumo>`.
-- 1 tarefa = 1 módulo sempre que possível. Atualize o `MODULE.md` do módulo quando a API pública mudar.
+- 1 tarefa = 1 módulo sempre que possível. Atualize o `AGENTS.md` do módulo quando a API pública mudar.
 - Não faça merge; o PR é revisado.
 - Não escreva nada além do que a tarefa pede.
 

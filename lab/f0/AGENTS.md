@@ -102,7 +102,7 @@ a ficha do aparelho. Diga também como apoiou o celular. Só agregados: nada é 
 
 ## Teste da grade 3×4 (botão **Teste da grade**, TK-064)
 Em retrato, por voz, **~1 min e meio** (75 s de pontos + ~15 s de fala a 1,3×). Uma regra só: "a cada bipe acende um
-ponto: olhe para ele até o próximo". Roteiro e regras de parada em `GridTestProtocol` (`gaze/MODULE.md`): calibração de 9
+ponto: olhe para ele até o próximo". Roteiro e regras de parada em `GridTestProtocol` (`gaze/AGENTS.md`): calibração de 9
 pontos, 24 alvos (2 por célula), "mexa a cabeça", 5 pontos de deriva, 12 alvos. **Tocar em qualquer lugar pausa** (um
 botão cobriria uma célula); Continuar recomeça a fase; Sair com os 24 alvos prontos mostra o resultado. Usa a câmera, o
 modo e a **resolução** escolhidos antes na tela ao vivo. Nenhum bipe de acerto/erro: resultados só no fim.

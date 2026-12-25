@@ -1,6 +1,6 @@
 # `:g2p`
 
-**Tipo:** KMP, só `commonMain` (alvos `jvm()` e Android — este só com SDK, ver AGENTS.md §5) · **Pacote:** `io.github.takeshinishikawa.comunicador.g2p`
+**Tipo:** KMP, só `commonMain` (alvos `jvm()` e Android — este só com SDK, ver AGENTS.md da raiz §5) · **Pacote:** `io.github.takeshinishikawa.comunicador.g2p`
 
 ## Responsabilidade
 G2P PT-BR próprio para a voz Piper pt_BR (ADR-004): texto → fonemas no estilo IPA do inventário do modelo → IDs.

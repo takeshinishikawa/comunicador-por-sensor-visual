@@ -1,6 +1,6 @@
 # Regressão do G2P PT-BR (TK-058): palavra<TAB>fonemas esperados, no inventário da voz Piper pt_BR.
 # ~1.200 palavras frequentes do PT-BR e do vocabulário de CAA, escolhidas e transcritas À MÃO por conhecimento de
-# fonologia do PT-BR (convenções em g2p/MODULE.md), sem copiar lista externa e NUNCA com espeak-ng.
+# fonologia do PT-BR (convenções em g2p/AGENTS.md), sem copiar lista externa e NUNCA com espeak-ng.
 # Esta tabela mede regressão, não verdade: o aceite da pronúncia é o teste cego com ouvintes (TK-060).
 # Mudou uma transcrição? Justifique no PR (fonte aberta ou argumento fonológico).
 o	ʊ
