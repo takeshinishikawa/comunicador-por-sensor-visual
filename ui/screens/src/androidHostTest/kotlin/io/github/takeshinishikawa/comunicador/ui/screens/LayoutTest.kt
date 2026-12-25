@@ -59,10 +59,14 @@ class LayoutTest : UiHostTest() {
         listOf("Corpo e respiração", "Conforto no quarto", "Conversa e pedidos de ajuda"),
     )
 
-    /** Mostra cada caso em cada tamanho e escala, com o aviso já fechado. */
+    /** Como a sessão manda dentro de um nível: pedaços sem nome e "Voltar" como item de BAIXO. */
+    private val inside = long.map { it.copy(title = "") } + Region(Direction.DOWN, "Voltar", listOf(RegionItem("@voltar", "Voltar")))
+
+    /** Mostra cada caso em cada tamanho e escala, com o aviso já fechado ou, com [notice], aberto. */
     private fun forEachCase(
         cases: Map<String, AppUiState>,
         scales: List<Float> = listOf(1f, 1.3f),
+        notice: Boolean = false,
         check: ComposeUiTest.() -> List<String>,
     ) = runComposeUiTest {
         var phone by mutableStateOf(PORTRAIT)
@@ -70,7 +74,7 @@ class LayoutTest : UiHostTest() {
         var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
         val problems = mutableListOf<String>()
         setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7") } }
-        onNodeWithText("Entendi").performClick()
+        if (!notice) onNodeWithText("Entendi").performClick()
         for (size in listOf(PORTRAIT, LANDSCAPE)) for (fontScale in scales) for ((name, case) in cases) {
             phone = size
             scale = fontScale
@@ -89,6 +93,10 @@ class LayoutTest : UiHostTest() {
         mapOf(
             "12 curtas" to AppUiState(AppScreen.PHRASES, short, gaze = available),
             "12 longas" to AppUiState(AppScreen.PHRASES, long, gaze = available),
+            "12 longas como a sessão manda" to AppUiState(AppScreen.PHRASES, inside, gaze = available, breadcrumb = listOf("Dor")),
+            "destaque sem rosto" to AppUiState(
+                AppScreen.PHRASES, short, gaze = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE), highlightText = "Dor forte na barriga",
+            ),
             "12 longas com caminho, fala e campainha" to AppUiState(
                 AppScreen.PHRASES, long, SelectionProgress(Direction.LEFT, 0.6f, armed = true), BellState(BellPhase.RINGING, 1L),
                 gaze = available, speaking = "Água", breadcrumb = listOf("Dor", "Onde dói?", "Barriga"),
@@ -121,6 +129,38 @@ class LayoutTest : UiHostTest() {
         scales = listOf(1f, 1.3f, 2f),
     ) { readingProblems() }
 
+    /** Não rola: quem não vê o fim do aviso não sabe que falta ler. */
+    @Test
+    fun theNoticeIsWholeWithoutScrolling() = forEachCase(
+        mapOf("aviso" to AppUiState(AppScreen.PHRASES, short, gaze = available)),
+        scales = listOf(1f, 1.3f, 2f),
+        notice = true,
+    ) {
+        onNodeWithText(NOTICE_TEXT).assertIsDisplayed()
+        readingProblems()
+    }
+
+    /** Ritmo e resultado da calibração podem rolar; cada texto e botão, trazido à vista, está inteiro. */
+    @Test
+    fun paceAndCalibrationResultAreWholeWhenScrolled() = forEachCase(
+        mapOf(
+            "ritmo" to AppUiState(AppScreen.PACE, gaze = available),
+            "calibração começando" to AppUiState(AppScreen.CALIBRATION),
+            "calibração com lados fracos" to AppUiState(
+                AppScreen.CALIBRATION,
+                calibration = CalibrationUi(null, "Pronto. O olhar para cima e para baixo saiu fraco.", weakSides = setOf(Direction.UP, Direction.DOWN)),
+            ),
+            "calibração falhou" to AppUiState(
+                AppScreen.CALIBRATION,
+                calibration = CalibrationUi(
+                    null, "Não consegui ver seus olhos. Ajuste a luz e a posição do celular.", failed = true,
+                    weakSides = setOf(Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT),
+                ),
+            ),
+        ),
+        scales = listOf(1f, 1.3f, 2f),
+    ) { readingProblems(scrolls = true) }
+
     @Test
     fun eachRegionIsOnItsSideAndTheMiddleStaysEmpty() = forEachCase(
         mapOf(
@@ -149,16 +189,21 @@ class LayoutTest : UiHostTest() {
         var state by mutableStateOf(AppUiState(AppScreen.PHRASES, short, gaze = available))
         setContent { Phone(PORTRAIT, 1.3f) { ComunicadorScreen(state, {}, "0.1.7") } }
         onNodeWithText("Entendi").performClick()
-        val before = bounds("Esquerda: ")
-        listOf(
-            state.copy(gaze = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)),
-            state.copy(speaking = "Água"),
-            state.copy(bellHold = BellHold(0.3f)),
-            state.copy(progress = SelectionProgress(armed = true)),
-        ).forEach {
-            state = it
+        val phrases = state
+        for (start in listOf(phrases, phrases.copy(highlightText = "Dor forte na barriga"))) {
+            state = start
             waitForIdle()
-            assertTrue(before == bounds("Esquerda: "), "pulou com $it")
+            val before = bounds("Esquerda: ")
+            listOf(
+                start.copy(gaze = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)),
+                start.copy(speaking = "Água"),
+                start.copy(bellHold = BellHold(0.3f)),
+                start.copy(progress = SelectionProgress(armed = true)),
+            ).forEach {
+                state = it
+                waitForIdle()
+                assertTrue(before == bounds("Esquerda: "), "pulou com $it")
+            }
         }
     }
 

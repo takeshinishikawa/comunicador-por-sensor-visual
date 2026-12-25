@@ -1,5 +1,7 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
+import io.github.takeshinishikawa.comunicador.core.model.BellPhase
+import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
@@ -47,9 +49,11 @@ class SlotsTest {
 
     @Test
     fun pauseOffersOnlyResumeAndTheBell() {
-        assertEquals(listOf(UiAction.RingBell, UiAction.Resume), pauseSlots(bellActive = false).map { it.action })
-        assertEquals(listOf(UiAction.SilenceBell, UiAction.Resume), pauseSlots(bellActive = true).map { it.action })
-        assertEquals(Direction.RIGHT, pauseSlots(bellActive = false).last().direction)
+        // Também com a campainha ativa: o olhar não silencia, então o cartão de CIMA não promete isso.
+        for (phase in BellPhase.entries) {
+            val slots = slotsFor(AppUiState(AppScreen.PAUSE, bell = BellState(phase, 1L.takeIf { phase != BellPhase.IDLE })))
+            assertEquals(listOf(Direction.UP to UiAction.RingBell, Direction.RIGHT to UiAction.Resume), slots.map { it.direction to it.action }, "$phase")
+        }
         assertTrue(barActions(AppScreen.PAUSE).isEmpty())
     }
 
@@ -61,6 +65,23 @@ class SlotsTest {
         val slot = slotsFor(phrases(listOf(pain, ownBack), listOf("Corpo"))).single { it.direction == Direction.DOWN }
         assertEquals("Voltar", slot.title)
         assertEquals(UiAction.SelectRegion(Direction.DOWN), slot.action)
+    }
+
+    /** A forma que a sessão manda dentro de um nível: "Voltar" é um item de BAIXO. */
+    @Test
+    fun theSessionsOwnBackIsTheSmallCardAndTheOnlyOne() {
+        val state = phrases(listOf(pain.copy(title = ""), Region(Direction.DOWN, "Voltar", listOf(RegionItem("@voltar", "Voltar")))), listOf("Corpo"))
+        val down = slotsFor(state).single { it.direction == Direction.DOWN }
+        assertTrue(down.small)
+        assertEquals("Voltar", down.title)
+        assertFalse(needsBackButton(state))
+
+        val lonePhrase = Region(Direction.DOWN, "Dor", listOf(RegionItem("dor", "Dor")))
+        assertFalse(slotsFor(phrases(listOf(lonePhrase))).single().small, "uma frase sozinha embaixo não é Voltar")
+        assertTrue(needsBackButton(phrases(listOf(lonePhrase), listOf("Corpo"))))
+
+        val backInTheRight = pain.copy(direction = Direction.RIGHT, items = pain.items + RegionItem("@voltar", "Voltar"))
+        assertEquals(1, slotsFor(phrases(listOf(pain, backInTheRight), listOf("Corpo"))).count { slot -> slot.title == "Voltar" || slot.items.any { it.label == "Voltar" } })
     }
 
     @Test

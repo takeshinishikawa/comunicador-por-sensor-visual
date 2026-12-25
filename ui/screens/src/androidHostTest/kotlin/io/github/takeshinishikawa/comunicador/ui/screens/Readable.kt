@@ -17,7 +17,9 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
@@ -43,13 +45,20 @@ internal fun Phone(size: DpSize, fontScale: Float, content: @Composable () -> Un
 /**
  * O que está errado na tela, ou vazio: texto cortado, fora da tela ou com palavra partida; alvo de toque cortado ou com
  * menos de 48 dp. Devolve em vez de falhar para uma rodada da CI mostrar todos os casos.
+ *
+ * @param scrolls esta tela pode rolar: traz à vista, antes de medir, o que está dentro de uma área que rola.
  */
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeUiTest.readingProblems(): List<String> {
+internal fun ComposeUiTest.readingProblems(scrolls: Boolean = false): List<String> {
     val problems = mutableListOf<String>()
-    val texts = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
-    if (texts.isEmpty()) problems += "nenhum texto"
-    texts.forEach { node ->
+    fun forEachInView(all: SemanticsNodeInteractionCollection, check: (SemanticsNode) -> Unit) =
+        all.fetchSemanticsNodes().forEachIndexed { i, node ->
+            val inScroll = generateSequence(node.parent) { it.parent }.any { SemanticsActions.ScrollBy in it.config }
+            check(if (scrolls && inScroll) all[i].performScrollTo().fetchSemanticsNode() else node)
+        }
+    val texts = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+    if (texts.fetchSemanticsNodes().isEmpty()) problems += "nenhum texto"
+    forEachInView(texts) { node ->
         val layout = node.textLayout()
         val text = layout.layoutInput.text.text
         val size = layout.layoutInput.style.fontSize
@@ -65,7 +74,7 @@ internal fun ComposeUiTest.readingProblems(): List<String> {
         }
     }
     val min = with(density) { 48.dp.toPx() } - 1
-    onAllNodes(hasClickAction()).fetchSemanticsNodes().forEach { node ->
+    forEachInView(onAllNodes(hasClickAction())) { node ->
         val name = node.config.getOrNull(SemanticsProperties.ContentDescription) ?: node.config.getOrNull(SemanticsProperties.Text)
         if (node.size.width < min || node.size.height < min) problems += "alvo pequeno: $name ${node.size}"
         if (!node.isWhole()) problems += "alvo cortado: $name ${node.boundsInRoot} de ${node.size}"

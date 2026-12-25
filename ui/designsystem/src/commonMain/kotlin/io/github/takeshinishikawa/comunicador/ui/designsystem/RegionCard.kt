@@ -38,6 +38,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
  * Região de um dos lados da tela. Com vários itens mostra cada um como alvo de toque próprio; o resto do cartão escolhe o
  * grupo ([onSelect]). Sem itens, ou com um só que já dá nome à região, o cartão inteiro é um alvo.
  *
+ * @param title vazio com vários itens = grupo sem nome: só a seta, e o espaço vai para os itens.
  * @param wide cartão baixo e largo: o título fica ao lado dos itens, não acima.
  */
 @Composable
@@ -75,11 +76,11 @@ fun RegionCard(
                 FitText(single, tone, Modifier.weight(1f).fillMaxHeight(), maxSp = 30)
             }
             wide -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(GAP)) {
-                Header(direction, title, tone, Modifier.width(104.dp).fillMaxHeight())
+                Header(direction, title, tone, Modifier.width(if (title.isBlank()) 20.dp else 104.dp).fillMaxHeight())
                 ItemGrid(items, tone, onItem, Modifier.weight(1f).fillMaxHeight())
             }
             else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(GAP)) {
-                Header(direction, title, tone, Modifier.fillMaxWidth().height(32.dp))
+                Header(direction, title, tone, Modifier.fillMaxWidth().height(if (title.isBlank()) 20.dp else 32.dp))
                 ItemGrid(items, tone, onItem, Modifier.fillMaxWidth().weight(1f))
             }
         }

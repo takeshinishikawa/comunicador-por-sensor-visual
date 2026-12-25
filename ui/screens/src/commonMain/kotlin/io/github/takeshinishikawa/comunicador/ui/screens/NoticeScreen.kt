@@ -7,16 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
+import io.github.takeshinishikawa.comunicador.ui.designsystem.FitText
+import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 
 /** Aviso obrigatório do app (especificação, seção 4): não encurtar nem reescrever. */
 const val NOTICE_TEXT: String =
@@ -31,18 +27,17 @@ fun NoticeScreen(version: String) {
     Notice(version, Modifier.fillMaxSize().safeDrawingPadding(), onClose = null)
 }
 
-/** Aviso inteiro. Rola se não couber. @param onClose `null` = sem botão. */
+/** Aviso inteiro, sem rolar: a letra diminui até caber. @param onClose `null` = sem botão. */
 @Composable
 internal fun Notice(version: String, modifier: Modifier, onClose: (() -> Unit)?) {
     Column(modifier) {
         Column(
-            modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(TEST_VERSION_TEXT, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-            Text(NOTICE_TEXT, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-            Text(version, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            FitText(TEST_VERSION_TEXT, Tone.SCREEN, Modifier.fillMaxWidth().weight(1f), maxSp = 28)
+            FitText(NOTICE_TEXT, Tone.SCREEN, Modifier.fillMaxWidth().weight(3f), maxSp = 24)
+            FitText(version, Tone.SCREEN, Modifier.fillMaxWidth().weight(1f), maxSp = 18)
         }
         if (onClose != null) BarButton("Entendi", onClose, Modifier.fillMaxWidth().height(64.dp))
     }

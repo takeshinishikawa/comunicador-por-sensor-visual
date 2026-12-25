@@ -95,10 +95,17 @@ fun ComunicadorScreen(
                     NoticeStrip(toggleNotice)
                     PathAndStop(state, act, pathModifier = Modifier.weight(1f).fillMaxHeight())
                 }
-                // O texto em destaque ocupa o lugar da faixa quando ela só diria que está tudo bem.
+                // O texto em destaque toma o lugar da faixa quando ela só diria que está tudo bem. A altura do conjunto é a
+                // mesma com e sem faixa: perder o rosto ou começar o gesto não pode mexer os alvos.
                 val calm = state.gaze == GazeAvailability.Available && state.bellHold == null
-                if (state.highlightText == null || !calm) Status(state, act, Modifier.fillMaxWidth().height(52.dp))
-                Highlight(state.highlightText, Modifier.fillMaxWidth().height(112.dp))
+                val highlighted = state.highlightText != null
+                Column(
+                    modifier = Modifier.fillMaxWidth().height(if (highlighted) 120.dp else 52.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!highlighted || !calm) Status(state, act, Modifier.fillMaxWidth().height(52.dp))
+                    if (highlighted) Highlight(state.highlightText, Modifier.fillMaxWidth().weight(1f))
+                }
                 content(Modifier.fillMaxWidth().weight(1f))
                 Row(Modifier.fillMaxWidth().height(68.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Bar(state, act, bell = Modifier.weight(1.7f).fillMaxHeight(), other = Modifier.weight(1f).fillMaxHeight())

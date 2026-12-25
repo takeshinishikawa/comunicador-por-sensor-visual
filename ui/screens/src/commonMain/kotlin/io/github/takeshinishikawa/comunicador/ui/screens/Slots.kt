@@ -4,6 +4,7 @@ import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
+import io.github.takeshinishikawa.comunicador.core.ui.Region
 import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
@@ -26,30 +27,37 @@ internal data class Slot(
 internal fun slotsFor(state: AppUiState): List<Slot> = when (state.screen) {
     AppScreen.PHRASES -> phraseSlots(state)
     AppScreen.QUICK_PANEL -> quickPanelSlots(state.settings.yesNo)
-    AppScreen.PAUSE -> pauseSlots(state.bell.isActive)
+    AppScreen.PAUSE -> pauseSlots()
     AppScreen.CALIBRATION, AppScreen.PACE -> emptyList()
 }
 
-/** As regiões do estado, mais "Voltar" embaixo quando há nível aberto e nada ocupa esse lado. */
+/** As regiões do estado, mais "Voltar" embaixo quando há nível aberto, nenhuma região volta e nada ocupa esse lado. */
 private fun phraseSlots(state: AppUiState): List<Slot> {
     val slots = state.regions.map { region ->
-        val down = region.direction == Direction.DOWN
+        val back = region.isBack
         Slot(
             direction = region.direction,
-            title = region.title.ifBlank { if (region.items.isEmpty() && down) BACK else region.title },
+            title = if (back) BACK else region.title,
             action = UiAction.SelectRegion(region.direction),
             items = region.items,
-            small = down && region.items.isEmpty(),
+            small = back,
         )
     }
-    val needsBack = state.breadcrumb.isNotEmpty() && slots.none { it.direction == Direction.DOWN }
+    val needsBack = lacksBack(state) && slots.none { it.direction == Direction.DOWN }
     return if (needsBack) slots + Slot(Direction.DOWN, BACK, UiAction.Back, small = true) else slots
 }
 
+/** Baixo que só volta: vazio, ou só com o item "Voltar", como a sessão manda. Uma frase sozinha embaixo não é isso. */
+private val Region.isBack: Boolean
+    get() = direction == Direction.DOWN && (items.isEmpty() || items.singleOrNull()?.label == BACK)
+
+/** Há nível aberto e nenhuma região traz a volta. */
+private fun lacksBack(state: AppUiState): Boolean =
+    state.breadcrumb.isNotEmpty() && state.regions.none { region -> region.isBack || region.items.any { it.label == BACK } }
+
 /** Lado de baixo ocupado por itens: "Voltar" precisa de botão próprio para não sumir. */
 internal fun needsBackButton(state: AppUiState): Boolean =
-    state.screen == AppScreen.PHRASES && state.breadcrumb.isNotEmpty() &&
-        state.regions.any { it.direction == Direction.DOWN && it.items.isNotEmpty() }
+    state.screen == AppScreen.PHRASES && lacksBack(state) && state.regions.any { it.direction == Direction.DOWN }
 
 /**
  * Sim no lado escolhido pelo cuidador, Não no oposto. Os dois lados que sobram: voltar às frases (esquerda ou baixo) e
@@ -71,13 +79,9 @@ internal fun quickPanelSlots(yesNo: YesNoMapping): List<Slot> {
     )
 }
 
-/** Só Retomar e Campainha; o resto não aparece. */
-internal fun pauseSlots(bellActive: Boolean): List<Slot> = listOf(
-    if (bellActive) {
-        Slot(Direction.UP, "Silenciar", UiAction.SilenceBell, tone = Tone.BELL)
-    } else {
-        Slot(Direction.UP, "Campainha: olhe para cima e segure", UiAction.RingBell, tone = Tone.BELL)
-    },
+/** Só Retomar e Campainha. Com ela ativa o cartão não muda: o olhar chama de novo, mas não silencia (isso é o botão da barra). */
+internal fun pauseSlots(): List<Slot> = listOf(
+    Slot(Direction.UP, "Campainha: olhe para cima e segure", UiAction.RingBell, tone = Tone.BELL),
     Slot(Direction.RIGHT, "Retomar", UiAction.Resume),
 )
 
