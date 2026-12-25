@@ -6,8 +6,8 @@ package com.google.android.datatransport
 // no aparelho com NoClassDefFoundError. Aqui nada é guardado, agendado nem enviado: o evento é descartado na hora.
 //
 // Escritas para este projeto (nenhum código copiado). Nome, pacote e assinatura de cada membro seguem exatamente o que o
-// bytecode de RemoteLoggingClient chama (tasks-core 0.10.35), e só isso. Ao subir a versão do MediaPipe, veja o resultado
-// de TelemetryStubsTest: ele roda o RemoteLoggingClient real e procura outras classes que usem telemetria.
+// bytecode de RemoteLoggingClient chama (tasks-core 0.10.35), e só isso. Ao subir a versão do MediaPipe, confira esse
+// bytecode de novo: TelemetryStubsTest só cobre a criação, logEvent e outra classe que passe a usar telemetria.
 
 internal interface Transport {
     fun send(event: Event)
