@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Prova que as regras de build reprovam: planta violações por init script do Gradle (-I),
-# em pasta temporária (nada versionado muda), e exige a mensagem certa de cada uma, não só o código de saída.
-# Uso: build-rules-test.sh modulos
+# Prova que as regras de build reprovam: planta violações por init script do Gradle (-I) e um repositório Maven falso,
+# tudo em pasta temporária (nada versionado muda), e exige a mensagem certa de cada uma, não só o código de saída.
+# Uso: build-rules-test.sh [modulos|licencas]   (sem argumento: os dois). `licencas` precisa do Android SDK e de rede.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -59,5 +59,64 @@ EOF
   expect "plugin Android em :tools:*" ":tools:replay: ferramentas (:tools:*) não podem aplicar o plugin Android 'com.android.kotlin.multiplatform.library'"
 }
 
-test_modules
+pom() { # artefato, miolo do POM (grupo teste, versão 1.0)
+  mkdir -p "$TMP/repo/teste/$1/1.0"
+  echo "<project><modelVersion>4.0.0</modelVersion><groupId>teste</groupId><artifactId>$1</artifactId><version>1.0</version>$2</project>" \
+    > "$TMP/repo/teste/$1/1.0/$1-1.0.pom"
+}
+lic() { printf '<license><name>%s</name></license>' "$1"; }
+
+test_licenses() {
+  local apache="<licenses>$(lic 'The Apache Software License, Version 2.0')</licenses>"
+  local parent='<parent><groupId>teste</groupId><artifactId>%s</artifactId><version>1.0</version></parent>'
+  pom sem-licenca ""
+  pom lgpl "<licenses>$(lic 'LGPL-2.1')</licenses>"
+  pom nao-comercial "<licenses>$(lic 'CC BY-NC 4.0 (non-commercial)')</licenses>"
+  pom desconhecida "<licenses>$(lic 'Licença da Casa')</licenses>"
+  pom gpl-excecao "<licenses>$(lic 'GNU General Public License, version 2, with the Classpath Exception')</licenses>"
+  pom pai-gpl "<packaging>pom</packaging><licenses>$(lic 'GPL-3.0')</licenses>"
+  pom filho-de-gpl "$(printf "$parent" pai-gpl)"
+  pom pai-apache "<packaging>pom</packaging>$apache"
+  pom limpa-pelo-pai "$(printf "$parent" pai-apache)"
+  pom limpa-dupla "<licenses>$(lic 'GPL-2.0')$(lic 'The Apache Software License, Version 2.0')</licenses>"
+  pom piper-phonemize "$apache"
+  pom limpa-direta "$apache<dependencies><dependency><groupId>teste</groupId><artifactId>transitiva-agpl</artifactId><version>1.0</version></dependency></dependencies>"
+  pom transitiva-agpl "<licenses>$(lic 'AGPL-3.0')</licenses>"
+  cat > "$TMP/licencas.gradle" <<EOF
+settingsEvaluated { s -> s.dependencyResolutionManagement.repositories {
+  maven { url = new File('$TMP/repo').toURI(); content { includeGroup('teste') } } } }
+afterProject { p -> if (p.path == ':lab:f0') {
+  ['sem-licenca', 'lgpl', 'nao-comercial', 'desconhecida', 'gpl-excecao', 'filho-de-gpl', 'limpa-pelo-pai', 'limpa-dupla',
+   'piper-phonemize', 'limpa-direta'].each { p.dependencies.add('implementation', "teste:\$it:1.0") }
+  p.dependencies.add('releaseImplementation', 'com.itextpdf:itextpdf:5.5.13.4') // AGPL de verdade, só no release
+} else if (p.path == ':core') { p.dependencies.add('commonMainImplementation', p.files('$TMP/avulsa.aar')) } }
+EOF
+  run -I "$TMP/licencas.gradle" :lab:f0:checkLicenses
+  expect "AGPL real (itextpdf), só no release" "com.itextpdf:itextpdf:5.5.13.4: licença proibida: "
+  expect "POM sem licença" "teste:sem-licenca:1.0: licença ausente: nenhuma licença no POM nem nos POMs pai"
+  expect "LGPL" "teste:lgpl:1.0: licença proibida: LGPL-2.1"
+  expect "não comercial" "teste:nao-comercial:1.0: licença proibida: CC BY-NC 4.0"
+  expect "licença fora da lista" "teste:desconhecida:1.0: licença fora da lista permitida: Licença da Casa"
+  expect "GPL com exceção, sozinha" "teste:gpl-excecao:1.0: licença proibida: GNU General Public License"
+  expect "GPL herdada do POM pai" "teste:filho-de-gpl:1.0: licença proibida: GPL-3.0 (do POM pai teste:pai-gpl:1.0)"
+  expect "nome proibido com POM Apache" "teste:piper-phonemize:1.0: componente proibido pelo nome"
+  expect "arquivo local sem POM" ":core: 'commonMainImplementation' usa arquivo local, sem POM para ler a licença: [avulsa.aar]"
+  expect "AGPL transitiva, com o caminho" "teste:transitiva-agpl:1.0: licença proibida: AGPL-3.0. Puxada por: :lab:f0 → teste:limpa-direta:1.0 →"
+  reject "licença permitida herdada do POM pai passa" "teste:limpa-pelo-pai"
+  reject "licença dupla com uma opção permitida passa" "teste:limpa-dupla"
+
+  mkdir -p "$TMP/apk/lib/arm64-v8a"; touch "$TMP/apk/classes.dex" "$TMP/apk/lib/arm64-v8a/libonnxruntime.so"
+  (cd "$TMP/apk" && zip -qr ../limpo.apk . && touch lib/arm64-v8a/libespeak-ng.so && zip -qr ../sujo.apk .)
+  out="$("$ROOT/scripts/check-licenses" --apk "$TMP/sujo.apk" 2>&1)"; code=$?
+  expect "espeak-ng dentro do APK" "sujo.apk contém lib/arm64-v8a/libespeak-ng.so: componente proibido"
+  out="$("$ROOT/scripts/check-licenses" --apk "$TMP/limpo.apk" 2>&1)"; code=$?
+  pass "APK sem nome proibido passa"
+}
+
+case "${1:-}" in
+  modulos) test_modules ;;
+  licencas) test_licenses ;;
+  "") test_modules; test_licenses ;;
+  *) echo "argumento desconhecido: $1" >&2; exit 2 ;;
+esac
 exit "$fails"

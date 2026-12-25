@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Confere o que vai para o binário: (1) a licença de cada dependência, lida do POM (tarefa checkLicenses, debug e release,
+# gradle/licenses.gradle.kts); (2) os nomes de arquivo dentro dos APKs já gerados contra scripts/forbidden-components.txt,
+# porque um AAR com POM Apache pode trazer, por exemplo, um libespeak-ng.so.
+#
+# Uso:
+#   scripts/check-licenses              # os dois (precisa do SDK e de um APK gerado: ./gradlew :lab:f0:assembleDebug)
+#   scripts/check-licenses --apk F      # só os nomes dentro de um arquivo (testes)
+# Limite: só vê nomes de arquivo. Código nativo ligado estaticamente dentro de outro .so não aparece, e a CI não gera o
+# APK de release (dele, só as dependências são conferidas).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+check_apk() { # apk -> 0 ok / 1 violação
+  local names hit
+  names="$(unzip -Z1 "$1")" || { echo "ERRO: não consegui ler $1" >&2; return 1; }
+  hit="$(awk 'NR == FNR { if ($0 !~ /^[[:space:]]*(#|$)/) bad[$1]; next }
+              { n = tolower($0); gsub(/[^a-z0-9]/, "", n); for (b in bad) if (index(n, b)) { print; break } }' \
+         "$ROOT/scripts/forbidden-components.txt" - <<<"$names")"
+  if [ -n "$hit" ]; then
+    while IFS= read -r f; do
+      echo "ERRO: $(basename "$1") contém $f: componente proibido em binário (AGENTS.md §3). Retire a dependência que o traz ou leve a decisão ao dono" >&2
+    done <<<"$hit"
+    return 1
+  fi
+  echo "OK: $(basename "$1"): nenhum dos $(wc -l <<<"$names") arquivos tem nome proibido"
+}
+
+if [ "${1:-}" = "--apk" ]; then check_apk "$2"; exit; fi
+[ $# -eq 0 ] || { echo "argumento desconhecido: $1" >&2; exit 2; }
+
+status=0
+(cd "$ROOT" && ./gradlew --console=plain checkLicenses) || status=1
+mapfile -t apks < <(find "$ROOT" -path '*/build/outputs/apk/*' -name '*.apk' | sort)
+[ "${#apks[@]}" -gt 0 ] || { echo "ERRO: nenhum APK encontrado (rode antes ./gradlew :lab:f0:assembleDebug)" >&2; exit 1; }
+for apk in "${apks[@]}"; do check_apk "$apk" || status=1; done
+exit "$status"

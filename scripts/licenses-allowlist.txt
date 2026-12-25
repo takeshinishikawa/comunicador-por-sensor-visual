@@ -1,0 +1,4 @@
+# Licenças permitidas em binário (AGENTS.md §3), lidas por gradle/licenses.gradle.kts.
+# Formato: <SPDX> | <nome exato que aparece no POM> (sem diferenciar maiúsculas; uma linha por grafia).
+# Só entra o que já está em uso. Licença ou grafia nova = decisão do dono, com registro em THIRD_PARTY.md.
+Apache-2.0 | The Apache Software License, Version 2.0

@@ -50,6 +50,13 @@ jobs:
           echo "Sem Android SDK (raiz build.jvm.gradle.kts):"
           env -u ANDROID_HOME -u ANDROID_SDK_ROOT scripts/test/build-rules-test.sh modulos
 
+      # Antes de publicar os APKs: licença proibida, ausente ou fora da lista não vira artefato.
+      - name: Licenças do que vai para o binário (debug e release) e nomes dentro do APK
+        run: scripts/check-licenses
+
+      - name: Licenças (violações plantadas)
+        run: scripts/test/build-rules-test.sh licencas
+
       # APK de debug do laboratório para o dono instalar nos aparelhos de teste (Fase 0), um por ABI (split no
       # lab/f0/build.gradle.kts). Principal: arm64-v8a (quase todo aparelho atual, inclusive os de teste). armeabi-v7a só
       # para aparelho de entrada que roda Android 32 bits. Assinados com a chave de debug do runner (muda a cada
