@@ -4,8 +4,10 @@
 participa, condições (distância, luz, postura) e critérios de parada: [`protocolo.md`](protocolo.md). Por que cada teste é
 assim: [`lab_notas.md`](lab_notas.md). Guia do código: [`lab/f0/AGENTS.md`](../../lab/f0/AGENTS.md).
 
-Todos os testes: celular num suporte, volume alto, rotação automática ligada. Nada da câmera é gravado: **os resultados
-ficam só na tela final. Fotografe ou anote antes de sair.** Diga também como apoiou o celular.
+Todos os testes: celular num suporte, volume alto, rotação automática ligada. Nada da câmera é gravado. **No teste guiado e no
+de piscada, os resultados ficam só na tela final: fotografe ou anote antes de sair.** Grade, benchmark e latência só viram
+arquivo se você tocar em **Exportar CSV**; a sessão longa grava sozinha um CSV, uma linha por minuto. Diga também como apoiou
+o celular.
 
 ## Instalar
 A CI publica um APK por ABI, guardado por 14 dias: `lab-f0-debug-apk-arm64-run<N>` (principal; quase todo aparelho atual) e
@@ -46,7 +48,8 @@ Depois, faça o teste guiado.
    vez no mesmo APK.
 3. **Preparação falada:** suporte, uns 45 cm (40 a 50), um pouco abaixo dos olhos, cabeça parada, só os olhos mexem.
 4. **Orientação da 1ª parte** (retrato = tela a 0°). Em outra orientação, avisa por voz (e lembra a cada 8 s, citando a
-   rotação automática) e espera; na certa, espera 1 s de rosto visível (a câmera reinicia ao girar). Sem rosto por 5 s, avisa.
+   rotação automática) e espera, sem limite de tempo; na certa, espera 1 s de rosto visível (a câmera reinicia ao girar), também
+   sem limite. Sem rosto por 5 s, avisa.
 5. **Calibração por voz:** olhar "sempre para fora do celular, bem longe da borda"; centro, cima, baixo, esquerda, direita,
    com "volte ao centro" entre um lado e outro. Faltou amostra → "de novo". Lado fraco na variante principal → refaz esse lado
    (até 2 vezes por lado); se continuar fraco, segue e o resumo mostra "fracos" das duas variantes. Coleta que falha recomeça
@@ -64,7 +67,7 @@ teste), seta grande na borda do lado pedido (cinza enquanto a voz fala, amarela 
 topo e botão grande **Pausar** (canto inferior esquerdo).
 
 - **Pausar** (ou ir para segundo plano) para a voz; **Continuar** recomeça o passo atual. Voltar (gesto) = pausar; na tela
-  inicial ou final, sai.
+  inicial ou final, sai. **Sair do teste** na pausa descarta tudo, até a parte já concluída.
 - **Qualquer giro** no meio da calibração ou do teste, inclusive 90° ↔ 270°, interrompe: aviso por voz, espera a orientação
   certa e refaz a calibração daquela parte (girou durante a pausa: o mesmo).
 - **"Sem voz":** a fala de uma etapa de coleta não saiu, e o roteiro pausou. A tela dá o passo a passo da voz do Google e o

@@ -26,16 +26,18 @@ CSV, bateria, PSS e térmica: `PerfExport`. Rotação: `DisplayRotation`.
   modo, resolução, rotação ou configuração do benchmark cancela a coleta, e a nova só liga depois que a anterior desligou por
   completo. A tela de voz é outra Activity, com fonte própria, ligada só pelo interruptor de carga.
 - **Coleta só com o app em 1º plano** (`STARTED`). Giro, troca de modo ou segundo plano no meio de um teste: a calibração se perde
-  (refaça), a piscada mostra o parcial, o benchmark diz "refaça", os roteiros guiados pausam ou refazem a parte.
+  (refaça), a piscada mostra o parcial, o benchmark diz "refaça". Nos roteiros guiados, segundo plano pausa e giro refaz a
+  parte; o que cada um perde ao sair: [`gaze/AGENTS.md`](../../gaze/AGENTS.md).
 - **Girar não recria a Activity** (`configChanges`, sem `screenOrientation`). A rotação vem de `DisplayListener`, que pega também
   90° ↔ 270°; a mudança de configuração não pega.
 - **Calibração guardada por rotação** (0°, 90°, 180°, 270°), a mesma nos modos padrão e leve. Com lado `FRACO` não é salva
   direto: a pessoa decide. A do teste guiado nunca é salva.
 - **Sem texto a ler durante a coleta guiada:** instrução por voz, resultado só no fim (o teste guiado tem bipe de acerto/erro; a
-  grade, não). Fala que cai em texto + bipe pausa o roteiro.
-- **Direção mostrada = variante principal:** blendshapes quando calibrados, senão só íris.
+  grade, não). Fala que cai em texto + bipe na coleta pausa o roteiro.
+- **Direção mostrada = variante principal:** blendshapes quando calibrados e presentes no quadro, senão só íris.
 - **Nada por quadro no painel** em benchmark, latência e grade: recompor a tela mexe na medida.
-- **Resolução nunca muda durante um teste;** os resumos mostram a pedida e a recebida (a câmera pode entregar outra).
+- **Resolução não muda durante um teste** (no benchmark, só de uma configuração para outra); os resumos mostram a pedida e a
+  recebida (a câmera pode entregar outra).
 - **Meta de falsos da piscada** só fica verde com ≥ 30 min efetivos somados em condições iguais (só em RAM).
 - O modo leve (320×240, teto 15 fps, CPU) **aproxima** um aparelho de entrada, não o substitui: nenhum número dele vale como E1.
 

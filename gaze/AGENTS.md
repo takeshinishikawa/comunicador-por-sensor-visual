@@ -20,23 +20,31 @@ se vê num arquivo só.
 | `DirectionAccuracyTrial`, `LongBlinkTrial` | contam acertos, erros e falsos dentro dos testes |
 
 ## Invariantes
-- **Duas variantes, mesmas amostras:** `BLENDSHAPES` e `IRIS_ONLY` são sempre colhidas, calibradas e pontuadas sobre os
-  mesmos quadros; nenhuma decide sozinha o início de um alvo.
+- **Duas variantes, mesmas amostras:** `BLENDSHAPES` e `IRIS_ONLY` são colhidas, calibradas e pontuadas sobre os mesmos
+  quadros; nenhuma decide sozinha o início de um alvo. Sem blendshapes na calibração, só a íris é pontuada e decide.
 - **Nenhum sinal bruto tem lado garantido** (depende do extrator, do espelhamento e da rotação): o lado vem da calibração.
   Só o normalizado tem sentido fixo: 0 no neutro, ±1 no extremo, > 0 = direita/cima.
 - **Uma calibração por rotação da tela** (o neutro muda com a posição da câmera); quem guarda escolhe pela rotação atual.
 - **Olhar para baixo abaixa a pálpebra e sobe `eyeBlink` sem ser piscada.** Com calibração, olho fechado é relativo ao
   neutro, e na piscada longa também ao BAIXO calibrado; limite fixo só sem essa referência.
-- **Ruído do neutro (MAD) é o piso:** lado calibrado com menos de 3 MAD não conta; a menos de 3 MAD do neutro é centro.
-- **Olho fechado congela** o estado do estimador (saída `UNKNOWN`); sem rosto ou sinal zera. Não confunda os dois.
+- **Ruído do neutro (MAD) é o piso:** lado calibrado com menos de 3 MAD não conta. "A menos de 3 MAD do neutro é centro"
+  vale só na `CenterStabilityPolicy` (início do alvo e diagnóstico do centro no teste guiado); direção, acerto e erro seguem
+  o sinal calibrado.
+- **Olho fechado congela** o estado do estimador (saída `UNKNOWN`) por até 300 ms; acima disso, ou sem rosto ou sinal, zera.
 - **Tempo da coleta = `tsNanos` dos quadros; tempo do roteiro = `Clock`.** As bases podem ser diferentes: só valem
   diferenças dentro de cada uma. Não entregar quadros pausa a coleta (é assim que se fala entre alvos da grade).
-- **Nunca colher durante a fala nem com texto novo na tela:** coleta só 200 ms depois do fim da fala; fala inaudível numa
-  etapa de coleta pausa (`NO_VOICE`).
-- **Nada fica preso:** toda espera e todo recomeço dos roteiros têm limite, e teste já feito nunca se perde. Giro na
-  calibração ou no teste (inclusive 90° ↔ 270°) refaz a calibração da parte.
+- **Os roteiros nunca colhem durante a fala nem com texto novo na tela:** coleta só 200 ms depois do fim da fala (30 s sem o
+  aviso do fim contam como fim). Fala inaudível pausa (`NO_VOICE`): no guiado, só nas etapas de coleta; na grade, em todas.
+- **A grade não fica presa esperando** (`GridTestProtocol`): a espera por retrato e rosto tem limite (45 s; 20 s com o teste feito),
+  câmera parada pausa e, com os 24 alvos prontos, sair na pausa mostra o resultado (`endEarly`).
+- **O teste guiado pode ficar preso e perder resultado** (`GuidedOrientationProtocol`): a espera por orientação e rosto **não
+  tem limite** (só lembra a cada 8 s), câmera parada não pausa nem avisa, e sair na pausa descarta tudo, até a parte
+  pronta (o resumo só aparece em `FINISHED`).
+- **Recomeços:** calibração que falha tem teto (guiado 3×, grade 1×); giro e pausa, não. Giro na calibração ou no teste
+  (inclusive 90° ↔ 270°) refaz a calibração da parte; na grade com o teste feito, só a deriva.
 - Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.
-- **Só agregados e contadores em RAM.** Nada daqui grava; quem grava calibração é o lab.
+- **Nada daqui grava.** Amostras e pose por quadro ficam só em RAM, até virar mediana; saem só agregados. Quem grava calibração
+  é o lab.
 
 ## Regras
 - Depende só de `:core`. Aritmética pura, sem alocação por amostra no caminho quente. Uma thread por vez em cada objeto.
