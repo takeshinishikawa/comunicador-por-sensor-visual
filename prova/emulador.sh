@@ -4,6 +4,7 @@ set -uo pipefail
 V="$1"; APK="$2"; O="$3"; PKG=io.github.takeshinishikawa.comunicador.lab.f0
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 CT="$(dirname "$(find "$ANDROID_HOME/cmdline-tools" -name avdmanager | head -1)")"
+export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 IMG='system-images;android-34;default;x86_64'
 (yes || true) | "$CT/sdkmanager" --install emulator platform-tools "$IMG" > "$O/sdk.log" 2>&1; tail -2 "$O/sdk.log"
 echo no | "$CT/avdmanager" create avd -n p -k "$IMG" -d pixel_5 --force

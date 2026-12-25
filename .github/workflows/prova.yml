@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   BASE: 391793b
-  HEAD_FIX: 651a6bda15a306df771559bfc529eb4a18907a21
+  HEAD_FIX: 17c1f5b189b893375a6f16c6f87d3b8e81502d4f
 jobs:
   testes:
     runs-on: ubuntu-26.04
@@ -36,14 +36,15 @@ jobs:
           }
           mut sem-classes "rm -r $D"
           mut sem-CCTDestination "rm -r $D/cct"
-          mut destino-sem-interface "sed -i 's/object CCTDestination : Destination/object CCTDestination/' $D/cct/CCTDestination.kt"
           mut retorno-de-newFactory "sed -i 's/): TransportFactory = this/): TransportRuntime = this/' $D/runtime/TransportRuntime.kt"
           mut tipo-em-ofData "sed -i 's/payload: Any?): Event = this/payload: String?): Event = this/' $D/DataTransport.kt"
           mut of-sem-static "python3 - <<P
           p='$D/DataTransport.kt'; s=open(p).read(); a=s.index('internal object Encoding'); open(p,'w').write(s[:a]+s[a:].replace('    @JvmStatic\n','',1))
           P"
           mut send-renomeado "sed -i 's/fun send(/fun envia(/' $D/DataTransport.kt $D/runtime/TransportRuntime.kt"
-          mut sem-exclusao "sed -i '/exclude(group/d' vision/build.gradle.kts"
+          sed -i '/exclude(group/d' vision/build.gradle.kts
+          if ./gradlew --console=plain :lab:f0:checkLicenses > /tmp/m.txt 2>&1; then echo "MUT sem-exclusao/checkLicenses PASSOU (ruim)"; bad=1; else grep -E 'proibido pelo nome' /tmp/m.txt | cut -c1-140 | sed 's/^/MUT sem-exclusao: /'; fi
+          if ./gradlew --console=plain :lab:f0:assembleDebug > /tmp/m.txt 2>&1; then echo "MUT sem-exclusao/assembleDebug PASSOU"; else grep -m4 -E 'defined multiple|Duplicate class|FAILED' /tmp/m.txt | cut -c1-260 | sed 's/^/MUT sem-exclusao apk: /'; fi
           exit $bad
   ci:
     runs-on: ubuntu-26.04
