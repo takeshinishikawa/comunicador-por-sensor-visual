@@ -31,6 +31,10 @@ import kotlin.random.Random
  * acertaram ou deu o tempo (assim nenhuma variante tem o alvo cortado pela outra). Sem [scoreBlendshapes], a variante
  * de blendshapes não é acompanhada em nada (nem no centro estável).
  *
+ * **Teste de movimento** ([scoreCompensated]): cada variante é lida também com compensação de pose, nos mesmos quadros e com
+ * as mesmas regras (até 4 leituras). Com [Config.checkBeforeTarget], cada leitura é conferida no centro estável, **antes** de
+ * o alvo ser anunciado: a que já estava na direção pedida não acerta esse alvo (um neutro deslocado acertaria sozinho).
+ *
  * Tempo pelos `tsNanos` dos quadros; só contadores em RAM, nada é gravado. Uma thread por vez.
  */
 class DirectionAccuracyTrial(
@@ -38,6 +42,8 @@ class DirectionAccuracyTrial(
     /** Pontua a variante com blendshapes (falso quando não há calibração dela). */
     val scoreBlendshapes: Boolean,
     private val config: Config = Config(),
+    /** Pontua também a leitura com compensação de pose de cada variante (passada em [onFrame]). */
+    val scoreCompensated: Boolean = false,
 ) {
     data class Config(
         val perDirection: Int = 5,
@@ -55,6 +61,11 @@ class DirectionAccuracyTrial(
         val pauseForCenterPrompt: Boolean = false,
         /** Para em [Phase.CUE] antes de cada alvo até [beginTargetAfterCue] (o lado é falado antes do tempo correr). */
         val pauseBeforeTarget: Boolean = false,
+        /**
+         * Confere cada leitura no centro estável antes do alvo: conta as direções falsas ([VariantResult.falseCenter]) e não
+         * dá acerto a quem já estava na direção pedida ([VariantResult.alreadyThere]).
+         */
+        val checkBeforeTarget: Boolean = false,
     ) {
         init {
             require(perDirection >= 1) { "perDirection deve ser ≥ 1" }
@@ -88,6 +99,12 @@ class DirectionAccuracyTrial(
         val errorsByDirection: Map<Direction, Int>,
         val errorsTowards: Map<Direction, Int>,
         val planned: Int = total,
+        /** Leitura com compensação de pose ([scoreCompensated]). */
+        val compensated: Boolean = false,
+        /** Alvos válidos em que a leitura deu alguma direção no centro estável, antes do alvo ([Config.checkBeforeTarget]). */
+        val falseCenter: Int = 0,
+        /** Desses, os em que a direção falsa era a pedida: contam como não acerto. */
+        val alreadyThere: Int = 0,
     ) {
         val hitRate: Double get() = if (total == 0) Double.NaN else hits.toDouble() / total
 
@@ -130,26 +147,39 @@ class DirectionAccuracyTrial(
     private var phaseStartNanos = NONE
     private var centerRunStart = NONE
 
-    // Estado por variante (0 = blendshapes, 1 = só íris) no alvo atual.
-    private val runStart = LongArray(2) { NONE }
-    private val hitAt = LongArray(2) { NONE }
-    private val wrongDir = arrayOfNulls<Direction>(2)
-    private val wrongRunStart = LongArray(2) { NONE }
-    private val errorTowards = arrayOfNulls<Direction>(2)
+    // Leituras: 0 = blendshapes, 1 = só íris, 2 e 3 = as mesmas com compensação. Só as pontuadas são acompanhadas.
+    private val readings: IntArray = (0 until READINGS)
+        .filter { (it % 2 == 1 || scoreBlendshapes) && (it < 2 || scoreCompensated) }.toIntArray()
+    private val latest = Array(READINGS) { Direction.UNKNOWN }
 
-    // Acumuladores por variante e direção.
-    private val hits = Array(2) { IntArray(DIRECTIONS.size) }
-    private val errors = Array(2) { IntArray(DIRECTIONS.size) }
-    private val towards = Array(2) { IntArray(DIRECTIONS.size) }
+    // Estado por leitura no alvo atual.
+    private val runStart = LongArray(READINGS) { NONE }
+    private val hitAt = LongArray(READINGS) { NONE }
+    private val wrongDir = arrayOfNulls<Direction>(READINGS)
+    private val wrongRunStart = LongArray(READINGS) { NONE }
+    private val errorTowards = arrayOfNulls<Direction>(READINGS)
+
+    /** Direções lidas no centro estável antes do alvo, um bit por direção de [DIRECTIONS]. */
+    private val before = IntArray(READINGS)
+
+    // Acumuladores por leitura e direção.
+    private val hits = Array(READINGS) { IntArray(DIRECTIONS.size) }
+    private val errors = Array(READINGS) { IntArray(DIRECTIONS.size) }
+    private val towards = Array(READINGS) { IntArray(DIRECTIONS.size) }
+    private val falseCenters = IntArray(READINGS)
+    private val alreadyThere = IntArray(READINGS)
     private val totals = IntArray(DIRECTIONS.size)
     private val discards = IntArray(DIRECTIONS.size)
-    private val lastHit = BooleanArray(2)
+    private val lastHit = BooleanArray(READINGS)
 
     /** Descartados por direção do alvo. */
     val discardedByDirection: Map<Direction, Int> get() = byDirection(discards)
 
     /** Se a [variant] acertou o último alvo terminado (para o bipe de acerto/erro). */
     fun lastHit(variant: SignalVariant): Boolean = lastHit[if (variant == SignalVariant.BLENDSHAPES) 0 else 1]
+
+    /** Se alguma leitura acertou o último alvo terminado. */
+    val anyLastHit: Boolean get() = readings.any { lastHit[it] }
 
     /** Recomeça o alvo atual pelo descanso (pausa ou interrupção): nada dele é contado. */
     fun restartCurrentTarget() {
@@ -176,23 +206,34 @@ class DirectionAccuracyTrial(
         resetTargetTracking()
     }
 
-    private val timeSumMillis = LongArray(2)
+    private val timeSumMillis = LongArray(READINGS)
 
     /**
      * Um quadro: direção calibrada de cada variante (a de blendshapes é ignorada se [scoreBlendshapes] for falso) e,
      * opcionalmente, se o olhar está no centro ([centered]; `null` = CENTRO em todas as variantes pontuadas).
+     * [compensatedBlendshapes] e [compensatedIrisOnly] só contam com [scoreCompensated].
      */
-    fun onFrame(tsNanos: Long, blendshapes: Direction, irisOnly: Direction, centered: Boolean? = null) {
+    fun onFrame(
+        tsNanos: Long,
+        blendshapes: Direction,
+        irisOnly: Direction,
+        centered: Boolean? = null,
+        compensatedBlendshapes: Direction = Direction.UNKNOWN,
+        compensatedIrisOnly: Direction = Direction.UNKNOWN,
+    ) {
         if (phase == Phase.DONE || phase == Phase.HOLD || phase == Phase.CUE) return
         if (phaseStartNanos == NONE) phaseStartNanos = tsNanos
         val elapsedMillis = (tsNanos - phaseStartNanos) / 1_000_000L
+        latest[0] = blendshapes
+        latest[1] = irisOnly
+        latest[2] = compensatedBlendshapes
+        latest[3] = compensatedIrisOnly
         when (phase) {
             Phase.REST -> onRestFrame(tsNanos, elapsedMillis, blendshapes, irisOnly, centered)
             Phase.TARGET -> {
-                if (scoreBlendshapes) track(0, tsNanos, blendshapes)
-                track(1, tsNanos, irisOnly)
-                val allHit = (!scoreBlendshapes || hitAt[0] != NONE) && hitAt[1] != NONE
-                if (allHit || elapsedMillis >= config.timeoutMillis) finishTarget()
+                for (v in readings) track(v, tsNanos, latest[v])
+                val allSettled = readings.all { hitAt[it] != NONE || wasAlreadyThere(it) }
+                if (allSettled || elapsedMillis >= config.timeoutMillis) finishTarget()
             }
             Phase.DONE, Phase.HOLD, Phase.CUE -> Unit
         }
@@ -205,6 +246,13 @@ class DirectionAccuracyTrial(
             centerRunStart = NONE
         } else if (centerRunStart == NONE) {
             centerRunStart = ts
+            before.fill(0)
+        }
+        if (config.checkBeforeTarget && centered) {
+            for (v in readings) {
+                val d = DIRECTIONS.indexOf(latest[v])
+                if (d >= 0) before[v] = before[v] or (1 shl d)
+            }
         }
         val rest = if (index == 0) config.firstRestMillis else config.restMillis
         val centerStable = centerRunStart != NONE && (ts - centerRunStart) / 1_000_000L >= config.centerHoldMillis
@@ -215,7 +263,7 @@ class DirectionAccuracyTrial(
                 phaseStartNanos = NONE
                 centerRunStart = NONE
             } else {
-                startTarget(ts, blendshapes, irisOnly)
+                startTarget(ts)
             }
             elapsedMillis >= rest + config.maxCenterWaitMillis -> {
                 awaitingCenter = false
@@ -237,12 +285,13 @@ class DirectionAccuracyTrial(
         }
     }
 
-    private fun startTarget(ts: Long, blendshapes: Direction, irisOnly: Direction) {
+    private fun wasAlreadyThere(v: Int): Boolean = before[v] and (1 shl DIRECTIONS.indexOf(targets[index])) != 0
+
+    private fun startTarget(ts: Long) {
         phase = Phase.TARGET
         phaseStartNanos = ts
         resetTargetTracking()
-        if (scoreBlendshapes) track(0, ts, blendshapes)
-        track(1, ts, irisOnly)
+        for (v in readings) track(v, ts, latest[v])
     }
 
     private fun resetTargetTracking() {
@@ -262,7 +311,7 @@ class DirectionAccuracyTrial(
             wrongDir[v] = null
             wrongRunStart[v] = NONE
             if (runStart[v] == NONE) runStart[v] = ts
-            if ((ts - runStart[v]) / 1_000_000L >= config.holdMillis) hitAt[v] = ts
+            if ((ts - runStart[v]) / 1_000_000L >= config.holdMillis && !wasAlreadyThere(v)) hitAt[v] = ts
             return
         }
         runStart[v] = NONE
@@ -281,8 +330,9 @@ class DirectionAccuracyTrial(
     private fun finishTarget() {
         val di = DIRECTIONS.indexOf(targets[index])
         totals[di]++
-        for (v in 0..1) {
-            if (v == 0 && !scoreBlendshapes) continue
+        for (v in readings) {
+            if (before[v] != 0) falseCenters[v]++
+            if (wasAlreadyThere(v)) alreadyThere[v]++
             if (hitAt[v] != NONE) {
                 hits[v][di]++
                 timeSumMillis[v] += (hitAt[v] - phaseStartNanos) / 1_000_000L
@@ -308,11 +358,10 @@ class DirectionAccuracyTrial(
     }
 
     /** Resultados por variante pontuada (parciais enquanto não terminar); descartados fora do total. */
-    fun results(): List<VariantResult> = variants.map { variant ->
-        val v = if (variant == SignalVariant.BLENDSHAPES) 0 else 1
+    fun results(): List<VariantResult> = readings.map { v ->
         val totalHits = hits[v].sum()
         VariantResult(
-            variant = variant,
+            variant = if (v % 2 == 0) SignalVariant.BLENDSHAPES else SignalVariant.IRIS_ONLY,
             hits = totalHits,
             total = totals.sum(),
             hitsByDirection = byDirection(hits[v]),
@@ -322,6 +371,9 @@ class DirectionAccuracyTrial(
             errorsByDirection = byDirection(errors[v]),
             errorsTowards = byDirection(towards[v]),
             planned = targets.size,
+            compensated = v >= 2,
+            falseCenter = falseCenters[v],
+            alreadyThere = alreadyThere[v],
         )
     }
 
@@ -331,6 +383,7 @@ class DirectionAccuracyTrial(
     companion object {
         val DIRECTIONS: List<Direction> = listOf(Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT)
         private const val NONE = Long.MIN_VALUE
+        private const val READINGS = 4
         private const val MAX_SHUFFLE_ATTEMPTS = 10_000
 
         /**

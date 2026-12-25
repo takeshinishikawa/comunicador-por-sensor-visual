@@ -63,6 +63,13 @@ a íris quando r ≠ d. `eyeLook*` segue `G − H`.
 (r ≈ 1,0 cm): valores usuais de óptica do olho, **não conferidos na fonte**. O recuo d é o mais incerto (0,3 a 1 cm); o ganho
 da cabeça na íris (0,20/rad) usa ~0,5 cm. O teste de movimento no aparelho (TK-221) compara previsto × medido e ajusta.
 
+**Teste de movimento (TK-221, `MovementTestProtocolTest`, linhas `MOVIMENTO`):** o roteiro inteiro com 12 pessoas do `EyeScene` em
+retrato, acertos sem → com (as duas variantes, de 288): parado 288 → 288, queixo 8° abaixo 213 → 287, celular 10 cm ao lado 60
+→ 277, 20 cm mais longe 272 → 276; centro medido × previsto 0,58 × 0,63 (queixo) e 1,04 × 1,11 (ao lado). Parado, ~4% dos alvos
+já têm direção falsa no centro pela regra do teste (uma leitura em qualquer quadro do olhar parado): compare as etapas com isso, não
+com zero. "Meio palmo" ao lado porque com 20 cm a 45 cm (24°) o rosto passa da borda do quadro em retrato (campo de 48–68°).
+O teste não sabe se a pessoa olhava mesmo para o centro: olhar parado em outro lugar conta como direção falsa nas quatro leituras.
+
 **Fora:** inclinação para o ombro (roll) e o ângulo dos extremos, que também encolhe com a distância.
 
 ## Piscada longa (TK-035/036, `LongBlinkDetectorTest`)

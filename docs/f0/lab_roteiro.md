@@ -4,8 +4,8 @@
 participa, condições (distância, luz, postura) e critérios de parada: [`protocolo.md`](protocolo.md). Por que cada teste é
 assim: [`lab_notas.md`](lab_notas.md). Guia do código: [`lab/f0/AGENTS.md`](../../lab/f0/AGENTS.md).
 
-Todos os testes: celular num suporte, volume alto, rotação automática ligada. Nada da câmera é gravado. **No teste guiado e no
-de piscada, os resultados ficam só na tela final: fotografe ou anote antes de sair.** Grade, benchmark e latência só viram
+Todos os testes: celular num suporte, volume alto, rotação automática ligada. Nada da câmera é gravado. **Nos testes guiado, de
+movimento e de piscada, os resultados ficam só na tela final: fotografe ou anote antes de sair.** Grade, benchmark e latência só viram
 arquivo se você tocar em **Exportar CSV**; a sessão longa grava sozinha um CSV, uma linha por minuto. Diga também como apoiou
 o celular.
 
@@ -90,6 +90,19 @@ topo e botão grande **Pausar** (canto inferior esquerdo).
 - a linha "TERMINOU ANTES", se houver; interrupções/pausas, lados refeitos, fracos de cada variante, recomeços;
 - **medianas de `headZ` (cm), yaw e pitch**; qual horizontal a variante blend usou e as amplitudes da calibração;
 - fps/p50/p95 e modo/resolução; uma vez, a ficha do aparelho.
+
+## Teste de movimento (botão Teste de movimento, TK-221)
+Mede as direções parado e depois de mover, **sem recalibrar**, com e sem compensação nos mesmos quadros. ~4 min, tudo por voz,
+na orientação em que o celular estiver.
+1. Celular num suporte que deslize na mesa, a ~40 cm. Toque em **Começar** e siga a voz: calibração e 12 pedidos parado.
+2. Três movimentos, cada um com 12 pedidos: abaixar um pouco o queixo; voltar a cabeça e empurrar o celular **meio palmo** para o
+   lado; voltar o celular ao meio e afastá-lo um palmo. O teste espera você parar (até 10 s) e mede como estiver.
+3. **Fotografe o resumo**: por etapa, acerto e direção falsa no centro (sem → com compensação), quanto mudaram distância, ângulos
+   e posição do rosto, e o deslocamento do centro medido | previsto.
+
+"Movimento não percebido" = a espera acabou sem ver o movimento parar: confira os números de "mudou". Pausa e sair na pausa como
+no teste guiado. Giro depois da 1ª medida: volte à posição de antes e a etapa é repetida; em 60 s sem voltar, acaba com as
+etapas prontas. **Uma sessão de uma pessoa não decide o ganho nem o limite.**
 
 ## Teste da grade 3×4 (botão Teste da grade, TK-064)
 Em **retrato**, por voz, **~1 min e meio** (75 s de pontos + ~15 s de fala a 1,3×). Uma regra só: "a cada bipe acende um

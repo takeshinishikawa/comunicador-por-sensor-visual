@@ -434,6 +434,13 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = {
                         notice = null
+                        guided?.close()
+                        guided = GuidedSession(context, scope, rotation, screenLongSideCm(view)) { perfSnapshot() }
+                        mode = LabMode.GUIDED
+                    }) { Text("Teste de movimento") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = {
+                        notice = null
                         grid?.close()
                         grid = GridSession(context, scope, rotation) { perfSnapshot() }
                         mode = LabMode.GRID
