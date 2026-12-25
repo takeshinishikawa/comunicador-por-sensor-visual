@@ -41,9 +41,12 @@ no aparelho.** Cada célula é "acerto % / tempo em direção falsa olhando o ce
 | celular 20 cm mais longe | 97/0 → 98/0 | 88/2 → 92/0 | 95/0 → 98/0 | 88/2 → 88/2 |
 | celular 10 cm mais perto | 100/0 → 100/0 | 100/2 → 100/1 | 100/1 → 100/0 | 100/2 → 100/2 |
 
-- **Onde piora:** celular inclinado 12° no lugar. Não há o que corrigir, e o erro de escala da pose e do campo da câmera vira
-  uma correção pequena. **Só com ângulo e distância** (sem `faceX`/`faceY`) esse caso iria a 55–100% de direção falsa: por isso
-  a posição do rosto é guardada.
+- **Onde piora:** celular inclinado no lugar. Não há o que corrigir, e o erro de escala da pose e do campo da câmera vira
+  correção falsa: pequena a 12° (até ~2 pontos), já ~20% do tempo em direção falsa no centro a 20° (blend).
+  **Só com ângulo e distância** (sem `faceX`/`faceY`) o caso de 12° iria a 55–100%: por isso a posição do rosto é guardada.
+- **Cabeça tombada para o ombro já ao calibrar** (comum em quem está deitado de lado): a conta mistura eixos da imagem com
+  eixos da cabeça. Com o celular inclinado 12° no lugar, blend em retrato, o tempo em direção falsa vai de 0 a 19% (20° de
+  tombo) e de 0 a 67% (30°); a 10°, nada relevante. Nos movimentos que já estragavam a leitura, ainda ajuda até 30°.
 - **Distância** quase não estraga a leitura no modelo, então quase não há ganho a mostrar.
 - **Ganho errado** (correção inteira multiplicada, nas duas variantes; tempo em direção falsa em retrato, sem → ×0,5 → ×1 →
   ×1,5 → ×2 → ×3): celular 5 cm ao lado, blend 96 → 45 → 4 → 10 → 35 → 60, íris 44 → 17 → 5 → 17 → 48 → 89. Metade ajuda em
@@ -62,6 +65,13 @@ a íris quando r ≠ d. `eyeLook*` segue `G − H`.
 (`canonical_face_model.obj`, pontos 33, 133, 159, 145). Centro de rotação ~1,35 cm atrás da córnea e íris ~0,35 cm atrás dela
 (r ≈ 1,0 cm): valores usuais de óptica do olho, **não conferidos na fonte**. O recuo d é o mais incerto (0,3 a 1 cm); o ganho
 da cabeça na íris (0,20/rad) usa ~0,5 cm. O teste de movimento no aparelho (TK-221) compara previsto × medido e ajusta.
+
+**Teste de movimento (TK-221, `MovementTestProtocolTest`, linhas `MOVIMENTO`):** o roteiro inteiro com 12 pessoas do `EyeScene` em
+retrato, acertos sem → com (as duas variantes, de 288): parado 288 → 288, queixo 8° abaixo 213 → 287, celular 10 cm ao lado 60
+→ 277, 20 cm mais longe 272 → 276; centro medido × previsto 0,58 × 0,63 (queixo) e 1,04 × 1,11 (ao lado). Parado, ~4% dos alvos
+já têm direção falsa no centro pela regra do teste (uma leitura em qualquer quadro do olhar parado): compare as etapas com isso, não
+com zero. "Meio palmo" ao lado porque com 20 cm a 45 cm (24°) o rosto passa da borda do quadro em retrato (campo de 48–68°).
+O teste não sabe se a pessoa olhava mesmo para o centro: olhar parado em outro lugar conta como direção falsa nas quatro leituras.
 
 **Fora:** inclinação para o ombro (roll) e o ângulo dos extremos, que também encolhe com a distância.
 

@@ -18,6 +18,7 @@ se vê num arquivo só.
 | `GridCalibrationCollector` → `GridRegression.fitBoth` → `CalibrationModel` | medianas por alvo → `predict` → `ScreenPoint` em cm (não limitado à tela) ou `null`; `DriftCorrection` só translada |
 | `GridScore`, `GridCriteria` | acerto por célula e critérios da Fase 0 da grade |
 | `GuidedOrientationProtocol` (retrato × paisagem), `GridTestProtocol` (grade) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`GridTestOutput` |
+| `MovementPlan` → `GuidedOrientationProtocol(movement = …)` | teste de movimento no mesmo roteiro: uma calibração, a medida parada e uma por movimento; um `OrientationResult.movement` por etapa (4 leituras, deslocamento do centro medido × previsto) |
 | `DirectionAccuracyTrial`, `LongBlinkTrial` | contam acertos, erros e falsos dentro dos testes |
 
 ## Invariantes
@@ -34,14 +35,18 @@ se vê num arquivo só.
 - **Olho fechado congela** o estado do estimador (saída `UNKNOWN`) por até 300 ms; acima disso, ou sem rosto ou sinal, zera.
 - **A calibração guarda 5 números da pose do neutro** (`neutralPose`: yaw, pitch, z, `faceX`, `faceY`), nada mais do rosto.
   Sem eles, ou com a compensação desligada, a saída é idêntica à de antes. Os testes guiado e da grade rodam sem ela.
+- **Teste de movimento não compara com o neutro:** o alvo começa com o olhar *parado* (`StillGaze`), igual nas 4 leituras; quem
+  já lia a direção pedida antes do alvo não acerta. A espera pelo movimento tem limite (10 s) e giro depois da 1ª medida
+  repete a etapa com a mesma calibração, só na rotação dela.
 - **Tempo da coleta = `tsNanos` dos quadros; tempo do roteiro = `Clock`.** As bases podem ser diferentes: só valem
   diferenças dentro de cada uma. Não entregar quadros pausa a coleta (é assim que se fala entre alvos da grade).
 - **Os roteiros nunca colhem durante a fala nem com texto novo na tela:** coleta só 200 ms depois do fim da fala (30 s sem o
   aviso do fim contam como fim). Fala inaudível pausa (`NO_VOICE`): no guiado, só nas etapas de coleta; na grade, em todas.
 - **Os roteiros não ficam presos nem perdem o que já está pronto:** a espera por orientação e rosto tem limite (guiado 60 s;
   grade 45 s, 20 s com o teste feito), 3 s sem quadros na coleta pausam (`NO_FRAMES`; o guiado também avisa por voz) e sair na
-  pausa mostra o resultado (`endEarly`: guiado com 1 parte pronta, grade com os 24 alvos).
-- **Recomeços:** calibração que falha tem teto (guiado 3×, grade 1×); giro e pausa, não. Giro na calibração ou no teste
+  pausa mostra o resultado (`endEarly`: guiado com 1 parte ou etapa pronta, grade com os 24 alvos).
+- **Recomeços:** calibração que falha tem teto (guiado 3×, grade 1×); giro e pausa, não. Pausa numa etapa de movimento repete
+  o pedido e a etapa inteira, com a mesma calibração. Giro na calibração ou no teste
   (inclusive 90° ↔ 270°) refaz a calibração da parte; na grade com o teste feito, só a deriva.
 - Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.
 - **Nada daqui grava.** Amostras e pose por quadro ficam só em RAM, até virar mediana; saem só agregados. Quem grava calibração
