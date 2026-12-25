@@ -216,6 +216,51 @@ class GridTestProtocolTest {
     }
 
     @Test
+    fun failedPointIsForgottenWhenTheRestartCalibrates() {
+        fun failsOnlyTheFirstTime(): Harness {
+            var h: Harness? = null
+            h = Harness(noFace = { it.step == GridTestProtocol.Step.CALIBRATION && GridPrompt.CALIBRATION_RESTART !in h!!.out.prompts })
+            return h
+        }
+        val recovered = failsOnlyTheFirstTime().finish()
+        assertEquals(1, recovered.calibrationRestarts)
+        assertEquals(24, recovered.models.first().trial.measured)
+        assertNull(recovered.failedPoint)
+
+        // Calibrou no recomeço e o teste foi abandonado depois: sem medida, mas não por causa daquele ponto.
+        val h = failsOnlyTheFirstTime()
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GridTestProtocol.Step.TRIAL }
+        h.protocol.onRotation(90)
+        h.runUntil(maxSeconds = 60) { h.protocol.step == GridTestProtocol.Step.FINISHED }
+        val abandoned = assertNotNull(h.protocol.result)
+        assertTrue(abandoned.models.isEmpty())
+        assertNull(abandoned.failedPoint)
+    }
+
+    @Test
+    fun failedPointIsTheOneOfTheLastAttemptWhenCalibrationGivesUp() {
+        // 1ª tentativa cai no centro; a 2ª, no 4º ponto.
+        val fourth = GridLayouts.ninePoints()[3]
+        var h: Harness? = null
+        h = Harness(noFace = {
+            val failing = if (GridPrompt.CALIBRATION_RESTART in h!!.out.prompts) fourth else GridTarget(0.5f, 0.5f)
+            it.step == GridTestProtocol.Step.CALIBRATION && it.displayTarget == failing
+        })
+        val twice = h.finish()
+        assertEquals(GridPrompt.CALIBRATION_GAVE_UP, h.out.prompts.last())
+        assertTrue(twice.models.isEmpty())
+        assertEquals(fourth, twice.failedPoint)
+
+        // Falhou uma vez e o rosto não voltou para o recomeço: também é falha de vez, e o ponto é o da única tentativa.
+        var g: Harness? = null
+        g = Harness(noFace = { it.step == GridTestProtocol.Step.CALIBRATION || GridPrompt.CALIBRATION_RESTART in g!!.out.prompts })
+        val once = g.finish()
+        assertEquals(GridPrompt.CALIBRATION_GAVE_UP, g.out.prompts.last())
+        assertEquals(GridTarget(0.5f, 0.5f), once.failedPoint)
+    }
+
+    @Test
     fun losingTheEyesInTheTrialEndsItWithPartialResults() {
         var h: Harness? = null
         h = Harness(noFace = { it.step == GridTestProtocol.Step.TRIAL && h!!.out.beeps.size > 9 + 10 })
