@@ -23,8 +23,11 @@ sealed interface AppEffect {
     data class SaveSettings(val settings: AppSettings) : AppEffect
 }
 
-/** Orientação por voz à pessoa; o texto é de quem executa. */
+/** Aviso sonoro à pessoa (voz ou som curto); o texto e o som são de quem executa. */
 enum class CueKind {
     /** "Olhe para o meio da tela": o olhar está há tempo demais sem passar pelo centro. */
     LOOK_AT_CENTER,
+
+    /** Som curto: o olhar escolheu algo que não fala sozinho (abriu um grupo, voltou, mudou de tela). */
+    SELECTED,
 }
