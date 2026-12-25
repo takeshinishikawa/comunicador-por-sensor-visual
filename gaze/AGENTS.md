@@ -35,11 +35,9 @@ se vê num arquivo só.
   diferenças dentro de cada uma. Não entregar quadros pausa a coleta (é assim que se fala entre alvos da grade).
 - **Os roteiros nunca colhem durante a fala nem com texto novo na tela:** coleta só 200 ms depois do fim da fala (30 s sem o
   aviso do fim contam como fim). Fala inaudível pausa (`NO_VOICE`): no guiado, só nas etapas de coleta; na grade, em todas.
-- **A grade não fica presa esperando** (`GridTestProtocol`): a espera por retrato e rosto tem limite (45 s; 20 s com o teste feito),
-  câmera parada pausa e, com os 24 alvos prontos, sair na pausa mostra o resultado (`endEarly`).
-- **O teste guiado pode ficar preso e perder resultado** (`GuidedOrientationProtocol`): a espera por orientação e rosto **não
-  tem limite** (só lembra a cada 8 s), câmera parada não pausa nem avisa, e sair na pausa descarta tudo, até a parte
-  pronta (o resumo só aparece em `FINISHED`).
+- **Os roteiros não ficam presos nem perdem o que já está pronto:** a espera por orientação e rosto tem limite (guiado 60 s;
+  grade 45 s, 20 s com o teste feito), 3 s sem quadros na coleta pausam (`NO_FRAMES`; o guiado também avisa por voz) e sair na
+  pausa mostra o resultado (`endEarly`: guiado com 1 parte pronta, grade com os 24 alvos).
 - **Recomeços:** calibração que falha tem teto (guiado 3×, grade 1×); giro e pausa, não. Giro na calibração ou no teste
   (inclusive 90° ↔ 270°) refaz a calibração da parte; na grade com o teste feito, só a deriva.
 - Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.

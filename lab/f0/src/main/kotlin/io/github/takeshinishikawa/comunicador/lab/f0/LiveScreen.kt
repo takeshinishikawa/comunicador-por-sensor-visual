@@ -55,6 +55,7 @@ import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
 import io.github.takeshinishikawa.comunicador.gaze.DirectionSignals
 import io.github.takeshinishikawa.comunicador.gaze.GridTestProtocol
+import io.github.takeshinishikawa.comunicador.gaze.GuidedOrientationProtocol
 import io.github.takeshinishikawa.comunicador.gaze.HorizontalSource
 import io.github.takeshinishikawa.comunicador.gaze.LongBlinkTrial
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
@@ -367,7 +368,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                 }
             } catch (e: FeatureSourceException) {
                 failure = "Falha: ${e.code.name} (${e.code.code})"
-                grid?.pause(GridTestProtocol.PauseReason.NO_FRAMES) // a tela da grade cobre o painel: sem isto a falha ficaria invisível
+                // As telas dos testes cobrem o painel: sem isto a falha ficaria invisível.
+                guided?.pause(GuidedOrientationProtocol.PauseReason.NO_FRAMES)
+                grid?.pause(GridTestProtocol.PauseReason.NO_FRAMES)
             } finally {
                 collectionProbe.onCollectionEnd()
             }

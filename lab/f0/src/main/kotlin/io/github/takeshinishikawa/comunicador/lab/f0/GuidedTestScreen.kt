@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,8 +69,9 @@ internal data class GuidedUi(
     val orientation: TestOrientation = TestOrientation.PORTRAIT,
     val rotation: Int = 0,
     val progress: Float = 0f,
-    /** Pausado porque a fala caiu em texto + bipe. */
-    val noVoice: Boolean = false,
+    val pauseReason: GuidedOrientationProtocol.PauseReason? = null,
+    /** Só no fim: por que acabou com parte por fazer. */
+    val endReason: GuidedOrientationProtocol.EndReason? = null,
 )
 
 /**
@@ -120,8 +122,8 @@ internal class GuidedSession(
         refresh()
     }
 
-    fun pause() {
-        protocol.pause()
+    fun pause(reason: GuidedOrientationProtocol.PauseReason = GuidedOrientationProtocol.PauseReason.USER) {
+        protocol.pause(reason)
         refresh()
     }
 
@@ -136,6 +138,14 @@ internal class GuidedSession(
         }
         protocol.resume()
         refresh()
+    }
+
+    /** Sair na pausa: com uma parte pronta, mostra o resumo; devolve `false` se não há nada a guardar. */
+    fun endEarly(): Boolean {
+        if (results.isEmpty()) return false
+        protocol.endEarly()
+        refresh()
+        return true
     }
 
     override fun say(id: Int, prompt: GuidedPrompt) = voice.say(promptText(prompt)) { audible ->
@@ -163,7 +173,8 @@ internal class GuidedSession(
             orientation = p.orientation,
             rotation = p.rotation,
             progress = p.progress,
-            noVoice = p.pauseReason == GuidedOrientationProtocol.PauseReason.NO_VOICE,
+            pauseReason = p.pauseReason,
+            endReason = p.endReason,
         )
     }
 
@@ -214,7 +225,12 @@ internal fun promptText(p: GuidedPrompt): String = when (p) {
             (if (p.expected == TestOrientation.PORTRAIT) "em pé" else "deitado") + " que eu refaço a calibração."
     }
     GuidedPrompt.Resumed -> "Vamos continuar."
+    GuidedPrompt.CameraStopped -> "A câmera parou. Vá para a tela inicial do celular, volte e toque em Continuar."
     GuidedPrompt.Finished -> "Teste concluído. Pode fotografar os resultados."
+    is GuidedPrompt.EndedEarly -> when (p.reason) {
+        GuidedOrientationProtocol.EndReason.WAIT_LIMIT -> "Acabou o tempo de espera. Encerrei o teste."
+        GuidedOrientationProtocol.EndReason.LEFT -> "Teste encerrado. Pode fotografar o resultado."
+    }
 }
 
 /** Calibração: centro = o ponto no meio da tela; os lados, além da borda (explicado na introdução). */
@@ -252,22 +268,40 @@ internal fun GuidedTestScreen(session: GuidedSession, deviceLine: String, onExit
     }
     val ui = session.ui
     val running = ui.step != GuidedOrientationProtocol.Step.NOT_STARTED && ui.step != GuidedOrientationProtocol.Step.FINISHED
+    val leavePause = { if (!session.endEarly()) onExit() }
     BackHandler {
-        if (running && ui.step != GuidedOrientationProtocol.Step.PAUSED) session.pause() else onExit()
+        when {
+            ui.step == GuidedOrientationProtocol.Step.PAUSED -> leavePause()
+            running -> session.pause()
+            else -> onExit()
+        }
     }
-    when {
-        ui.step == GuidedOrientationProtocol.Step.NOT_STARTED -> StartPanel(session, onExit)
-        ui.step == GuidedOrientationProtocol.Step.FINISHED -> GuidedSummary(session, deviceLine, onExit)
-        ui.step == GuidedOrientationProtocol.Step.PAUSED ->
-            PausePanel(
-                noVoice = ui.noVoice,
-                hint = "Continuar recomeça o passo atual (alvo ou ponto).",
-                onResume = { session.resume() },
-                onExit = onExit,
-            )
-        ui.waitingOrientation -> OrientationPanel(ui, session.voice.fallbackText, onPause = { session.pause() })
-        else -> GuidedStage(ui, session.voice.fallbackText, onPause = { session.pause() })
+    // Só para o toque fora dos botões parar aqui: sem ele, chegaria aos botões da tela ao vivo, que continua por baixo.
+    Box(Modifier.fillMaxSize().pointerInput(Unit) {}) {
+        when {
+            ui.step == GuidedOrientationProtocol.Step.NOT_STARTED -> StartPanel(session, onExit)
+            ui.step == GuidedOrientationProtocol.Step.FINISHED -> GuidedSummary(session, deviceLine, onExit)
+            ui.step == GuidedOrientationProtocol.Step.PAUSED ->
+                PausePanel(
+                    noVoice = ui.pauseReason == GuidedOrientationProtocol.PauseReason.NO_VOICE,
+                    hint = pauseHint(ui.pauseReason, hasResult = session.results.isNotEmpty()),
+                    onResume = { session.resume() },
+                    onExit = leavePause,
+                )
+            ui.waitingOrientation -> OrientationPanel(ui, session.voice.fallbackText, onPause = { session.pause() })
+            else -> GuidedStage(ui, session.voice.fallbackText, onPause = { session.pause() })
+        }
     }
+}
+
+private fun pauseHint(reason: GuidedOrientationProtocol.PauseReason?, hasResult: Boolean): String {
+    val resume = if (reason == GuidedOrientationProtocol.PauseReason.NO_FRAMES) {
+        "A câmera parou de enviar imagens. Vá para a tela inicial do celular e volte: isso religa a câmera. Depois toque " +
+            "em Continuar; se repetir, saia do teste e reabra o app."
+    } else {
+        "Continuar recomeça o passo atual (alvo ou ponto)."
+    }
+    return if (hasResult) "$resume Sair do teste mostra o resultado já feito." else resume
 }
 
 @Composable
@@ -407,6 +441,7 @@ private fun GuidedSummary(session: GuidedSession, deviceLine: String, onExit: ()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp).verticalScroll(rememberScrollState())) {
             Label("Teste guiado — resultado (fotografe esta tela)", size = 15, bold = true)
+            session.ui.endReason?.let { Label(endedEarlyLine(it, session.ui.orientation), bold = true, color = Color(0xFFFF8A80)) }
             Mono("versão ${BuildConfig.VERSION_NAME}")
             Mono("execução nº ${session.runNumber}  ordem: " + session.order.joinToString(" → ") { orientationName(it) })
             Mono("voz da guia: ${session.voice.rate.label} (${fmt(session.voice.rate.value, 1)}×)")
@@ -434,6 +469,13 @@ private fun GuidedSummary(session: GuidedSession, deviceLine: String, onExit: ()
             Button(onClick = onExit) { Text("Voltar") }
         }
     }
+}
+
+private fun endedEarlyLine(reason: GuidedOrientationProtocol.EndReason, waitedFor: TestOrientation): String = when (reason) {
+    GuidedOrientationProtocol.EndReason.WAIT_LIMIT ->
+        "TERMINOU ANTES: tempo esgotado esperando o celular em ${orientationName(waitedFor)} com o rosto à vista " +
+            "(ou a câmera não enviou imagens)"
+    GuidedOrientationProtocol.EndReason.LEFT -> "TERMINOU ANTES: saiu na pausa"
 }
 
 @Composable
