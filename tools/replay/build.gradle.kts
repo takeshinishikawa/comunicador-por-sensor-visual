@@ -17,6 +17,7 @@ kotlin {
             implementation(project(":core"))
             implementation(project(":core:testing"))
             implementation(project(":gaze"))
+            implementation(project(":interaction"))
         }
         jvmTest.dependencies {
             implementation(libs.kotlin.test)
