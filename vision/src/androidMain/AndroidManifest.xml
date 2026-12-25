@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- O AAR do MediaPipe (tasks-core) declara rede. O app é offline e o modelo vem do APK: removidas aqui para que
-         todo app que use :vision herde a remoção no manifesto mesclado (AGENTS.md §2; scripts/check-permissions barra). -->
+    <!-- Garantia: quem declarava rede era a telemetria que o MediaPipe traz, excluída em vision/build.gradle.kts. O app é
+         offline e o modelo vem do APK: se uma dependência voltar a declarar, a remoção daqui vale para todo app que use
+         :vision, no manifesto mesclado (AGENTS.md §2; scripts/check-permissions barra). -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 </manifest>
