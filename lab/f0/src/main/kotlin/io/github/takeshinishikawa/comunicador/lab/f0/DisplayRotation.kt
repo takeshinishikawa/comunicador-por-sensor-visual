@@ -3,7 +3,10 @@ package io.github.takeshinishikawa.comunicador.lab.f0
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
+import android.util.DisplayMetrics
+import android.view.Display
 import android.view.Surface
+import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
@@ -41,6 +44,17 @@ private fun rotationDegrees(rotation: Int?): Int = when (rotation) {
     Surface.ROTATION_180 -> 180
     Surface.ROTATION_270 -> 270
     else -> 0
+}
+
+/** Lado maior da tela inteira, em cm (densidade física informada pelo aparelho); `NaN` sem tela. */
+@Suppress("DEPRECATION") // maximumWindowMetrics só existe a partir da API 30
+internal fun screenLongSideCm(view: View): Float {
+    val display = view.display
+        ?: view.context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+        ?: return Float.NaN
+    val m = DisplayMetrics().also { display.getRealMetrics(it) }
+    if (!(m.xdpi > 0f && m.ydpi > 0f)) return Float.NaN
+    return maxOf(m.widthPixels / m.xdpi, m.heightPixels / m.ydpi) * 2.54f
 }
 
 /** Rótulo da orientação para o painel e para o resumo do teste. */

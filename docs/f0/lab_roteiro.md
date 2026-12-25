@@ -33,6 +33,10 @@ Conferir a calibração por rotação: calibre em retrato, gire para paisagem (o
 NÃO"), calibre de novo, volte para retrato: a calibração de retrato volta sozinha. Olhar o centro deve dar CENTRO nas duas.
 Depois, faça o teste guiado.
 
+**Compensar movimento** (interruptor, ligado ao abrir): calibre, olhe o centro e mexa a cabeça ou o celular; a direção deve
+seguir em CENTRO. Desligue para comparar, sem recalibrar. O painel mostra o quanto foi descontado. Calibração salva por versão
+antiga aparece como "INATIVA": recalibre. **Apagar calibrações** remove as de todas as rotações.
+
 ## Teste guiado retrato × paisagem (botão Teste guiado): o roteiro principal da F0
 ~3 min, tudo por voz; a tela inicial é a única parte com texto.
 
