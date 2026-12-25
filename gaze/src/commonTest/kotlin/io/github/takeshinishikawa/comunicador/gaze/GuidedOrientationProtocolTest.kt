@@ -6,6 +6,7 @@ import io.github.takeshinishikawa.comunicador.core.testing.FakeClock
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Máquina de estados do roteiro guiado, com relógio e fala falsos e uma "pessoa" sintética. */
@@ -83,6 +84,9 @@ class GuidedOrientationProtocolTest {
         private var lastSpeechDone = 0L
         private var wasCollecting = false
 
+        /** A câmera não entrega quadros; o roteiro só anda por [GuidedOrientationProtocol.onTick]. */
+        var cameraOff = false
+
         fun step() {
             clock.advanceNanos(FRAME_NANOS_30FPS)
             val id = out.pendingId
@@ -103,6 +107,7 @@ class GuidedOrientationProtocolTest {
                 }
             }
             protocol.onTick()
+            if (cameraOff) return
             val ts = clock.nowNanos()
             val gaze = look(protocol)
             val f = when {
@@ -571,5 +576,217 @@ class GuidedOrientationProtocolTest {
         assertEquals(67, h.out.prompts.size)
         // "Volte ao centro" só na calibração (3 por parte); no teste, o bipe de resposta é a deixa.
         assertEquals(6, h.out.prompts.count { it == GuidedPrompt.ReturnToCenter })
+    }
+
+    private fun Harness.seconds(): Double = clock.nowNanos() / 1e9
+
+    /** Roda até o fim e confere que foi o limite da espera, com uma única fala de aviso. Devolve quanto durou (s). */
+    private fun Harness.runToWaitLimit(maxSeconds: Int): Double {
+        val from = seconds()
+        runUntil(maxSeconds) { protocol.step == GuidedOrientationProtocol.Step.FINISHED }
+        assertEquals(GuidedOrientationProtocol.EndReason.WAIT_LIMIT, protocol.endReason)
+        assertEquals<GuidedPrompt>(GuidedPrompt.EndedEarly(GuidedOrientationProtocol.EndReason.WAIT_LIMIT), out.prompts.last())
+        val elapsed = seconds() - from
+        // Uma fala atrasada (até muda) depois do fim não muda nada nem reabre o roteiro.
+        val said = out.prompts.size
+        repeat(out.prompts.size + 1) { protocol.onSpeechDone(it, audible = false) }
+        repeat(30 * 60) { step() }
+        assertEquals(GuidedOrientationProtocol.Step.FINISHED, protocol.step)
+        assertEquals(said, out.prompts.size)
+        assertFalse(GuidedPrompt.Finished in out.prompts)
+        return elapsed
+    }
+
+    @Test
+    fun waitingForOrientationOrFaceInTheFirstPartHasALimit() {
+        var n = 0
+        val cases = mapOf(
+            "deitado" to Harness(rotation = 90, autoRotate = false),
+            "sem rosto" to Harness(noFace = { true }),
+            // Rosto que some 1 quadro a cada 0,5 s: nunca fica 1 s à vista, e não pode zerar o limite.
+            "rosto piscando" to Harness(noFace = { n++ % 15 == 0 }),
+            "sem quadros" to Harness().apply { cameraOff = true },
+        )
+        for ((name, h) in cases) {
+            h.protocol.start()
+            h.runUntil(maxSeconds = 10) { h.protocol.step == GuidedOrientationProtocol.Step.WAIT_ORIENTATION }
+            val waited = h.runToWaitLimit(maxSeconds = 70)
+            assertTrue(waited in 59.9..62.0, "$name: $waited s")
+            assertTrue(h.protocol.results.isEmpty(), name)
+        }
+    }
+
+    @Test
+    fun waitLimitInTheSecondPartKeepsTheFirstPart() {
+        val h = Harness(rotation = 0, autoRotate = false) // ninguém deita o celular
+        h.protocol.start()
+        h.runUntil { h.out.finished.isNotEmpty() }
+        assertTrue(h.runToWaitLimit(maxSeconds = 75) < 70.0)
+        val r = h.protocol.results.single()
+        assertEquals(TestOrientation.PORTRAIT, r.orientation)
+        r.results.forEach { assertEquals(20, it.hits) }
+        assertEquals(TestOrientation.LANDSCAPE, h.protocol.orientation) // o que ficou esperando
+    }
+
+    @Test
+    fun waitAfterARotationHasItsOwnFullLimit() {
+        val h = Harness(rotation = 90, autoRotate = false)
+        fun turn(rotation: Int) {
+            h.rotation = rotation
+            h.protocol.onRotation(rotation)
+        }
+        h.protocol.start()
+        // 50 s na 1ª espera não descontam da espera de depois do giro.
+        h.runUntil(maxSeconds = 60) { h.seconds() >= 50.0 }
+        turn(0)
+        h.runUntil(maxSeconds = 60) { h.protocol.step == GuidedOrientationProtocol.Step.TRIAL }
+        turn(90)
+        assertEquals(GuidedPrompt.Interrupted(TestOrientation.PORTRAIT), h.out.prompts.last())
+        val waited = h.runToWaitLimit(maxSeconds = 75)
+        assertTrue(waited in 60.0..63.0, "$waited s")
+        assertTrue(h.protocol.results.isEmpty())
+    }
+
+    @Test
+    fun turningThePhoneJustBeforeTheLimitStillStartsThePart() {
+        val h = Harness(rotation = 90, autoRotate = false)
+        h.protocol.start()
+        h.runUntil(maxSeconds = 10) { h.protocol.step == GuidedOrientationProtocol.Step.WAIT_ORIENTATION }
+        val end = h.seconds() + 58.0
+        h.runUntil(maxSeconds = 60) { h.seconds() >= end }
+        h.rotation = 0
+        h.protocol.onRotation(0)
+        h.runUntil(maxSeconds = 5) { GuidedPrompt.CalibrationIntro in h.out.prompts }
+        h.runUntil { h.out.finished.isNotEmpty() }
+    }
+
+    @Test
+    fun stoppedCameraInCalibrationAndTrialPausesByVoiceAndResumes() {
+        val h = Harness(order = listOf(TestOrientation.PORTRAIT))
+        h.protocol.start()
+        for ((i, at) in listOf(GuidedOrientationProtocol.Step.CALIBRATING, GuidedOrientationProtocol.Step.TRIAL).withIndex()) {
+            h.runUntil { h.protocol.step == at && h.protocol.collecting }
+            h.cameraOff = true
+            val from = h.seconds()
+            h.runUntil(maxSeconds = 4) { h.protocol.step == GuidedOrientationProtocol.Step.PAUSED }
+            assertTrue(h.seconds() - from in 2.9..3.1, "$at: ${h.seconds() - from} s")
+            assertEquals(GuidedOrientationProtocol.PauseReason.NO_FRAMES, h.protocol.pauseReason)
+            assertEquals<GuidedPrompt>(GuidedPrompt.CameraStopped, h.out.prompts.last())
+            // O fim (mudo) dessa fala não mexe na pausa nem no motivo.
+            h.out.audible = { it != GuidedPrompt.CameraStopped }
+            repeat(60) { h.step() }
+            assertEquals(GuidedOrientationProtocol.PauseReason.NO_FRAMES, h.protocol.pauseReason)
+            // Continuar com a câmera ainda parada: avisa de novo, sem ficar preso.
+            h.protocol.resume()
+            h.runUntil(maxSeconds = 10) { h.protocol.step == GuidedOrientationProtocol.Step.PAUSED }
+            assertEquals(2 * (i + 1), h.out.prompts.count { it == GuidedPrompt.CameraStopped })
+            h.cameraOff = false
+            h.protocol.resume() // por cima da fala da pausa
+            assertNull(h.protocol.pauseReason)
+        }
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.FINISHED }
+        assertNull(h.protocol.endReason)
+        val r = h.protocol.results.single()
+        assertEquals(4, r.pauses)
+        assertEquals(0, r.noVoicePauses)
+        r.results.forEach { assertEquals(20, it.hits) }
+    }
+
+    @Test
+    fun cameraGapShorterThanTheLimitChangesNothing() {
+        val h = Harness(order = listOf(TestOrientation.PORTRAIT))
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.TRIAL }
+        h.cameraOff = true
+        repeat(30 * 2) { h.step() }
+        h.cameraOff = false
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.FINISHED }
+        assertEquals(0, h.protocol.results.single().pauses)
+    }
+
+    @Test
+    fun longPauseTriggersNeitherTheWaitLimitNorTheStoppedCamera() {
+        val h = Harness(rotation = 90, autoRotate = false)
+        h.protocol.start()
+        h.runUntil(maxSeconds = 60) { h.seconds() >= 50.0 }
+        h.protocol.pause()
+        h.clock.advanceNanos(600_000_000_000L) // 10 min em segundo plano: nem tique nem quadro
+        h.protocol.resume()
+        val resumed = h.seconds()
+        h.runUntil(maxSeconds = 60) { h.seconds() >= resumed + 50.0 }
+        assertTrue(h.protocol.waitingForOrientation)
+        h.rotation = 0
+        h.protocol.onRotation(0)
+        for (at in listOf(GuidedOrientationProtocol.Step.CALIBRATING, GuidedOrientationProtocol.Step.TRIAL)) {
+            h.runUntil { h.protocol.step == at && h.protocol.collecting }
+            h.protocol.pause()
+            h.clock.advanceNanos(600_000_000_000L)
+            h.protocol.resume()
+            // A câmera só volta 2 s depois de a coleta recomeçar.
+            h.cameraOff = true
+            h.runUntil(maxSeconds = 10) { h.protocol.collecting }
+            repeat(30 * 2) { h.step() }
+            h.cameraOff = false
+        }
+        h.runUntil { h.out.finished.isNotEmpty() }
+        assertFalse(GuidedPrompt.CameraStopped in h.out.prompts)
+        assertEquals(3, h.out.finished.single().pauses)
+    }
+
+    @Test
+    fun leavingOnPauseShowsTheFinishedPartsAndOnlyThem() {
+        val h = Harness(rotation = 0)
+        h.protocol.start()
+        h.runUntil { h.protocol.step == GuidedOrientationProtocol.Step.TRIAL }
+        h.protocol.endEarly()
+        assertEquals(GuidedOrientationProtocol.Step.TRIAL, h.protocol.step) // só na pausa
+        h.protocol.pause()
+        h.protocol.endEarly()
+        assertEquals(GuidedOrientationProtocol.Step.PAUSED, h.protocol.step) // nada pronto: quem usa sai
+        assertNull(h.protocol.endReason)
+        h.protocol.resume()
+        h.runUntil { h.out.finished.isNotEmpty() }
+        // Na 2ª parte, no meio do teste.
+        h.runUntil { h.protocol.results.size == 1 && h.protocol.step == GuidedOrientationProtocol.Step.TRIAL }
+        h.protocol.pause()
+        h.protocol.endEarly()
+        assertEquals(GuidedOrientationProtocol.Step.FINISHED, h.protocol.step)
+        assertEquals(GuidedOrientationProtocol.EndReason.LEFT, h.protocol.endReason)
+        assertEquals<GuidedPrompt>(GuidedPrompt.EndedEarly(GuidedOrientationProtocol.EndReason.LEFT), h.out.prompts.last())
+        assertNull(h.protocol.pauseReason)
+        val r = h.protocol.results.single()
+        assertEquals(TestOrientation.PORTRAIT, r.orientation)
+        r.results.forEach { assertEquals(20, it.hits) }
+        // "Continuar" que chega depois (a voz foi procurada de novo) não reabre.
+        h.protocol.resume()
+        repeat(90) { h.step() }
+        assertEquals(GuidedOrientationProtocol.Step.FINISHED, h.protocol.step)
+    }
+
+    @Test
+    fun leavingAfterTheLastPartIsAWholeTest() {
+        val h = Harness(rotation = 0)
+        h.protocol.start()
+        h.runUntil { h.out.finished.size == 2 }
+        assertEquals(GuidedOrientationProtocol.Step.ORIENTATION_DONE, h.protocol.step)
+        h.protocol.pause()
+        h.protocol.endEarly()
+        assertNull(h.protocol.endReason)
+        assertEquals<GuidedPrompt>(GuidedPrompt.Finished, h.out.prompts.last())
+        assertEquals(2, h.protocol.results.size)
+    }
+
+    @Test
+    fun cameraFailureReportedByTheCallerPausesTheWaitToo() {
+        val h = Harness(rotation = 90, autoRotate = false)
+        h.protocol.start()
+        h.runUntil(maxSeconds = 10) { h.protocol.step == GuidedOrientationProtocol.Step.WAIT_ORIENTATION }
+        h.protocol.pause(GuidedOrientationProtocol.PauseReason.NO_FRAMES)
+        assertEquals(GuidedOrientationProtocol.PauseReason.NO_FRAMES, h.protocol.pauseReason)
+        assertEquals<GuidedPrompt>(GuidedPrompt.CameraStopped, h.out.prompts.last())
+        repeat(30 * 90) { h.step() }
+        assertEquals(GuidedOrientationProtocol.Step.PAUSED, h.protocol.step) // na pausa o limite não corre
+        h.protocol.resume()
+        assertEquals<GuidedPrompt>(GuidedPrompt.AskOrientation(TestOrientation.PORTRAIT), h.out.prompts.last())
     }
 }

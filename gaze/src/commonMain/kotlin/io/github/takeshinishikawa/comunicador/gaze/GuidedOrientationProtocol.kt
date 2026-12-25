@@ -66,7 +66,13 @@ sealed interface GuidedPrompt {
      */
     data class Interrupted(val expected: TestOrientation, val flipped: Boolean = false) : GuidedPrompt
     data object Resumed : GuidedPrompt
+
+    /** A câmera parou de enviar quadros e o roteiro pausou: quem está olhando o ponto precisa ouvir, não ler. */
+    data object CameraStopped : GuidedPrompt
     data object Finished : GuidedPrompt
+
+    /** O roteiro acabou com parte por fazer; o que ficou pronto está em [GuidedOrientationProtocol.results]. */
+    data class EndedEarly(val reason: GuidedOrientationProtocol.EndReason) : GuidedPrompt
 }
 
 /** Bipes curtos do teste: alvo apareceu, acerto, erro (ou tempo esgotado) e fim de uma parte. */
@@ -126,7 +132,7 @@ data class OrientationResult(
     val partIndex: Int = 0,
     /** Giros que interromperam a parte (inclusive 90° ↔ 270°). */
     val interruptions: Int = 0,
-    /** Pausas na parte (botão, segundo plano ou falta de voz). */
+    /** Pausas na parte (botão, segundo plano, falta de voz ou câmera parada). */
     val pauses: Int = 0,
     /** Pausas por falta de voz (a fala caiu em texto + bipe numa etapa de coleta). */
     val noVoicePauses: Int = 0,
@@ -169,6 +175,11 @@ data class OrientationResult(
  * `audible = false`) numa etapa de coleta **pausa** o roteiro ([pauseReason] = [PauseReason.NO_VOICE]): nunca se colhe
  * com texto novo na tela.
  *
+ * **Nunca fica preso:** a espera por orientação e rosto (também a de depois de um giro) tem limite
+ * ([Config.maxWaitMillis]); no limite o roteiro acaba com as partes já prontas ([endReason] = [EndReason.WAIT_LIMIT]).
+ * Sem nenhum quadro por [Config.noFramesMillis] durante a coleta, pausa e avisa por voz ([PauseReason.NO_FRAMES]). Sair
+ * na pausa com uma parte pronta também acaba com o que há ([endEarly]).
+ *
  * **Fala antes da coleta:** nenhuma coleta (alvo da calibração, descanso do teste, retomada) começa antes de a fala
  * terminar **e** passar [Config.gapAfterSpeechMillis] (200 ms) pelo [clock]. Os tempos internos da coleta e do teste
  * são os `tsNanos` dos quadros (só diferenças), então relógio e câmera não precisam ter a mesma base.
@@ -199,6 +210,13 @@ class GuidedOrientationProtocol(
         val reminderMillis: Long = 8_000L,
         /** Sem rosto na orientação certa por este tempo → aviso por voz. */
         val noFaceWarnMillis: Long = 5_000L,
+        /**
+         * Limite da espera por orientação e rosto, contado do fim da fala que a abre (rosto que pisca no quadro não
+         * zera). Maior que o da grade (45 s): aqui a pessoa vira o celular no suporte.
+         */
+        val maxWaitMillis: Long = 60_000L,
+        /** Sem nenhum quadro da câmera durante a coleta: pausa. */
+        val noFramesMillis: Long = 3_000L,
         val maxRedoPerSide: Int = 2,
         /** Recomeços de calibração (coleta falhou) por parte; a falha seguinte desiste da parte. */
         val maxCalibrationRestarts: Int = 3,
@@ -230,6 +248,7 @@ class GuidedOrientationProtocol(
     ) {
         init {
             require(gapAfterSpeechMillis >= 0 && orientationSettleMillis >= 0 && reminderMillis > 0) { "tempos inválidos" }
+            require(maxWaitMillis > orientationSettleMillis && noFramesMillis > 0) { "limites de espera inválidos" }
             require(maxRedoPerSide >= 0 && maxCalibrationRestarts >= 0) { "limites negativos" }
             require(maxConsecutiveDiscards >= 1 && centerPromptGapMillis >= 0) { "limites do centro inválidos" }
             require(trial.pauseForCenterPrompt) { "o roteiro avisa o centro por voz: pauseForCenterPrompt obrigatório" }
@@ -244,11 +263,18 @@ class GuidedOrientationProtocol(
     }
 
     /** Por que está em [Step.PAUSED]. */
-    enum class PauseReason { USER, NO_VOICE }
+    enum class PauseReason { USER, NO_VOICE, NO_FRAMES }
+
+    /** Por que acabou com parte por fazer: a espera passou do limite, ou a pessoa saiu na pausa ([endEarly]). */
+    enum class EndReason { WAIT_LIMIT, LEFT }
 
     val orientations: List<TestOrientation> = order.toList()
 
     var pauseReason: PauseReason? = null
+        private set
+
+    /** Só em [Step.FINISHED]; `null` = o roteiro foi até o fim. */
+    var endReason: EndReason? = null
         private set
 
     var step: Step = Step.NOT_STARTED
@@ -308,6 +334,10 @@ class GuidedOrientationProtocol(
     private var settleStartNanos = NONE
     private var lastReminderNanos = NONE
     private var noFaceSinceNanos = NONE
+    private var waitSinceNanos = NONE
+
+    /** Último quadro ou, se depois dele, o último instante sem coleta (fala, pausa): a câmera pode reiniciar nesse tempo. */
+    private var framelessSinceNanos = NONE
 
     private var collector: DirectionCalibrationCollector? = null
     private var calibration: DirectionCalibration? = null
@@ -379,7 +409,9 @@ class GuidedOrientationProtocol(
         calibration = null
         step = Step.WAIT_ORIENTATION
         lastReminderNanos = clock.nowNanos()
-        speak(GuidedPrompt.Interrupted(orientation, flipped = orientation.matches(rotation))) {}
+        speak(GuidedPrompt.Interrupted(orientation, flipped = orientation.matches(rotation))) {
+            waitSinceNanos = clock.nowNanos()
+        }
     }
 
     fun onTick() {
@@ -401,8 +433,11 @@ class GuidedOrientationProtocol(
         }
     }
 
-    /** Pausa pelo botão (ou app em segundo plano): para a fala; [resume] recomeça a etapa atual do começo. */
-    fun pause() = pauseWith(PauseReason.USER)
+    /**
+     * Pausa pelo botão, app em segundo plano ou falha da câmera ([PauseReason.NO_FRAMES], avisada por voz): para a fala;
+     * [resume] recomeça a etapa atual do começo.
+     */
+    fun pause(reason: PauseReason = PauseReason.USER) = pauseWith(reason)
 
     private fun pauseWith(reason: PauseReason) {
         if (step == Step.PAUSED || step == Step.FINISHED || step == Step.NOT_STARTED) return
@@ -413,6 +448,15 @@ class GuidedOrientationProtocol(
         pauses++
         pauseReason = reason
         step = Step.PAUSED
+        // Continuar ou sair falam por cima desta fala; o fim dela não muda nada na pausa.
+        if (reason == PauseReason.NO_FRAMES) speak(GuidedPrompt.CameraStopped) {}
+    }
+
+    /** Sair na pausa sem perder as partes já prontas: acaba com o que há. Sem nenhuma parte pronta, não faz nada. */
+    fun endEarly() {
+        if (step != Step.PAUSED || finished.isEmpty()) return
+        // Pausado na fala final da última parte, nada ficou por fazer: é um teste inteiro.
+        finish(if (finished.size < orientations.size) EndReason.LEFT else null)
     }
 
     fun resume() {
@@ -478,9 +522,10 @@ class GuidedOrientationProtocol(
         output.say(speechId, prompt)
     }
 
-    /** Roda a ação pendente depois da fala + intervalo; cuida da espera pela orientação. */
+    /** Roda a ação pendente depois da fala + intervalo; cuida da espera pela orientação e da câmera parada. */
     private fun poll(f: FaceFeatures?) {
         val now = clock.nowNanos()
+        if (f != null || !collecting) framelessSinceNanos = now
         if (speaking && now - speechStartNanos >= config.speechTimeoutMillis * MILLI) {
             speaking = false
             speechDoneNanos = now
@@ -494,6 +539,7 @@ class GuidedOrientationProtocol(
             }
         }
         if (step == Step.WAIT_ORIENTATION && !speaking && afterSpeech == null) waitOrientation(f, now)
+        if (collecting && now - framelessSinceNanos >= config.noFramesMillis * MILLI) pauseWith(PauseReason.NO_FRAMES)
     }
 
     // --- orientação --------------------------------------------------------------------------------------------
@@ -505,10 +551,19 @@ class GuidedOrientationProtocol(
             settleStartNanos = NONE
             noFaceSinceNanos = NONE
             lastReminderNanos = NONE
+            waitSinceNanos = clock.nowNanos()
         }
     }
 
     private fun waitOrientation(f: FaceFeatures?, now: Long) {
+        checkOrientationAndFace(f, now)
+        // Depois da conferência: quem ficou pronto agora segue; um lembrete em curso termina antes do aviso do fim.
+        if (step == Step.WAIT_ORIENTATION && !speaking && now - waitSinceNanos >= config.maxWaitMillis * MILLI) {
+            finish(EndReason.WAIT_LIMIT)
+        }
+    }
+
+    private fun checkOrientationAndFace(f: FaceFeatures?, now: Long) {
         if (!orientation.matches(rotation)) {
             settleStartNanos = NONE
             noFaceSinceNanos = NONE
@@ -766,9 +821,18 @@ class GuidedOrientationProtocol(
             centerPrompts = 0
             askOrientation()
         } else {
-            step = Step.FINISHED
-            speak(GuidedPrompt.Finished) {}
+            finish(null)
         }
+    }
+
+    /** Fim do roteiro; [reason] `null` = todas as partes rodaram. */
+    private fun finish(reason: EndReason?) {
+        collector = null
+        trial = null
+        pauseReason = null
+        endReason = reason
+        step = Step.FINISHED
+        speak(if (reason == null) GuidedPrompt.Finished else GuidedPrompt.EndedEarly(reason)) {}
     }
 
     private companion object {
