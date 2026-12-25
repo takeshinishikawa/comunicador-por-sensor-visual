@@ -41,8 +41,11 @@ no aparelho.** Cada célula é "acerto % / tempo em direção falsa olhando o ce
 | celular 20 cm mais longe | 97/0 → 98/0 | 88/2 → 92/0 | 95/0 → 98/0 | 88/2 → 88/2 |
 | celular 10 cm mais perto | 100/0 → 100/0 | 100/2 → 100/1 | 100/1 → 100/0 | 100/2 → 100/2 |
 
-- **Onde piora:** celular inclinado 12° no lugar. Não há o que corrigir, e o erro de escala da pose e do campo da câmera vira
-  uma correção pequena. **Só com ângulo e distância** (sem `faceX`/`faceY`) esse caso iria a 55–100% de direção falsa: por isso
+- **Onde piora:** celular inclinado no lugar. Não há o que corrigir, e o erro de escala da pose e do campo da câmera vira
+  correção falsa: pequena a 12° (até ~2 pontos), já ~20% do tempo em direção falsa no centro a 20° (blend).
+- **Cabeça tombada para o ombro já ao calibrar** (comum em quem está deitado de lado): a conta mistura eixos da imagem com
+  eixos da cabeça. Com o celular inclinado 12° no lugar, blend em retrato, o tempo em direção falsa vai de 0 a 19% (20° de
+  tombo) e de 0 a 67% (30°); a 10°, nada relevante. Nos movimentos que já estragavam a leitura, ainda ajuda até 30°. **Só com ângulo e distância** (sem `faceX`/`faceY`) esse caso iria a 55–100% de direção falsa: por isso
   a posição do rosto é guardada.
 - **Distância** quase não estraga a leitura no modelo, então quase não há ganho a mostrar.
 - **Ganho errado** (correção inteira multiplicada, nas duas variantes; tempo em direção falsa em retrato, sem → ×0,5 → ×1 →

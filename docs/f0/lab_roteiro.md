@@ -94,7 +94,7 @@ topo e botão grande **Pausar** (canto inferior esquerdo).
 ## Teste de movimento (botão Teste de movimento, TK-221)
 Mede as direções parado e depois de mover, **sem recalibrar**, com e sem compensação nos mesmos quadros. ~4 min, tudo por voz,
 na orientação em que o celular estiver.
-1. Celular num suporte que deslize na mesa, a ~40 cm. Toque em **Começar** e siga a voz: calibração e 12 pedidos parado.
+1. Bateria carregada (o resumo traz o fps). Celular num suporte que deslize na mesa, a ~40 cm. Toque em **Começar** e siga a voz: calibração e 12 pedidos parado.
 2. Três movimentos, cada um com 12 pedidos: abaixar um pouco o queixo; voltar a cabeça e empurrar o celular **meio palmo** para o
    lado; voltar o celular ao meio e afastá-lo um palmo. O teste espera você parar (até 10 s) e mede como estiver.
 3. **Fotografe o resumo**: por etapa, acerto e direção falsa no centro (sem → com compensação), quanto mudaram distância, ângulos

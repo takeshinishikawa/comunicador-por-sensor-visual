@@ -448,7 +448,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { startCalibration() }) { Text(if (calibration == null) "Calibrar" else "Recalibrar") }
                     Spacer(Modifier.width(8.dp))
-                    OutlinedButton(enabled = calibrations.isNotEmpty(), onClick = {
+                    OutlinedButton(onClick = { // sempre ligado: dá para repetir se falhar e apagar a de versão que não carrega mais
                         notice = if (store.clearAll()) "Calibrações apagadas (todas as rotações)." else "Não foi possível apagar. Tente de novo."
                         calibrations = store.loadAll()
                     }) { Text("Apagar calibrações") }
