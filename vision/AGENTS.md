@@ -46,9 +46,15 @@ Câmera frontal + MediaPipe Face Landmarker + extração de características + d
   matrizes sintéticas).
 - `perf/PerfMeter`, `source/conflatedFeatureFlow` (common).
 
-**Rede:** o AAR do MediaPipe declara `INTERNET` e `ACCESS_NETWORK_STATE`; o manifesto de `:vision`
-(`src/androidMain/AndroidManifest.xml`) as remove com `tools:node="remove"`, e todo app que usar o módulo herda a remoção
-no manifesto mesclado (o `:lab:f0` não repete, para a CI provar a herança; `scripts/check-permissions` barra se faltar).
+**Rede e telemetria:** o MediaPipe traz a telemetria do Google (`com.google.android.datatransport` + `com.google.firebase`),
+que declara `INTERNET` e `ACCESS_NETWORK_STATE`. `build.gradle.kts` exclui as duas, e todo app que usar o módulo herda a
+exclusão. O MediaPipe ainda chama essas classes ao criar o Landmarker (sem elas, `NoClassDefFoundError` no aparelho): no
+lugar há substitutos vazios em `src/androidMain/kotlin/com/google/android/datatransport`, que descartam tudo.
+`TelemetryStubsTest` (só no alvo Android, na CI) roda o cliente real do MediaPipe contra eles; `scripts/check-licenses`
+reprova se a biblioteca voltar. O manifesto de `:vision` (`src/androidMain/AndroidManifest.xml`) continua removendo as duas
+permissões com `tools:node="remove"` (o `media3-common`, trazido pelo CameraX, também declara `ACCESS_NETWORK_STATE`), e
+todo app que usar o módulo herda a remoção (o `:lab:f0` não repete, para a CI provar a herança; `scripts/check-permissions`
+barra se faltar).
 
 ## Regras
 - **Quadros e landmarks só em RAM**, nunca gravados; landmarks `internal`; `MPImage`/`ImageProxy`/`NormalizedLandmark` fora da API pública.
