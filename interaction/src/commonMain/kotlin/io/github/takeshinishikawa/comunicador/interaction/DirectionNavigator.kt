@@ -1,0 +1,103 @@
+package io.github.takeshinishikawa.comunicador.interaction
+
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
+import io.github.takeshinishikawa.comunicador.core.model.PhraseNode
+import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
+import io.github.takeshinishikawa.comunicador.core.ui.Region
+import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
+
+/**
+ * Onde a pessoa está na árvore de frases e o que cada direção escolhe (TK-084). Imutável: guardar o valor é guardar o
+ * nível. Uma lista maior que o número de direções é dividida em grupos, até restar 1 item por direção.
+ *
+ * - `THREE`: ESQUERDA, DIREITA e CIMA escolhem; BAIXO volta um nível.
+ * - `FOUR`: na raiz as quatro escolhem; dentro, igual a `THREE` (voltar fica sempre a 1 escolha).
+ * - `TWO_*`: as duas escolhem e não sobra direção para voltar: dentro, "Voltar" entra como item do último grupo.
+ *
+ * Na raiz não há para onde voltar. CIMA recebe o último grupo e sobra vazia com 2 itens: é a direção mais ruidosa em
+ * repouso e a do gesto da campainha.
+ */
+class DirectionNavigator private constructor(private val mode: DirectionMode, private val levels: List<Level>) {
+    constructor(tree: PhraseTree, mode: DirectionMode) : this(mode, listOf(Level("", tree.root.children)))
+
+    private data class Level(val title: String, val items: List<PhraseNode>)
+
+    private class Group(val direction: Direction, val items: List<PhraseNode>, val back: Boolean)
+
+    /** Resultado de olhar ou tocar. */
+    sealed interface Outcome {
+        /** Mudou de nível. */
+        data class Moved(val navigator: DirectionNavigator) : Outcome
+
+        /** Chegou numa frase. */
+        data class Chosen(val phrase: PhraseNode) : Outcome
+    }
+
+    val isRoot: Boolean get() = levels.size == 1
+
+    /** Títulos dos níveis abertos, sem a raiz. */
+    val breadcrumb: List<String> get() = levels.drop(1).map { it.title }
+
+    private val groups: List<Group> = split(levels.last().items)
+
+    /** O que mostrar em cada direção; direção sem função agora não aparece. */
+    val regions: List<Region> = groups.map { group ->
+        val items = group.items.map { RegionItem(it.id, it.label) }
+        Region(group.direction, title(group), if (group.back) items + RegionItem(ITEM_BACK, BACK_LABEL) else items)
+    }
+
+    /** Escolhe o grupo de [direction]; `null` se a direção não tem função agora. */
+    fun choose(direction: Direction): Outcome? {
+        val group = groups.firstOrNull { it.direction == direction } ?: return null
+        return when {
+            group.items.isEmpty() -> Outcome.Moved(back())
+            group.items.size == 1 && !group.back -> open(group.items.single())
+            else -> Outcome.Moved(DirectionNavigator(mode, levels + Level(title(group), group.items)))
+        }
+    }
+
+    /** Abre [node] (grupo) ou o escolhe (frase), a partir do nível atual. */
+    fun open(node: PhraseNode): Outcome =
+        if (node.isLeaf) Outcome.Chosen(node) else Outcome.Moved(DirectionNavigator(mode, levels + Level(node.label, node.children)))
+
+    /** Um nível acima; na raiz, ela mesma. */
+    fun back(): DirectionNavigator = if (isRoot) this else DirectionNavigator(mode, levels.dropLast(1))
+
+    fun root(): DirectionNavigator = if (isRoot) this else DirectionNavigator(mode, levels.take(1))
+
+    private fun split(items: List<PhraseNode>): List<Group> {
+        val twoWay = mode == DirectionMode.TWO_VERTICAL || mode == DirectionMode.TWO_HORIZONTAL
+        val sides = when (mode) {
+            DirectionMode.TWO_VERTICAL -> listOf(Direction.UP, Direction.DOWN)
+            DirectionMode.TWO_HORIZONTAL -> listOf(Direction.LEFT, Direction.RIGHT)
+            DirectionMode.THREE -> THREE
+            DirectionMode.FOUR -> if (isRoot) THREE + Direction.DOWN else THREE
+        }
+        val chunks = balanced(items, sides.size)
+        if (isRoot) return chunks.mapIndexed { i, chunk -> Group(sides[i], chunk, back = false) }
+        if (!twoWay) {
+            return chunks.mapIndexed { i, chunk -> Group(sides[i], chunk, back = false) } + Group(Direction.DOWN, emptyList(), back = true)
+        }
+        return sides.mapIndexed { i, side -> Group(side, chunks.getOrElse(i) { emptyList() }, back = i == sides.lastIndex) }
+    }
+
+    /** Até [parts] pedaços na ordem da lista, com tamanhos que diferem no máximo em 1 (os maiores primeiro). */
+    private fun balanced(items: List<PhraseNode>, parts: Int): List<List<PhraseNode>> {
+        var start = 0
+        return List(minOf(parts, items.size)) { i ->
+            val size = items.size / parts + if (i < items.size % parts) 1 else 0
+            items.subList(start, start + size).also { start += size }
+        }
+    }
+
+    private fun title(group: Group): String =
+        (group.items.map { it.label } + if (group.back) listOf(BACK_LABEL) else emptyList()).joinToString(" · ")
+
+    companion object {
+        /** Id do item "Voltar" (a árvore de frases não usa ids com "@"). */
+        const val ITEM_BACK: String = "@voltar"
+        private const val BACK_LABEL = "Voltar"
+        private val THREE = listOf(Direction.LEFT, Direction.RIGHT, Direction.UP)
+    }
+}
