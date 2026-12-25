@@ -74,6 +74,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     // Usado direto (FileProvider, ContextCompat): declarado, em vez de vir só por transitividade do Compose.
     implementation(libs.androidx.core)
+    implementation("com.itextpdf:itextpdf:5.5.13.4") // VIOLAÇÃO PLANTADA: AGPL
 }
 
 // --- Modelo do Face Landmarker (TK-025) ---------------------------------------------------------------------------
