@@ -3,6 +3,7 @@ package io.github.takeshinishikawa.comunicador.gaze
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.testing.FakeClock
 import io.github.takeshinishikawa.comunicador.core.testing.SplitMix64
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -50,6 +51,9 @@ class GridTestProtocolTest {
     ) {
         /** Câmera parada: nenhum quadro chega. */
         var cameraOff = false
+
+        /** Quadros da calibração, do que a abre ao que a fecha: refazem a conta por fora do protocolo. */
+        val calibrationFrames = mutableListOf<FaceFeatures>()
         val clock = FakeClock()
         val out = FakeOutput(clock)
         val protocol = GridTestProtocol(clock, out, seed, rotation).apply { screen = PHONE_PORTRAIT }
@@ -79,14 +83,17 @@ class GridTestProtocolTest {
             val (gx, gy) = if (now - since < 250_000_000L) from else gaze
             val d = if (GridPrompt.DRIFT_MOVE in out.prompts) driftGaze else 0f
             fun n() = (noise * rng.nextGaussian()).toFloat()
-            if (!cameraOff) protocol.onFrame(
-                if (noFace(protocol)) {
+            if (!cameraOff) {
+                val f = if (noFace(protocol)) {
                     FaceFeatures.noFace(now)
                 } else {
                     val v = 2f * (gy + d + n())
                     face(now, gx + d + n(), gy + d + n(), up = maxOf(v, 0f), down = maxOf(-v, 0f), hBlend = 2f * (gx + d + n()), blend = blendshapes)
-                },
-            )
+                }
+                val calibrating = protocol.step == GridTestProtocol.Step.CALIBRATION
+                protocol.onFrame(f)
+                if (calibrating || protocol.step == GridTestProtocol.Step.CALIBRATION) calibrationFrames += f
+            }
             assertFalse(protocol.collecting && protocol.speaking)
         }
 
@@ -131,6 +138,40 @@ class GridTestProtocolTest {
         assertFalse(r.signalLost)
         assertEquals(45f, r.headTrial.headZMedian)
         assertEquals(1f, h.protocol.progress)
+    }
+
+    @Test
+    fun fivePointModelUsesOnlyTheCenterAndTheCorners() {
+        val h = Harness()
+        val r = h.finish()
+        // Mesma coleta, ajustada aqui: 5 = centro e cantos (escrito à mão, sem GridLayouts.fivePoints), 9 = tudo.
+        val all = collectGrid(h.calibrationFrames, GridLayouts.ninePoints()).collected
+        assertEquals(9, all.size)
+        val centerAndCorners = all.filter { (it.target.xFrac == 0.5f) == (it.target.yFrac == 0.5f) }
+        assertEquals(5, centerAndCorners.size)
+        for (v in SignalVariant.entries) {
+            val five = assertNotNull(GridRegression.fit(centerAndCorners, PHONE_PORTRAIT, v)).looMeanErrorCm
+            val nine = assertNotNull(GridRegression.fit(all, PHONE_PORTRAIT, v)).looMeanErrorCm
+            assertTrue(abs(five - nine) > 0.01f, "$v: 5 e 9 pontos indistinguíveis ($five, $nine)")
+            assertEquals(five, r.models.single { it.id == GridModelId(5, v) }.looErrorCm, 1e-4f, "5 pontos, $v")
+            assertEquals(nine, r.models.single { it.id == GridModelId(9, v) }.looErrorCm, 1e-4f, "9 pontos, $v")
+        }
+    }
+
+    @Test
+    fun threeFixationCorrectionIsTheMeanOfAllThree() {
+        // Correção = deslocamento constante; logo o viés da média é a média dos vieses, sobre os mesmos 12 alvos.
+        for (m in Harness().finish().models) {
+            val three = assertNotNull(m.driftThreeFixations)
+            for (bias in listOf(GridScore::biasXCm, GridScore::biasYCm)) {
+                val each = m.driftOneFixation.map(bias)
+                assertEquals(3, each.size)
+                val mean = each.average().toFloat()
+                assertEquals(mean, bias(three), 1e-3f, "${m.id} ${bias.name} $each")
+                // Se uma fixação sozinha já desse a média, o teste não distinguiria usar só ela.
+                assertTrue(each.all { abs(it - mean) > 0.02f }, "${m.id} ${bias.name}: fixações parecidas demais $each")
+            }
+        }
     }
 
     @Test
