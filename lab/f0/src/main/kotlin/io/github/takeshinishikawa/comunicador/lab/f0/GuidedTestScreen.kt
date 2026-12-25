@@ -225,10 +225,10 @@ internal fun promptText(p: GuidedPrompt): String = when (p) {
             (if (p.expected == TestOrientation.PORTRAIT) "em pé" else "deitado") + " que eu refaço a calibração."
     }
     GuidedPrompt.Resumed -> "Vamos continuar."
-    GuidedPrompt.CameraStopped -> "A câmera parou. Toque em Continuar."
+    GuidedPrompt.CameraStopped -> "A câmera parou. Vá para a tela inicial do celular, volte e toque em Continuar."
     GuidedPrompt.Finished -> "Teste concluído. Pode fotografar os resultados."
     is GuidedPrompt.EndedEarly -> when (p.reason) {
-        GuidedOrientationProtocol.EndReason.WAIT_LIMIT -> "Não vi você na posição pedida. Encerrei o teste."
+        GuidedOrientationProtocol.EndReason.WAIT_LIMIT -> "Acabou o tempo de espera. Encerrei o teste."
         GuidedOrientationProtocol.EndReason.LEFT -> "Teste encerrado. Pode fotografar o resultado."
     }
 }
@@ -296,7 +296,8 @@ internal fun GuidedTestScreen(session: GuidedSession, deviceLine: String, onExit
 
 private fun pauseHint(reason: GuidedOrientationProtocol.PauseReason?, hasResult: Boolean): String {
     val resume = if (reason == GuidedOrientationProtocol.PauseReason.NO_FRAMES) {
-        "A câmera parou de enviar imagens. Continuar tenta de novo; se repetir, saia do teste e reabra o app."
+        "A câmera parou de enviar imagens. Vá para a tela inicial do celular e volte: isso religa a câmera. Depois toque " +
+            "em Continuar; se repetir, saia do teste e reabra o app."
     } else {
         "Continuar recomeça o passo atual (alvo ou ponto)."
     }
@@ -472,7 +473,8 @@ private fun GuidedSummary(session: GuidedSession, deviceLine: String, onExit: ()
 
 private fun endedEarlyLine(reason: GuidedOrientationProtocol.EndReason, waitedFor: TestOrientation): String = when (reason) {
     GuidedOrientationProtocol.EndReason.WAIT_LIMIT ->
-        "TERMINOU ANTES: tempo esgotado esperando o celular em ${orientationName(waitedFor)} com o rosto à vista"
+        "TERMINOU ANTES: tempo esgotado esperando o celular em ${orientationName(waitedFor)} com o rosto à vista " +
+            "(ou a câmera não enviou imagens)"
     GuidedOrientationProtocol.EndReason.LEFT -> "TERMINOU ANTES: saiu na pausa"
 }
 

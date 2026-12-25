@@ -212,7 +212,8 @@ class GuidedOrientationProtocol(
         val noFaceWarnMillis: Long = 5_000L,
         /**
          * Limite da espera por orientação e rosto, contado do fim da fala que a abre (rosto que pisca no quadro não
-         * zera). Maior que o da grade (45 s): aqui a pessoa vira o celular no suporte.
+         * zera). Maior que o da grade (45 s): aqui a pessoa vira o celular no suporte. Depois dele nenhum lembrete
+         * começa; o que já está em curso termina antes (pior caso: mais [speechTimeoutMillis]).
          */
         val maxWaitMillis: Long = 60_000L,
         /** Sem nenhum quadro da câmera durante a coleta: pausa. */
@@ -556,18 +557,18 @@ class GuidedOrientationProtocol(
     }
 
     private fun waitOrientation(f: FaceFeatures?, now: Long) {
-        checkOrientationAndFace(f, now)
-        // Depois da conferência: quem ficou pronto agora segue; um lembrete em curso termina antes do aviso do fim.
-        if (step == Step.WAIT_ORIENTATION && !speaking && now - waitSinceNanos >= config.maxWaitMillis * MILLI) {
-            finish(EndReason.WAIT_LIMIT)
-        }
+        val overdue = now - waitSinceNanos >= config.maxWaitMillis * MILLI
+        // Passado o limite, nenhum lembrete começa: com fala demorada, um emendaria no outro e o fim nunca chegaria.
+        checkOrientationAndFace(f, now, mayRemind = !overdue)
+        // Depois da conferência: quem ficou pronto agora segue.
+        if (overdue && step == Step.WAIT_ORIENTATION) finish(EndReason.WAIT_LIMIT)
     }
 
-    private fun checkOrientationAndFace(f: FaceFeatures?, now: Long) {
+    private fun checkOrientationAndFace(f: FaceFeatures?, now: Long, mayRemind: Boolean) {
         if (!orientation.matches(rotation)) {
             settleStartNanos = NONE
             noFaceSinceNanos = NONE
-            if (lastReminderNanos == NONE || now - lastReminderNanos >= config.reminderMillis * MILLI) {
+            if (mayRemind && (lastReminderNanos == NONE || now - lastReminderNanos >= config.reminderMillis * MILLI)) {
                 lastReminderNanos = now
                 speak(GuidedPrompt.WrongOrientation(orientation)) {}
             }
@@ -577,7 +578,7 @@ class GuidedOrientationProtocol(
         if (!f.facePresent) {
             settleStartNanos = NONE
             if (noFaceSinceNanos == NONE) noFaceSinceNanos = now
-            val warnDue = now - noFaceSinceNanos >= config.noFaceWarnMillis * MILLI &&
+            val warnDue = mayRemind && now - noFaceSinceNanos >= config.noFaceWarnMillis * MILLI &&
                 (lastReminderNanos == NONE || now - lastReminderNanos >= config.reminderMillis * MILLI)
             if (warnDue) {
                 lastReminderNanos = now

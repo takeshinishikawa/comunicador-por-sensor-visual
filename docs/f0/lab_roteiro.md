@@ -49,7 +49,8 @@ Depois, faça o teste guiado.
 3. **Preparação falada:** suporte, uns 45 cm (40 a 50), um pouco abaixo dos olhos, cabeça parada, só os olhos mexem.
 4. **Orientação da 1ª parte** (retrato = tela a 0°). Em outra orientação, avisa por voz (e lembra a cada 8 s, citando a
    rotação automática) e espera; na certa, espera 1 s de rosto visível (a câmera reinicia ao girar). Sem rosto por 5 s, avisa.
-   Depois de **60 s de espera** (aqui ou depois de um giro), avisa por voz, encerra e mostra o resumo com o que já estiver pronto.
+   Depois de **60 s de espera** (aqui ou depois de um giro), termina o lembrete em curso, avisa por voz, encerra e
+   mostra o resumo com o que já estiver pronto.
 5. **Calibração por voz:** olhar "sempre para fora do celular, bem longe da borda"; centro, cima, baixo, esquerda, direita,
    com "volte ao centro" entre um lado e outro. Faltou amostra → "de novo". Lado fraco na variante principal → refaz esse lado
    (até 2 vezes por lado); se continuar fraco, segue e o resumo mostra "fracos" das duas variantes. Coleta que falha recomeça
@@ -69,8 +70,9 @@ topo e botão grande **Pausar** (canto inferior esquerdo).
 - **Pausar** (ou ir para segundo plano) para a voz; **Continuar** recomeça o passo atual. Voltar (gesto) = pausar; na tela
   inicial ou final, sai. **Sair do teste** (ou Voltar) na pausa mostra o resumo se uma parte já terminou; senão, sai. A parte
   em andamento se perde.
-- **Câmera parada** por 3 s na coleta, ou falha da câmera: avisa por voz e pausa. Se repetir ao continuar, saia do teste
-  (fotografe o resumo, se houver) e reabra o app.
+- **Câmera parada** por 3 s na coleta, ou falha da câmera: avisa por voz e pausa. Vá para a tela inicial do celular e
+  volte (isso religa a câmera) e toque em **Continuar**. Se repetir, saia do teste (fotografe o resumo, se houver) e reabra o
+  app.
 - **Qualquer giro** no meio da calibração ou do teste, inclusive 90° ↔ 270°, interrompe: aviso por voz, espera a orientação
   certa e refaz a calibração daquela parte (girou durante a pausa: o mesmo).
 - **"Sem voz":** a fala de uma etapa de coleta não saiu, e o roteiro pausou. A tela dá o passo a passo da voz do Google e o

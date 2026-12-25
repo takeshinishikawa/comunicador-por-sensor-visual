@@ -9,6 +9,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/** Fala cujo fim nunca é avisado (1 h). */
+private const val NEVER_MILLIS = 3_600_000L
+
 /** Máquina de estados do roteiro guiado, com relógio e fala falsos e uma "pessoa" sintética. */
 class GuidedOrientationProtocolTest {
     private class FakeOutput(private val clock: FakeClock) : GuidedOutput {
@@ -614,6 +617,38 @@ class GuidedOrientationProtocolTest {
             assertTrue(waited in 59.9..62.0, "$name: $waited s")
             assertTrue(h.protocol.results.isEmpty(), name)
         }
+    }
+
+    /**
+     * Celular na orientação errada com falas de [speechMillis]: passado o limite nenhum lembrete começa, e o roteiro
+     * acaba assim que o lembrete em curso termina.
+     */
+    private fun assertWaitEndsWithSpeechOf(speechMillis: Long, cameraOff: Boolean = false) {
+        val name = "fala de $speechMillis ms, câmera parada: $cameraOff"
+        val h = Harness(rotation = 90, autoRotate = false, speechMillis = speechMillis)
+        h.cameraOff = cameraOff
+        h.protocol.start()
+        h.runUntil(maxSeconds = 70) { h.protocol.step == GuidedOrientationProtocol.Step.WAIT_ORIENTATION }
+        val from = h.seconds()
+        // Fala sem conclusão conta como concluída em 30 s (speechTimeoutMillis).
+        val longestSpeech = minOf(speechMillis / 1e3, 30.0)
+        val waited = h.runToWaitLimit(maxSeconds = 120)
+        assertTrue(waited in 59.9..60.5 + longestSpeech, "$name: $waited s")
+        val reminders = h.out.prompts.indices.filter { h.out.prompts[it] is GuidedPrompt.WrongOrientation }
+            .map { h.out.promptTimes[it] / 1e9 - from }
+        assertTrue(reminders.size >= 2 && reminders.last() < 60.0, "$name: lembretes em $reminders")
+    }
+
+    @Test
+    fun waitLimitHoldsWhenRemindersTakeAsLongAsTheirInterval() {
+        // 7,8 s + 200 ms = intervalo dos lembretes; 13 s: o último começa logo antes do limite; 24 s: teto da fala no lab.
+        for (millis in listOf(7_800L, 8_000L, 10_000L, 13_000L, 24_000L)) assertWaitEndsWithSpeechOf(millis)
+    }
+
+    @Test
+    fun waitLimitHoldsWhenSpeechNeverReportsItsEnd() {
+        assertWaitEndsWithSpeechOf(NEVER_MILLIS)
+        assertWaitEndsWithSpeechOf(NEVER_MILLIS, cameraOff = true)
     }
 
     @Test
