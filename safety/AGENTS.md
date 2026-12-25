@@ -5,10 +5,23 @@
 ## Responsabilidade
 Campainha: `BellPort` e a retomada da chamada depois de reabrir o app (`BellSessionStore`).
 
+## API pública
+- `BellController` (`BellPort`, comum): toca 10 s a cada 30 s até `silence()` ou o teto; `resume()` retoma, uma vez por
+  abertura e depois de ler os ajustes, a chamada que uma queda interrompeu. Os comandos entram numa fila: `state` muda logo
+  depois, não dentro de `ring()`.
+- `androidBell(context, scope, store, capMinutes)` (Android): monta o `BellController` com som de alarme e `BellService`.
+  Uma vez por processo, com o escopo do app.
+- `AttentionSound().play()` (Android): som curto, no volume da voz, das frases com `alertCaregiver`. Não é a campainha.
+
 ## Regras
+- **O som é do processo, não do serviço.** `BellService` só mantém o processo vivo e mostra a notificação com "Silenciar";
+  recusado pelo Android, a campainha toca do mesmo jeito e a próxima repetição tenta abri-lo de novo.
+- Entre repetições a faixa toca com volume zero, de propósito: sem isso, com a tela apagada, o aparelho poderia dormir.
+- Sons gerados em `Tones` (nenhum arquivo de terceiros).
 - Depende só de `:core`; nunca de `:vision` (build falha).
 - A máquina de estados fica em `commonMain`, com `Clock` injetado; em `androidMain`, só o serviço e o som.
 - Nada aqui lança para a tela: a campainha tem de funcionar com câmera, voz e disco falhando.
 
 ## Como testar
-`./gradlew :safety:jvmTest` (sem SDK); `:safety:allTests` roda também no alvo Android. Fakes em `:core:testing`.
+`./gradlew :safety:jvmTest` (sem SDK); `:safety:allTests` roda também no alvo Android. O serviço é testado
+em `androidHostTest` (Robolectric), que só roda na CI; o som de verdade, só no aparelho. Fakes em `:core:testing`.
