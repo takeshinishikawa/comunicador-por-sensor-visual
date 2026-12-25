@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
@@ -26,4 +28,9 @@ kotlin {
             implementation(libs.robolectric)
         }
     }
+}
+
+// Estes testes só rodam na CI: a mensagem inteira da falha precisa sair no log.
+tasks.withType<Test>().configureEach {
+    testLogging { exceptionFormat = TestExceptionFormat.FULL }
 }

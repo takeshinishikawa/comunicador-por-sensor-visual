@@ -30,7 +30,6 @@ import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
 import org.robolectric.annotation.Config
 import kotlin.test.Test
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Disposição com letra de verdade: 6" em retrato e paisagem, fonte do sistema normal, 1,3× e 2×. */
@@ -61,11 +60,12 @@ class LayoutTest : UiHostTest() {
     private fun forEachCase(
         cases: Map<String, AppUiState>,
         scales: List<Float> = listOf(1f, 1.3f),
-        check: ComposeUiTest.(where: String, landscape: Boolean) -> Unit,
+        check: ComposeUiTest.() -> List<String>,
     ) = runComposeUiTest {
         var phone by mutableStateOf(PORTRAIT)
         var scale by mutableStateOf(1f)
         var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
+        val problems = mutableListOf<String>()
         setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7") } }
         onNodeWithText("Entendi").performClick()
         for (size in listOf(PORTRAIT, LANDSCAPE)) for (fontScale in scales) for ((name, case) in cases) {
@@ -73,8 +73,9 @@ class LayoutTest : UiHostTest() {
             scale = fontScale
             state = case
             waitForIdle()
-            check("$name, $size, fonte $fontScale×", size == LANDSCAPE)
+            problems += check().map { "$name, $size, fonte $fontScale×: $it" }
         }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
     }
 
     private fun ComposeUiTest.bounds(description: String): Rect =
@@ -93,7 +94,7 @@ class LayoutTest : UiHostTest() {
                 AppScreen.PHRASES, short, gaze = available, speaking = "Dor forte na barriga", highlightText = "Dor forte na barriga",
             ),
         ),
-    ) { where, _ -> assertEverythingReadable(where) }
+    ) { readingProblems() }
 
     @Test
     fun everyReasonForTheGazeBeingOffFitsOnEveryScreen() {
@@ -101,7 +102,7 @@ class LayoutTest : UiHostTest() {
         val cases = listOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE).flatMap { screen ->
             (reasons + GazeAvailability.Starting).map { gaze -> "$screen $gaze" to AppUiState(screen, short, gaze = gaze) }
         }
-        forEachCase(cases.toMap()) { where, _ -> assertEverythingReadable(where) }
+        forEachCase(cases.toMap()) { readingProblems() }
     }
 
     @Test
@@ -115,7 +116,7 @@ class LayoutTest : UiHostTest() {
             "calibração $it" to AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(it, "Olhe para o ponto até ele mudar de lugar"))
         },
         scales = listOf(1f, 1.3f, 2f),
-    ) { where, _ -> assertEverythingReadable(where) }
+    ) { readingProblems() }
 
     @Test
     fun eachRegionIsOnItsSideAndTheMiddleStaysEmpty() = forEachCase(
@@ -123,18 +124,21 @@ class LayoutTest : UiHostTest() {
             "frases" to AppUiState(AppScreen.PHRASES, long, gaze = available, breadcrumb = listOf("Dor")),
             "painel" to AppUiState(AppScreen.QUICK_PANEL, gaze = available),
         ),
-    ) { where, _ ->
+    ) {
+        val problems = mutableListOf<String>()
+        fun expect(ok: Boolean, what: String) { if (!ok) problems += what }
         val middle = onNodeWithTag(CENTER_TAG).fetchSemanticsNode().boundsInRoot
         val left = bounds("Esquerda: ")
         val right = bounds("Direita: ")
         val up = bounds("Cima: ")
         val down = bounds("Baixo: ")
-        assertTrue(left.right <= middle.left && right.left >= middle.right, "$where: lados")
-        assertTrue(up.bottom <= middle.top && down.top >= middle.bottom, "$where: cima e baixo")
-        assertTrue(up.bottom <= left.top && left.width > middle.width, "$where: tamanhos")
+        expect(left.right <= middle.left && right.left >= middle.right, "lados")
+        expect(up.bottom <= middle.top && down.top >= middle.bottom, "cima e baixo")
+        expect(up.bottom <= left.top && left.width > middle.width, "tamanhos")
         onAllNodes(hasClickAction()).fetchSemanticsNodes().forEach {
-            assertFalse(it.boundsInRoot.overlaps(middle), "$where: alvo de toque no meio: ${it.config}")
+            expect(!it.boundsInRoot.overlaps(middle), "alvo de toque no meio: ${it.config}")
         }
+        problems
     }
 
     @Test
@@ -159,8 +163,9 @@ class LayoutTest : UiHostTest() {
     @Test
     fun hugeLabelsScrollInsteadOfBeingCut() {
         val huge = long.map { region -> region.copy(items = region.items.map { it.copy(label = it.label + ", por favor, o mais rápido que você puder") }) }
-        forEachCase(mapOf("enormes" to AppUiState(AppScreen.PHRASES, huge, gaze = available)), scales = listOf(2f)) { _, _ ->
+        forEachCase(mapOf("enormes" to AppUiState(AppScreen.PHRASES, huge, gaze = available)), scales = listOf(2f)) {
             huge.flatMap { it.items }.forEach { onNodeWithText(it.label).performScrollTo().assertIsDisplayed() }
+            emptyList()
         }
     }
 }

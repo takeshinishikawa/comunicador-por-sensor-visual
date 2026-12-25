@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.SemanticsMatcher
@@ -18,7 +20,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
-import kotlin.test.assertTrue
 
 /** Tela de 6" com barras do sistema de três botões descontadas: o pior caso dos aparelhos de teste. */
 internal val PORTRAIT = DpSize(360.dp, 712.dp)
@@ -36,31 +37,38 @@ internal fun Phone(size: DpSize, fontScale: Float, content: @Composable () -> Un
     }
 }
 
-/** Nenhum texto cortado, fora da tela ou com palavra partida; todo alvo de toque inteiro à mostra e com 48 dp ou mais. */
+/**
+ * O que está errado na tela, ou vazio: texto cortado, fora da tela ou com palavra partida; alvo de toque cortado ou com
+ * menos de 48 dp. Devolve em vez de falhar para uma rodada da CI mostrar todos os casos.
+ */
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeUiTest.assertEverythingReadable(where: String) {
+internal fun ComposeUiTest.readingProblems(): List<String> {
+    val problems = mutableListOf<String>()
     val texts = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
-    assertTrue(texts.isNotEmpty(), "$where: nenhum texto")
+    if (texts.isEmpty()) problems += "nenhum texto"
     texts.forEach { node ->
         val layout = node.textLayout()
         val text = layout.layoutInput.text.text
-        assertTrue(!layout.hasVisualOverflow, "$where: \"$text\" não coube")
-        assertTrue(node.isWhole(), "$where: \"$text\" cortado (${node.boundsInRoot} de ${node.size})")
+        val size = layout.layoutInput.style.fontSize
+        if (layout.hasVisualOverflow) problems += "\"$text\" ($size) não coube em ${node.size}"
+        if (!node.isWhole()) problems += "\"$text\" ($size) cortado: ${node.boundsInRoot} de ${node.size}"
         for (line in 0 until layout.lineCount - 1) {
             val end = layout.getLineEnd(line)
-            assertTrue(text[end - 1].isWhitespace() || text[end].isWhitespace(), "$where: palavra partida em \"$text\"")
+            if (!text[end - 1].isWhitespace() && !text[end].isWhitespace()) problems += "palavra partida em \"$text\" ($size)"
         }
     }
     val min = with(density) { 48.dp.toPx() } - 1
     onAllNodes(hasClickAction()).fetchSemanticsNodes().forEach { node ->
-        assertTrue(node.size.width >= min && node.size.height >= min, "$where: alvo pequeno ${node.config}")
-        assertTrue(node.isWhole(), "$where: alvo cortado ${node.config}")
+        val name = node.config.getOrNull(SemanticsProperties.ContentDescription) ?: node.config.getOrNull(SemanticsProperties.Text)
+        if (node.size.width < min || node.size.height < min) problems += "alvo pequeno: $name ${node.size}"
+        if (!node.isWhole()) problems += "alvo cortado: $name ${node.boundsInRoot} de ${node.size}"
     }
+    return problems
 }
 
 internal fun SemanticsNode.textLayout(): TextLayoutResult {
     val results = mutableListOf<TextLayoutResult>()
-    config[SemanticsActions.GetTextLayoutResult].action!!(results)
+    config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
     return results.single()
 }
 
