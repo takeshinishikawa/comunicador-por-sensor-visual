@@ -35,5 +35,5 @@ subprojects {
     }
 }
 
-// Guarda: :core:testing só em configurações de teste (falha o build se não).
-apply(from = "gradle/core-testing-guard.gradle.kts")
+// Regras de dependência entre módulos (lista permitida): falha o build se um módulo sair dela.
+apply(from = "gradle/module-rules.gradle.kts")

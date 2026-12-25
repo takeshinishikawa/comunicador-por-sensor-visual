@@ -33,6 +33,7 @@ não leia a arquitetura inteira para uma tarefa.
 - Domínio em `commonMain`: nada de `java.*` nem `android.*`. Use `kotlinx-io` e `kotlinx-datetime`/`kotlin.time`.
 - Código de plataforma só em `androidMain` (e `jvmMain` quando preciso para testes/ferramentas).
 - Só `:vision` usa CameraX/MediaPipe; só `:voice` usa ONNX Runtime; só `:data` usa Room/DataStore.
+- Quem pode depender de quem (e a regra acima): lista em `gradle/module-rules.gradle.kts`. O build falha fora dela, e módulo novo sem linha também falha; mudar a lista é decisão do dono.
 - DI manual; ligação de contratos a implementações só em `:app`. Sem ciclos entre módulos.
 - Testes em `commonTest` com `kotlin.test`; replay de séries de características, **nunca de quadros**.
 
@@ -41,6 +42,7 @@ não leia a arquitetura inteira para uma tarefa.
 ./gradlew allTests                  # testes JVM de todos os módulos incluídos
 ./gradlew :lab:f0:assembleDebug     # APK do laboratório (precisa do Android SDK e de python3 ≥ 3.12 com venv: gera as vozes int8)
 scripts/test/check-permissions-test.sh   # teste do próprio script (fixtures)
+scripts/test/build-rules-test.sh modulos   # prova que as regras entre módulos reprovam (violações plantadas, sem tocar no repositório)
 scripts/check-permissions           # manifesto mesclado x lista permitida (debug e release; precisa do SDK)
 ./gradlew :tools:replay:run --args="serie.ffs"   # replay de .ffs pelos componentes de :gaze (ferramenta JVM)
 ```
