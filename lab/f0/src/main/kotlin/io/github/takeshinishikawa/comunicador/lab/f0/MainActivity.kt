@@ -33,8 +33,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
 /**
- * Bancada da Fase 0 (TK-028, recortado): pede a câmera e abre a tela ao vivo. Menu de experimentos e exportador CSV
- * ficam para um próximo lote.
+ * Bancada da Fase 0 (TK-028, recortado): pede a câmera e abre a tela ao vivo. O menu de experimentos fica para um
+ * próximo lote.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

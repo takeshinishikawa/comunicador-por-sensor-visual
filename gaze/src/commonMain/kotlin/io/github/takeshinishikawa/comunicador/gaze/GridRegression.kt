@@ -370,7 +370,8 @@ internal class RidgeFit private constructor(
  * novo (ex.: o centro, por um [GridCalibrationCollector] de 1 alvo com o neutro da calibração), desloca o modelo para a
  * previsão desse ponto cair no alvo: `deslocamento novo = deslocamento atual + (alvo − previsão atual)`. Só translação
  * (corrige a cabeça que escorregou ou o celular que mexeu um pouco; mudança de postura grande pede recalibrar). O ponto
- * herda o erro de fixação daquele único olhar: por isso a meta é voltar a ≤ 1,2 × o erro original, não a 1 ×.
+ * herda o erro de fixação daquele único olhar: a meta da TK-063 (≤ 1,2 × o erro original) só vale na média, e o critério
+ * da TK-064 é absoluto ([GridCriteria]: erro corrigido ≤ meia célula).
  */
 object DriftCorrection {
     /** Modelo deslocado; `null` se a [sample] não tiver os sinais da variante. */
