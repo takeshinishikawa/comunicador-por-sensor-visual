@@ -35,7 +35,12 @@ import kotlin.math.abs
  *   ausente ou intervalo > [Config.filterFreezeMaxMillis] zeram os dois; olho fechado os congela.
  *   Com filtro, [lastNormalizedHorizontal]/[lastNormalizedVertical] mostram o valor filtrado (o que decide).
  *
- * Fora deste recorte: compensação de pose, modos 2/3 e só vertical.
+ * - **Compensação de pose opcional (TK-222), desligada por padrão:** [Config.poseCompensation] desconta do sinal bruto o
+ *   deslocamento do neutro causado pela mudança de ângulo da cabeça, posição do rosto e distância desde a calibração
+ *   ([PoseCompensation]). Exige [DirectionCalibration.neutralPose]; sem ela, a saída é a de sempre. Zera e congela junto
+ *   com os filtros.
+ *
+ * Fora deste recorte: modos 2/3 e só vertical.
  * Uma thread por vez; sem alocação além do [GazeSample] devolvido.
  */
 class CalibratedDirectionEstimator(
@@ -68,6 +73,9 @@ class CalibratedDirectionEstimator(
          * acima disto zera (o estado antigo já não representa o olhar).
          */
         val filterFreezeMaxMillis: Long = 300L,
+        /** Corrige o neutro pela mudança de pose desde a calibração (TK-222); `false` = saída idêntica à sem compensação. */
+        val poseCompensation: Boolean = false,
+        val poseParams: PoseCompensationParams = PoseCompensationParams(),
     ) {
         init {
             require(enter > 0f && exit in 0f..enter) { "exit deve ficar entre 0 e enter (> 0)" }
@@ -109,6 +117,8 @@ class CalibratedDirectionEstimator(
     private val emaH = RampedEma(config.ema)
     private val emaV = RampedEma(config.ema)
     private val majority: MajorityWindow? = if (config.majorityWindow > 0) MajorityWindow(config.majorityWindow) else null
+    private val pose: PoseCompensation? =
+        if (config.poseCompensation && calibration != null) PoseCompensation(calibration, variant, config) else null
     private val freezeMaxNanos = config.filterFreezeMaxMillis * 1_000_000L
 
     // Congelamento na piscada: tempo real do último quadro filtrado, intervalo típico entre quadros e o quanto o tempo
@@ -117,6 +127,9 @@ class CalibratedDirectionEstimator(
     private var frameNanos = DEFAULT_FRAME_NANOS
     private var filterOffsetNanos = 0L
     private var frozen = false
+
+    /** `true` se a compensação de pose está ligada e a calibração tem a pose do neutro. */
+    val compensatesPose: Boolean = config.poseCompensation && cal != null && calibration?.neutralPose?.isUsable == true
 
     /** `true` se há calibração para a [variant]. */
     val isCalibrated: Boolean get() = cal != null
@@ -134,6 +147,16 @@ class CalibratedDirectionEstimator(
         private set
     var lastNormalizedVertical: Float = Float.NaN
         private set
+
+    /**
+     * Deslocamento do neutro **previsto** pela compensação no último quadro, na escala do sinal normalizado (> 0 = direita
+     * ou cima): o que foi descontado. `0` com a compensação desligada, sem pose do neutro ou logo depois de zerar.
+     */
+    val lastPoseShiftHorizontal: Float get() = normalizedShift(cal?.horizontal, pose?.shiftHorizontal, minSpanH)
+    val lastPoseShiftVertical: Float get() = normalizedShift(cal?.vertical, pose?.shiftVertical, minSpanV)
+
+    private fun normalizedShift(axis: AxisCalibration?, shift: Float?, minSpan: Float): Float =
+        if (axis == null || shift == null || shift == 0f) 0f else axis.normalize(axis.neutral + shift, minSpan)
 
     fun reset() {
         current = Direction.CENTER
@@ -160,8 +183,8 @@ class CalibratedDirectionEstimator(
         val closed = DirectionSignals.eyesClosed(f, config.closure, neutralOpenness, neutralBlink)
         lastEyesClosed = closed
         val c = cal ?: return unknown(f)
-        val hRaw = c.horizontal.normalize(h, minSpanH)
-        val vRaw = c.vertical.normalize(v, minSpanV)
+        var hRaw = c.horizontal.normalize(h - (pose?.shiftHorizontal ?: 0f), minSpanH)
+        var vRaw = c.vertical.normalize(v - (pose?.shiftVertical ?: 0f), minSpanV)
         lastNormalizedHorizontal = hRaw
         lastNormalizedVertical = vRaw
         if (closed) {
@@ -170,6 +193,11 @@ class CalibratedDirectionEstimator(
         }
         if (hRaw.isNaN() || vRaw.isNaN()) return unknown(f)
         val filterTs = resumeFilterClock(f.tsNanos)
+        if (pose != null) { // depois do relógio: uma lacuna longa zera também a pose suavizada
+            pose.update(f, filterTs)
+            hRaw = c.horizontal.normalize(h - pose.shiftHorizontal, minSpanH)
+            vRaw = c.vertical.normalize(v - pose.shiftVertical, minSpanV)
+        }
         val hn: Float
         val vn: Float
         when (config.signalFilter) {
@@ -228,6 +256,7 @@ class CalibratedDirectionEstimator(
         emaH.reset()
         emaV.reset()
         majority?.reset()
+        pose?.reset()
         lastFilteredNanos = NONE
         filterOffsetNanos = 0L
         frozen = false

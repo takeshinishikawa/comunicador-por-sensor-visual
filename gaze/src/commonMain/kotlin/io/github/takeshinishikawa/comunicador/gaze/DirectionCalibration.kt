@@ -113,6 +113,8 @@ data class DirectionCalibration(
     val downOpenness: Float = Float.NaN,
     val downBlink: Float = Float.NaN,
     val horizontalBlendshapes: AxisCalibration? = null,
+    /** Pose da cabeça no alvo do centro (TK-222); `null` = desconhecida (calibração antiga): sem compensação de pose. */
+    val neutralPose: NeutralPose? = null,
 ) {
     fun forVariant(variant: SignalVariant): VariantCalibration? = when (variant) {
         SignalVariant.BLENDSHAPES -> blendshapes
