@@ -49,6 +49,11 @@ class DefaultPhrasesTest {
     }
 
     @Test
+    fun onlyCallForHelpRingsTheBell() {
+        assertEquals(listOf("ajuda"), all().filter { it.ringsBell }.map { it.id })
+    }
+
+    @Test
     fun waterExistsOnlyInsideDiscomfort() {
         assertNull(roots.firstOrNull { it.label == "Água" })
         assertEquals("Água", assertNotNull(tree.find("desconforto")).children.last().label)

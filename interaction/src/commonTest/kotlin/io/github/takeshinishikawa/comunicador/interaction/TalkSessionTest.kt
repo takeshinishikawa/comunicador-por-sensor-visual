@@ -45,6 +45,18 @@ class TalkSessionTest {
     }
 
     @Test
+    fun callingForHelpSpeaksAndRingsTheBellByGazeAndByTouch() {
+        val help = PhraseNode("ajuda", "Chamar ajuda", "Venha aqui.", alertCaregiver = true, ringsBell = true)
+        val tree = PhraseTree(PhraseNode("raiz", "Raiz", children = listOf(PhraseNode("a", "A", "Fala A"), help)))
+        // Sem o som curto: a campainha já chama, e os dois juntos cobririam a frase.
+        val expected = listOf(AppEffect.Speak("Venha aqui."), AppEffect.RingBell)
+        assertEquals(expected, SessionDriver(tree = tree).touch(UiAction.SelectItem("ajuda")))
+        val d = SessionDriver(tree = tree)
+        d.center()
+        assertEquals(expected, d.look(RIGHT, 1_050))
+    }
+
+    @Test
     fun holdingTheSameSideDoesNotChooseTwice() {
         val d = SessionDriver()
         d.center()

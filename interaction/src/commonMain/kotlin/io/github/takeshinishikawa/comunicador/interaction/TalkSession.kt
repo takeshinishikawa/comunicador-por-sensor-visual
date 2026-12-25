@@ -298,7 +298,8 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
 
     private fun speakPhrase(phrase: PhraseNode) {
         navigator = navigator.root()
-        speak(checkNotNull(phrase.spoken), phrase.alertCaregiver)
+        speak(checkNotNull(phrase.spoken), phrase.alertCaregiver && !phrase.ringsBell)
+        if (phrase.ringsBell) effects += AppEffect.RingBell // a revisão de saúde pede a campainha em "Chamar ajuda"
     }
 
     private fun speak(text: String, alertCaregiver: Boolean = false) {

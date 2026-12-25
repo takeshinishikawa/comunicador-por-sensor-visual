@@ -7,6 +7,8 @@ package io.github.takeshinishikawa.comunicador.core.model
  * @property label texto na tela.
  * @property spoken texto falado; obrigatório na folha.
  * @property alertCaregiver além de falar, toca o som de chamada (ex.: "Algo errado").
+ * @property ringsBell além de falar, começa a campainha, que repete até alguém silenciar ("Chamar ajuda"). Dispensa o som de
+ *   [alertCaregiver].
  */
 data class PhraseNode(
     val id: String,
@@ -14,6 +16,7 @@ data class PhraseNode(
     val spoken: String? = null,
     val children: List<PhraseNode> = emptyList(),
     val alertCaregiver: Boolean = false,
+    val ringsBell: Boolean = false,
 ) {
     val isLeaf: Boolean get() = children.isEmpty()
 

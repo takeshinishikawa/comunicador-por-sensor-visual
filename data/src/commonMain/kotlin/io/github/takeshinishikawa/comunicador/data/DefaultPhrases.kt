@@ -85,7 +85,7 @@ object DefaultPhrases {
                 ),
                 PhraseNode("posicao", "Mudar posição", "Quero mudar de posição."),
                 PhraseNode("algo-errado", "Algo errado", "Tem alguma coisa errada. Venha aqui.", alertCaregiver = true),
-                PhraseNode("ajuda", "Chamar ajuda", "Preciso de ajuda. Venha aqui.", alertCaregiver = true),
+                PhraseNode("ajuda", "Chamar ajuda", "Preciso de ajuda. Venha aqui.", alertCaregiver = true, ringsBell = true),
                 PhraseNode("sim", "Sim", "Sim."),
                 PhraseNode("nao", "Não", "Não."),
             ),
