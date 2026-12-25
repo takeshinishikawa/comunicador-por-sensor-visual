@@ -8,12 +8,12 @@ import io.github.takeshinishikawa.comunicador.core.model.QualityFlags
  * Só existe em `:core:testing` — nunca em código de produção nem no laboratório (nada do rosto em disco).
  *
  * ```
- * #ffs 1
+ * #ffs 2
  * #columns tsNanos,facePresent,irisLeftX,…,qualityFlags
  * # comentário livre opcional (ex.: parâmetros do gerador)
  * 1000000000,1,0.1,-0.05,…,16
  * ```
- * - Linha 1: `#ffs <versão>`; versão diferente de [VERSION] é rejeitada.
+ * - Linha 1: `#ffs <versão>`; versão diferente de [VERSION] é rejeitada. A versão 2 acrescentou `faceX`/`faceY`.
  * - Linha 2: `#columns` + nomes separados por vírgula; ordem livre, mas exatamente o conjunto [COLUMNS].
  * - Demais linhas iniciadas por `#`: comentário. Linhas vazias são ignoradas.
  * - Valores: `Long`/`Int` decimais; `Boolean` como `1`/`0`; `Float` por [FfsNumber] (igual em toda plataforma).
@@ -21,7 +21,7 @@ import io.github.takeshinishikawa.comunicador.core.model.QualityFlags
  * Erros de formato lançam [FfsFormatException] com o número da linha.
  */
 object Ffs {
-    const val VERSION: Int = 1
+    const val VERSION: Int = 2
 
     private class Column(val name: String, val write: (FaceFeatures) -> String)
 
@@ -42,6 +42,7 @@ object Ffs {
         f("eyeBlinkLeft") { it.eyeBlinkLeft }, f("eyeBlinkRight") { it.eyeBlinkRight },
         f("headYaw") { it.headYaw }, f("headPitch") { it.headPitch }, f("headRoll") { it.headRoll },
         f("headZ") { it.headZ },
+        f("faceX") { it.faceX }, f("faceY") { it.faceY },
         f("irisDiameterPx") { it.irisDiameterPx }, f("faceLuma") { it.faceLuma },
         Column("qualityFlags") { it.qualityFlags.bits.toString() },
     )
@@ -129,6 +130,7 @@ object Ffs {
                 eyeLookInRight = float(), eyeLookOutRight = float(), eyeLookUpRight = float(), eyeLookDownRight = float(),
                 eyeBlinkLeft = float(), eyeBlinkRight = float(),
                 headYaw = float(), headPitch = float(), headRoll = float(), headZ = float(),
+                faceX = float(), faceY = float(),
                 irisDiameterPx = float(), faceLuma = float(),
                 qualityFlags = QualityFlags(next().toInt()),
             )

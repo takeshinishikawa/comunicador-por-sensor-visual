@@ -32,7 +32,7 @@ internal fun face(
         eyeLookInLeft = b(toRight), eyeLookOutLeft = b(toLeft), eyeLookUpLeft = b(up), eyeLookDownLeft = b(down),
         eyeLookInRight = b(toLeft), eyeLookOutRight = b(toRight), eyeLookUpRight = b(up), eyeLookDownRight = b(down),
         eyeBlinkLeft = b(blink), eyeBlinkRight = b(blink),
-        headYaw = 0f, headPitch = 0f, headRoll = 0f, headZ = 45f,
+        headYaw = 0f, headPitch = 0f, headRoll = 0f, headZ = 45f, faceX = 0f, faceY = 0f,
         irisDiameterPx = 12f, faceLuma = nan, qualityFlags = QualityFlags.NONE,
     )
 }

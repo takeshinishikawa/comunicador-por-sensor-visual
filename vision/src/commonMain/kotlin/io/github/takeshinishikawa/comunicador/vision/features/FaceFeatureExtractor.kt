@@ -33,6 +33,9 @@ import kotlin.math.sqrt
  * `Rz`, que não mexe em yaw/pitch nessa decomposição; o roll é compensado: `roll − rotationDegrees`, em (−180, 180].
  * Derivação conferida em teste com matrizes sintéticas; **confirmar no aparelho** (cabeça reta → roll ≈ 0).
  *
+ * Posição do rosto: ponto médio dos quatro cantos dos olhos, girado para a imagem em pé por `rotationDegrees` (os landmarks
+ * vêm no quadro não girado) e com x invertido, porque a direita do usuário fica à esquerda da imagem não espelhada.
+ *
  * TODO(TK-026): `faceLuma` fica `NaN` (precisa dos pixels da região do rosto; entra com a política de luz) e, por isso,
  * a flag `LOW_LIGHT` nunca é marcada aqui.
  */
@@ -104,6 +107,8 @@ internal class FaceFeatureExtractor(
             if (abs(yaw) > maxYawDegrees || abs(pitch) > maxPitchDegrees) flags += QualityFlags.HEAD_POSE_OUT_OF_RANGE
         }
 
+        facePosition(frame, w, h)
+
         val b = frame.blendshapes
         val hasBs = frame.hasBlendshapes
         if (!hasBs) flags += QualityFlags.BLENDSHAPES_OFF
@@ -133,6 +138,8 @@ internal class FaceFeatureExtractor(
             headPitch = pitch,
             headRoll = roll,
             headZ = z,
+            faceX = scratchFaceX,
+            faceY = scratchFaceY,
             irisDiameterPx = irisDiameter,
             faceLuma = Float.NaN,
             qualityFlags = flags,
@@ -143,6 +150,28 @@ internal class FaceFeatureExtractor(
     private var scratchX = Float.NaN
     private var scratchY = Float.NaN
     private var scratchOpen = Float.NaN
+    private var scratchFaceX = Float.NaN
+    private var scratchFaceY = Float.NaN
+
+    /** Ponto médio entre os olhos ([FaceFeatures.faceX]/[FaceFeatures.faceY]) em [scratchFaceX]/[scratchFaceY]. */
+    private fun facePosition(f: LandmarkFrame, w: Float, h: Float) {
+        val x = (f.xs[FaceMesh.RIGHT_EYE_OUTER] + f.xs[FaceMesh.RIGHT_EYE_INNER] + f.xs[FaceMesh.LEFT_EYE_INNER] + f.xs[FaceMesh.LEFT_EYE_OUTER]) / 4f
+        val y = (f.ys[FaceMesh.RIGHT_EYE_OUTER] + f.ys[FaceMesh.RIGHT_EYE_INNER] + f.ys[FaceMesh.LEFT_EYE_INNER] + f.ys[FaceMesh.LEFT_EYE_OUTER]) / 4f
+        val short = minOf(w, h)
+        val dx = (x - 0.5f) * w / short
+        val dy = (y - 0.5f) * h / short
+        // Giro horário de rotationDegrees com y da imagem para baixo: 90° leva (dx, dy) a (−dy, dx).
+        val uprightX: Float
+        val uprightY: Float
+        when (f.rotationDegrees) {
+            90 -> { uprightX = -dy; uprightY = dx }
+            180 -> { uprightX = -dx; uprightY = -dy }
+            270 -> { uprightX = dy; uprightY = -dx }
+            else -> { uprightX = dx; uprightY = dy }
+        }
+        scratchFaceX = -uprightX
+        scratchFaceY = -uprightY
+    }
 
     /**
      * Calcula íris (x, y) e abertura de um olho em [scratchX]/[scratchY]/[scratchOpen].

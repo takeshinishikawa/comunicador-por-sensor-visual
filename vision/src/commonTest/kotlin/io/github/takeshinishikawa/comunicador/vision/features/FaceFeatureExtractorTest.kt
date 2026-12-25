@@ -29,6 +29,8 @@ class FaceFeatureExtractorTest {
         w: Int = 640,
         h: Int = 480,
         rotation: Int = 0,
+        moveX: Float = 0f,
+        moveY: Float = 0f,
     ): LandmarkFrame {
         val f = LandmarkFrame()
         f.facePresent = true
@@ -40,9 +42,10 @@ class FaceFeatureExtractorTest {
         val quarterTurns = ((360 - rotation) / 90) % 4
         f.imageWidth = if (quarterTurns % 2 == 1) h else w
         f.imageHeight = if (quarterTurns % 2 == 1) w else h
+        f.rotationDegrees = rotation
         fun put(i: Int, x: Float, y: Float) {
-            var px = x
-            var py = y
+            var px = x + moveX
+            var py = y + moveY
             var curH = h.toFloat()
             var curW = w.toFloat()
             repeat(quarterTurns) {
@@ -199,6 +202,22 @@ class FaceFeatureExtractorTest {
             assertNear(a.irisLeftY, b.irisLeftY)
             assertNear(a.openLeft, b.openLeft)
             assertNear(a.irisDiameterPx, b.irisDiameterPx)
+        }
+    }
+
+    /** Rosto da figura: olhos no ponto (320, 200) da imagem em pé; [moveX]/[moveY] deslocam o rosto em pixels. */
+    @Test
+    fun facePositionIsUprightAndSignedLikeTheUserInEveryRotation() {
+        for (rotation in listOf(0, 90, 180, 270)) for ((w, h) in listOf(480 to 640, 640 to 480)) {
+            val short = 480f
+            val centered = extractor.extract(syntheticFace(w = w, h = h, rotation = rotation, moveX = w / 2f - 320f, moveY = h / 2f - 200f))
+            assertNear(0f, centered.faceX)
+            assertNear(0f, centered.faceY)
+            // 48 px para a esquerda e 24 px para cima da imagem não espelhada = direita e cima do usuário.
+            val moved = extractor.extract(syntheticFace(w = w, h = h, rotation = rotation, moveX = w / 2f - 320f - 48f, moveY = h / 2f - 200f - 24f))
+            assertNear(48f / short, moved.faceX)
+            assertNear(24f / short, moved.faceY)
+            assertNear(0f, moved.irisRightX)
         }
     }
 

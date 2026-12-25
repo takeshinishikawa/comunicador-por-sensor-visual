@@ -42,7 +42,7 @@ Câmera frontal + MediaPipe Face Landmarker + extração de características + d
 - `features/FaceFeatureExtractor` (common): íris anatômica (sinal independe da rotação; supõe quadro **não
   espelhado**, como o `ImageAnalysis` entrega), abertura, pose da matriz (yaw > 0 = direita do usuário, pitch > 0 =
   cima, roll > 0 = horário do ponto de vista do usuário, roll compensado pela rotação do quadro), `irisDiameterPx`,
-  flags. Pendentes: `faceLuma` (`NaN`, TODO) e **confirmar no aparelho** os sinais da pose (derivados e testados com
+  posição do rosto na imagem em pé (`faceX`/`faceY`, frações do lado menor do quadro), flags. Pendentes: `faceLuma` (`NaN`, TODO) e **confirmar no aparelho** os sinais da pose (derivados e testados com
   matrizes sintéticas).
 - `perf/PerfMeter`, `source/conflatedFeatureFlow` (common).
 

@@ -16,6 +16,9 @@ package io.github.takeshinishikawa.comunicador.core.model
  * - `eyeLook*`/`eyeBlink*`: blendshapes do Face Landmarker (0…1); `Float.NaN` quando [hasBlendshapes] é `false`.
  * - Pose da cabeça em graus (yaw > 0 = virada para a direita do usuário; pitch > 0 = para cima; roll > 0 = horário);
  *   [headZ] em cm ao longo do eixo da câmera.
+ * - Posição do rosto na imagem ([faceX], [faceY]): ponto médio entre os dois olhos em relação ao centro do quadro em pé,
+ *   em **frações do lado menor do quadro** nos dois eixos (±0,5 = borda desse lado). `x > 0` = para a direita do usuário;
+ *   `y > 0` = para cima.
  * - Sem rosto ([facePresent] = `false`): todos os campos numéricos são `Float.NaN` (ver [noFace]).
  *
  * A igualdade de data class compara `Float` por `compare`, então `NaN == NaN` (necessário para ida e volta do `.ffs`).
@@ -45,6 +48,8 @@ data class FaceFeatures(
     val headPitch: Float,
     val headRoll: Float,
     val headZ: Float,
+    val faceX: Float,
+    val faceY: Float,
     /** Diâmetro aparente da íris em pixels do quadro analisado (proxy de distância e de resolução útil). */
     val irisDiameterPx: Float,
     /** Luminância média da região do rosto, 0…1. */
@@ -63,7 +68,7 @@ data class FaceFeatures(
             eyeLookInLeft = NAN, eyeLookOutLeft = NAN, eyeLookUpLeft = NAN, eyeLookDownLeft = NAN,
             eyeLookInRight = NAN, eyeLookOutRight = NAN, eyeLookUpRight = NAN, eyeLookDownRight = NAN,
             eyeBlinkLeft = NAN, eyeBlinkRight = NAN,
-            headYaw = NAN, headPitch = NAN, headRoll = NAN, headZ = NAN,
+            headYaw = NAN, headPitch = NAN, headRoll = NAN, headZ = NAN, faceX = NAN, faceY = NAN,
             irisDiameterPx = NAN, faceLuma = NAN,
             qualityFlags = qualityFlags,
         )

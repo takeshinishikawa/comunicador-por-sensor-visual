@@ -17,7 +17,7 @@ class ModelTest {
         eyeLookInLeft = Float.NaN, eyeLookOutLeft = Float.NaN, eyeLookUpLeft = Float.NaN, eyeLookDownLeft = Float.NaN,
         eyeLookInRight = Float.NaN, eyeLookOutRight = Float.NaN, eyeLookUpRight = Float.NaN,
         eyeLookDownRight = Float.NaN, eyeBlinkLeft = Float.NaN, eyeBlinkRight = Float.NaN,
-        headYaw = 2f, headPitch = -1f, headRoll = 0.5f, headZ = 45f,
+        headYaw = 2f, headPitch = -1f, headRoll = 0.5f, headZ = 45f, faceX = 0.1f, faceY = -0.2f,
         irisDiameterPx = 14f, faceLuma = 0.6f,
         qualityFlags = QualityFlags.BLENDSHAPES_OFF,
     )
