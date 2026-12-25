@@ -19,7 +19,7 @@ import kotlinx.coroutines.selects.select
 
 /**
  * Campainha (RF-32/33): toca [SOUND_MILLIS], cala até completar [REPEAT_MILLIS] e repete até alguém silenciar ou até o
- * teto, lido de [capMinutes] quando a chamada começa. Som ou disco falhando não param a máquina.
+ * teto, lido de [capMinutes] quando a chamada começa. Pedida de novo entre repetições, soa já, sem mudar início nem teto. Som ou disco falhando não param a máquina.
  *
  * Os comandos entram numa fila lida por uma corrotina só, em [scope]: [state] muda logo depois do comando, não dentro
  * dele. [scope] é o do app inteiro (a chamada continua com a tela fechada); se ele acabar, o som para.
@@ -109,7 +109,7 @@ class BellController internal constructor(
                     quietly { if (ringing) sound.ring() else sound.quiet() }
                     current.value = BellState(phase, startedAt)
                     val length = if (ringing) SOUND_MILLIS else REPEAT_MILLIS - SOUND_MILLIS
-                    silenced = silencedUntil(minOf(end, nowMillis() + length))
+                    silenced = silencedUntil(minOf(end, nowMillis() + length), ringAgain = !ringing)
                     phase = if (ringing) BellPhase.SILENT_WAIT else BellPhase.RINGING
                 }
             } finally {
@@ -120,17 +120,21 @@ class BellController internal constructor(
         current.value = if (silenced) BellState(BellPhase.SILENCED, startedAt) else BellState()
     }
 
-    /** Espera até [deadlineMillis]; `true` assim que alguém silenciar. Tocar de novo durante a chamada não muda nada. */
+    /**
+     * Espera até [deadlineMillis]; `true` assim que alguém silenciar. Tocar de novo encerra a espera se [ringAgain] (entre
+     * repetições, para soar já); com a campainha soando não muda nada.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun silencedUntil(deadlineMillis: Long): Boolean {
+    private suspend fun silencedUntil(deadlineMillis: Long, ringAgain: Boolean): Boolean {
         while (true) {
             val left = deadlineMillis - nowMillis()
             if (left <= 0) return false
-            val silenced = select {
-                commands.onReceive { it == Command.Silence }
-                onTimeout(left) { false }
+            val command = select<Command?> {
+                commands.onReceive { it }
+                onTimeout(left) { null }
             }
-            if (silenced) return true
+            if (command == Command.Silence) return true
+            if (command == Command.Ring && ringAgain) return false
         }
     }
 

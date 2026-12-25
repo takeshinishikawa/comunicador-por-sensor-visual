@@ -85,10 +85,11 @@ class AndroidBellTest {
     fun serviceThatOpensAfterTheCallEndedClosesWithoutANotification() {
         sound().apply { ring(); stop() }
         val service = Robolectric.buildService(BellService::class.java).create().get()
-        service.onStartCommand(Intent(app, BellService::class.java), 0, 1)
-        assertTrue(shadowOf(service).isStoppedBySelf)
+        service.onStartCommand(Intent(app, BellService::class.java), 0, 7)
+        // Só o pedido 7: sem o número, derrubaria também a chamada nova que já pediu o serviço.
+        assertEquals(7, shadowOf(service).stopSelfId)
         assertNull(shadowOf(service).lastForegroundNotification)
-        service.onStartCommand(Intent(app, BellService::class.java).setAction(BellService.ACTION_SILENCE), 0, 2)
+        service.onStartCommand(Intent(app, BellService::class.java).setAction(BellService.ACTION_SILENCE), 0, 8)
         assertEquals(0, silenced)
     }
 

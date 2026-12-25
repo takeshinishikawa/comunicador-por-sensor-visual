@@ -7,7 +7,8 @@ Campainha: `BellPort` e a retomada da chamada depois de reabrir o app (`BellSess
 
 ## API pública
 - `BellController` (`BellPort`, comum): toca 10 s a cada 30 s até `silence()` ou o teto; `resume()` retoma, uma vez por
-  abertura e depois de ler os ajustes, a chamada que uma queda interrompeu. Os comandos entram numa fila: `state` muda logo
+  abertura e depois de ler os ajustes, a chamada que uma queda interrompeu. `ring()` entre repetições soa já, com o mesmo
+  início e teto. Os comandos entram numa fila: `state` muda logo
   depois, não dentro de `ring()`.
 - `androidBell(context, scope, store, capMinutes)` (Android): monta o `BellController` com som de alarme e `BellService`.
   Uma vez por processo, com o escopo do app.

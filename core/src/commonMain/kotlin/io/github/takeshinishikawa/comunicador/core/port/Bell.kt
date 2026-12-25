@@ -12,7 +12,10 @@ import kotlinx.coroutines.flow.StateFlow
 interface BellPort {
     val state: StateFlow<BellState>
 
-    /** Começa a chamada. Com uma em curso, não faz nada (não zera o teto). */
+    /**
+     * Começa a chamada. Com uma em curso, entre repetições ([BellPhase.SILENT_WAIT][io.github.takeshinishikawa.comunicador.core.model.BellPhase.SILENT_WAIT])
+     * soa já, sem mudar o início nem o teto; já soando, não faz nada.
+     */
     fun ring()
 
     /** Encerra a chamada em curso. Sem chamada, não faz nada. */

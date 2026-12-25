@@ -128,14 +128,37 @@ class BellControllerTest {
     }
 
     @Test
-    fun ringingAgainDuringACallDoesNotRestartTheCap() = runTest {
+    fun ringingAgainBetweenRepetitionsSoundsAtOnceWithTheSameStartAndCap() = runTest {
         with(Setup(this, cap = 1)) {
             bell.ring()
-            advance(MINUTE - 5_000)
+            advance(12_000)
+            assertEquals(BellPhase.SILENT_WAIT, phase)
+            bell.ring()
+            runCurrent()
+            assertEquals(BellState(BellPhase.RINGING, T0), bell.state.value)
+            advance(BellController.SOUND_MILLIS)
+            assertEquals(BellPhase.SILENT_WAIT, phase)
+            advance(33_000) // 55 s
+            bell.ring()
+            runCurrent()
+            assertEquals(BellState(BellPhase.RINGING, T0), bell.state.value)
+            assertEquals(listOf(0L, 12_000L, 42_000L, 55_000L), sound.times("ring"), "a repetição conta do último toque")
+            advance(5_000)
+            assertEquals(BellPhase.IDLE, phase, "o teto é o da chamada, não o do último toque")
+            assertNull(saved)
+        }
+    }
+
+    @Test
+    fun ringingAgainWhileItSoundsChangesNothing() = runTest {
+        with(Setup(this)) {
             bell.ring()
             advance(5_000)
-            assertEquals(BellPhase.IDLE, phase)
-            assertEquals(2, sound.times("ring").size)
+            repeat(3) { bell.ring() }
+            advance(BellController.SOUND_MILLIS - 5_000)
+            assertEquals(BellState(BellPhase.SILENT_WAIT, T0), bell.state.value)
+            advance(BellController.REPEAT_MILLIS - BellController.SOUND_MILLIS)
+            assertEquals(listOf(0L, 30_000L), sound.times("ring"))
         }
     }
 
