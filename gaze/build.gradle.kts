@@ -13,6 +13,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(project(":core"))
+            implementation(project(":g2p")) // VIOLAÇÃO PLANTADA: módulo fora da lista
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
