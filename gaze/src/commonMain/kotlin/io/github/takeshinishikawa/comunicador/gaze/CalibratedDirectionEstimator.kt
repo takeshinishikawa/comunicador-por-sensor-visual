@@ -150,7 +150,8 @@ class CalibratedDirectionEstimator(
 
     /**
      * Deslocamento do neutro **previsto** pela compensação no último quadro, na escala do sinal normalizado (> 0 = direita
-     * ou cima): o que foi descontado. `0` com a compensação desligada, sem pose do neutro ou logo depois de zerar.
+     * ou cima): o que foi descontado. `0` com a compensação desligada, sem pose do neutro ou logo depois de zerar; também
+     * para um lado FRACO, que não tem escala (o desconto no sinal bruto continua valendo).
      */
     val lastPoseShiftHorizontal: Float get() = normalizedShift(cal?.horizontal, pose?.shiftHorizontal, minSpanH)
     val lastPoseShiftVertical: Float get() = normalizedShift(cal?.vertical, pose?.shiftVertical, minSpanV)

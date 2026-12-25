@@ -12,6 +12,7 @@ exportação. Fica para depois: menu de experimentos. **Não há gravador de `.f
 | :--- | :--- | :--- |
 | Ao vivo: câmera, painel, calibração, modo leve, resolução; hospeda todas as outras, menos a de voz | `MainActivity`, `LiveScreen` (`LabMode`), `LabResolution`, `CalibrationStore`, `TargetOverlay` | `CameraFeatureSource` |
 | Teste guiado retrato × paisagem (roteiro principal da F0) | `GuidedTestScreen`, `GuideVoice` | `GuidedOrientationProtocol` |
+| Teste de movimento (TK-221): mesma sessão e tela do guiado, com outras falas e outro resumo | `MovementTestScreen`, `GuidedTestScreen` | `GuidedOrientationProtocol` com `MovementPlan` |
 | Teste da grade 3×4, só retrato (TK-064) | `GridTestScreen`, `GuideVoice` | `GridTestProtocol` |
 | Teste de piscada (TK-036) | `BlinkTestScreen` | `LongBlinkTrial` |
 | Benchmark de 5 configurações (TK-039) | `BenchmarkScreen`, `CameraControl` | `pipelineWindow` de `:vision` |
@@ -36,7 +37,7 @@ CSV, bateria, PSS e térmica: `PerfExport`. Rotação: `DisplayRotation`.
   grade, não). Fala que cai em texto + bipe na coleta pausa o roteiro.
 - **Direção mostrada = variante principal:** blendshapes quando calibrados e presentes no quadro, senão só íris.
 - **Compensação de movimento** (interruptor da tela ao vivo, ligada ao abrir): vale para a direção mostrada ali e na latência;
-  nunca para os testes guiado e da grade.
+  nunca para os testes guiado e da grade. O de movimento não olha o interruptor: pontua sempre com e sem.
 - **Nada por quadro no painel** em benchmark, latência e grade: recompor a tela mexe na medida.
 - **Resolução não muda durante um teste** (no benchmark, só de uma configuração para outra); os resumos mostram a pedida e a
   recebida (a câmera pode entregar outra).

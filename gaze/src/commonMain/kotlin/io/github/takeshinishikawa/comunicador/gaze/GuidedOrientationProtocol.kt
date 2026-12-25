@@ -67,6 +67,18 @@ sealed interface GuidedPrompt {
     data class Interrupted(val expected: TestOrientation, val flipped: Boolean = false) : GuidedPrompt
     data object Resumed : GuidedPrompt
 
+    /** Teste de movimento: faça [movement] (desfazendo o anterior) e pare. */
+    data class Move(val movement: TestMovement) : GuidedPrompt
+
+    /** Teste de movimento: a medida da etapa vai começar; fique assim e olhe o ponto do centro. */
+    data object HoldStill : GuidedPrompt
+
+    /**
+     * Teste de movimento, já calibrado: o aparelho girou. Volte à rotação da calibração; a etapa é repetida, sem recalibrar.
+     * Também é o lembrete dessa espera.
+     */
+    data object MoveInterrupted : GuidedPrompt
+
     /** A câmera parou de enviar quadros e o roteiro pausou: quem está olhando o ponto precisa ouvir, não ler. */
     data object CameraStopped : GuidedPrompt
     data object Finished : GuidedPrompt
@@ -107,7 +119,14 @@ data class CenterAxisStats(
 )
 
 /** Medianas da pose da cabeça numa parte (quadros com rosto da calibração final e do teste); `NaN` sem quadros. */
-data class HeadPoseSummary(val headZMedian: Float, val yawMedian: Float, val pitchMedian: Float, val frames: Int)
+data class HeadPoseSummary(
+    val headZMedian: Float,
+    val yawMedian: Float,
+    val pitchMedian: Float,
+    val frames: Int,
+    val faceXMedian: Float = Float.NaN,
+    val faceYMedian: Float = Float.NaN,
+)
 
 /** Resultado de uma orientação do roteiro: só agregados. */
 data class OrientationResult(
@@ -147,6 +166,8 @@ data class OrientationResult(
     val skippedCenterPrompts: Int = 0,
     /** Diagnóstico do centro no descanso, por variante pontuada. */
     val centerAxes: Map<SignalVariant, CenterAxisStats> = emptyMap(),
+    /** Só no teste de movimento; `null` no guiado e na calibração que falhou. */
+    val movement: MovementStage? = null,
 ) {
     val calibrationFailed: Boolean get() = calibration == null
 }
@@ -184,6 +205,12 @@ data class OrientationResult(
  * terminar **e** passar [Config.gapAfterSpeechMillis] (200 ms) pelo [clock]. Os tempos internos da coleta e do teste
  * são os `tsNanos` dos quadros (só diferenças), então relógio e câmera não precisam ter a mesma base.
  *
+ * **Teste de movimento** ([movement], TK-221): mesma máquina com uma orientação só; as partes viram etapas (parado e depois de
+ * cada movimento) sobre a **mesma** calibração. O alvo começa com o olhar parado ([StillGaze]), sem comparar com o neutro, e
+ * são pontuadas 4 leituras (duas variantes, com e sem compensação de pose). A espera pelo movimento tem limite
+ * ([MovementPlan.maxWaitMillis]). Giro na calibração ou na medida parada recalibra; depois, a etapa é repetida na rotação da
+ * calibração.
+ *
  * Quem usa chama [start], repassa cada quadro em [onFrame], a rotação da tela em [onRotation], chama [onTick] com
  * frequência (≥ 10 Hz; o roteiro anda mesmo sem quadros) e [onSpeechDone] ao fim de cada fala. [pause]/[resume] pelo
  * botão. Uma thread por vez. Nada é gravado: só os agregados de [results].
@@ -196,6 +223,8 @@ class GuidedOrientationProtocol(
     private val config: Config = Config(),
     /** Ordem das partes; quem usa alterna entre execuções. */
     order: List<TestOrientation> = listOf(TestOrientation.PORTRAIT, TestOrientation.LANDSCAPE),
+    /** Teste de movimento em vez de retrato × paisagem ([order] e [Config.trial] não valem); `null` = teste guiado. */
+    private val movement: MovementPlan? = null,
 ) {
     init {
         require(order.isNotEmpty() && order.distinct().size == order.size) { "ordem inválida" }
@@ -261,6 +290,9 @@ class GuidedOrientationProtocol(
     enum class Step {
         NOT_STARTED, PREPARATION, ASK_ORIENTATION, WAIT_ORIENTATION, CALIBRATION_INTRO, CALIBRATION_PROMPT,
         CALIBRATING, TRIAL_INTRO, TRIAL, TRIAL_CUE, TRIAL_CENTER_PROMPT, ORIENTATION_DONE, PAUSED, FINISHED,
+
+        /** Teste de movimento: a fala do movimento e a espera por ele. */
+        MOVE_PROMPT, MOVE_WAIT,
     }
 
     /** Por que está em [Step.PAUSED]. */
@@ -269,7 +301,9 @@ class GuidedOrientationProtocol(
     /** Por que acabou com parte por fazer: a espera passou do limite, ou a pessoa saiu na pausa ([endEarly]). */
     enum class EndReason { WAIT_LIMIT, LEFT }
 
-    val orientations: List<TestOrientation> = order.toList()
+    /** No teste de movimento, a orientação do aparelho em [start]. */
+    var orientations: List<TestOrientation> = order.toList()
+        private set
 
     var pauseReason: PauseReason? = null
         private set
@@ -286,6 +320,9 @@ class GuidedOrientationProtocol(
 
     var rotation: Int = initialRotation
         private set
+
+    /** O aparelho está como a parte pede; já calibrado (etapa de movimento), só serve a rotação da calibração. */
+    val rotationOk: Boolean get() = if (stageIndex > 0) rotation == partRotation else orientation.matches(rotation)
 
     /** `true` enquanto uma fala está em curso. */
     var speaking: Boolean = false
@@ -310,17 +347,21 @@ class GuidedOrientationProtocol(
     /** Esperando a pessoa girar o aparelho para [orientation]. */
     val waitingForOrientation: Boolean get() = step == Step.ASK_ORIENTATION || step == Step.WAIT_ORIENTATION
 
-    /** Progresso geral 0…1 (calibração = 1/4 de cada orientação; teste = 3/4). */
+    /** Partes do roteiro: orientações ou etapas do teste de movimento. */
+    private val partCount: Int get() = if (movement == null) orientations.size else 1 + movement.moves.size
+    private val partIndex: Int get() = if (movement == null) orientationIndex else stageIndex
+
+    /** Progresso geral 0…1 (calibração = 1/4 de cada parte; teste = 3/4). */
     val progress: Float
         get() {
             val perOrientation = when (step) {
                 Step.CALIBRATION_PROMPT, Step.CALIBRATING -> 0.25f * ((collector?.targetIndex ?: 0) / 5f)
                 Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT ->
-                    0.25f + 0.75f * ((trial?.let { it.finishedTargets + it.discarded } ?: 0) / 20f)
+                    0.25f + 0.75f * ((trial?.let { (it.finishedTargets + it.discarded).toFloat() / it.targets.size } ?: 0f))
                 Step.ORIENTATION_DONE -> 1f
                 else -> 0f
             }
-            return if (step == Step.FINISHED) 1f else ((orientationIndex + perOrientation) / orientations.size).coerceIn(0f, 1f)
+            return if (step == Step.FINISHED) 1f else ((partIndex + perOrientation) / partCount).coerceIn(0f, 1f)
         }
 
     private val finished = ArrayList<OrientationResult>(2)
@@ -351,6 +392,16 @@ class GuidedOrientationProtocol(
     private val headZ = FloatSeries()
     private val headYaw = FloatSeries()
     private val headPitch = FloatSeries()
+    private val faceX = FloatSeries()
+    private val faceY = FloatSeries()
+
+    /** Teste de movimento: 0 = parado, 1… = depois do movimento de mesmo número. */
+    private var stageIndex = 0
+    private var readings: MovementReadings? = null
+    private var watcher: MovementWatcher? = null
+    private var moveSinceNanos = NONE
+    private var moveFaceWarned = false
+    private var moveSettled = true
 
     private var trial: DirectionAccuracyTrial? = null
     private var blendEstimator: CalibratedDirectionEstimator? = null
@@ -372,6 +423,9 @@ class GuidedOrientationProtocol(
 
     fun start() {
         if (step != Step.NOT_STARTED) return
+        if (movement != null) {
+            orientations = listOf(if (TestOrientation.LANDSCAPE.matches(rotation)) TestOrientation.LANDSCAPE else TestOrientation.PORTRAIT)
+        }
         step = Step.PREPARATION
         speak(GuidedPrompt.Preparation) { askOrientation() }
     }
@@ -405,14 +459,22 @@ class GuidedOrientationProtocol(
         output.stopSpeech()
         speaking = false
         afterSpeech = null
-        collector = null
-        trial = null
-        calibration = null
+        dropPart()
         step = Step.WAIT_ORIENTATION
         lastReminderNanos = clock.nowNanos()
-        speak(GuidedPrompt.Interrupted(orientation, flipped = orientation.matches(rotation))) {
+        speak(
+            if (stageIndex > 0) GuidedPrompt.MoveInterrupted
+            else GuidedPrompt.Interrupted(orientation, flipped = orientation.matches(rotation)),
+        ) {
             waitSinceNanos = clock.nowNanos()
         }
+    }
+
+    /** A parte recomeça: calibração nova, menos depois de um movimento, quando a etapa é repetida com a mesma. */
+    private fun dropPart() {
+        collector = null
+        trial = null
+        if (stageIndex == 0) calibration = null
     }
 
     fun onTick() {
@@ -426,6 +488,8 @@ class GuidedOrientationProtocol(
             headZ.add(f.headZ)
             headYaw.add(f.headYaw)
             headPitch.add(f.headPitch)
+            faceX.add(f.faceX)
+            faceY.add(f.faceY)
         }
         when (step) {
             Step.CALIBRATING -> onCalibrationFrame(f)
@@ -436,7 +500,7 @@ class GuidedOrientationProtocol(
 
     /**
      * Pausa pelo botão, app em segundo plano ou falha da câmera ([PauseReason.NO_FRAMES], avisada por voz): para a fala;
-     * [resume] recomeça a etapa atual do começo.
+     * [resume] recomeça a etapa atual do começo (depois de um movimento, pede o movimento e refaz os alvos da etapa).
      */
     fun pause(reason: PauseReason = PauseReason.USER) = pauseWith(reason)
 
@@ -457,7 +521,7 @@ class GuidedOrientationProtocol(
     fun endEarly() {
         if (step != Step.PAUSED || finished.isEmpty()) return
         // Pausado na fala final da última parte, nada ficou por fazer: é um teste inteiro.
-        finish(if (finished.size < orientations.size) EndReason.LEFT else null)
+        finish(if (finished.size < partCount) EndReason.LEFT else null)
     }
 
     fun resume() {
@@ -466,9 +530,7 @@ class GuidedOrientationProtocol(
         // Girou durante a pausa (até 90° ↔ 270°): a parte em curso recomeça pela orientação (calibração nova).
         if (pausedFrom in COLLECTION_STEPS && rotation != partRotation) {
             interruptions++
-            collector = null
-            trial = null
-            calibration = null
+            dropPart()
             askOrientation()
             return
         }
@@ -486,20 +548,25 @@ class GuidedOrientationProtocol(
                     speak(GuidedPrompt.Resumed) { promptCalibrationTarget(repeat = false) }
                 }
             }
-            Step.TRIAL_INTRO -> startTrial()
-            Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT -> {
+            Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT -> {
                 val t = trial
-                if (t == null) {
+                if (stageIndex > 0) {
+                    // Na pausa a pessoa pode ter desfeito o movimento: a etapa recomeça como no giro, para não misturar posições.
+                    dropPart()
+                    startMove()
+                } else if (t == null || pausedFrom == Step.TRIAL_INTRO) {
                     startTrial()
                 } else {
                     t.restartCurrentTarget()
                     lastTrialPhase = t.phase
                     resetEstimators()
+                    readings?.reset()
                     step = Step.TRIAL_INTRO
                     speak(GuidedPrompt.Resumed) { step = Step.TRIAL }
                 }
             }
-            Step.ORIENTATION_DONE -> nextOrientationOrFinish()
+            Step.MOVE_PROMPT, Step.MOVE_WAIT -> startMove()
+            Step.ORIENTATION_DONE -> nextPartOrFinish()
             else -> askOrientation()
         }
     }
@@ -540,20 +607,25 @@ class GuidedOrientationProtocol(
             }
         }
         if (step == Step.WAIT_ORIENTATION && !speaking && afterSpeech == null) waitOrientation(f, now)
+        if (step == Step.MOVE_WAIT && !speaking && afterSpeech == null) waitMove(f, now)
         if (collecting && now - framelessSinceNanos >= config.noFramesMillis * MILLI) pauseWith(PauseReason.NO_FRAMES)
     }
 
     // --- orientação --------------------------------------------------------------------------------------------
 
     private fun askOrientation() {
+        // No teste de movimento vale a orientação em que o aparelho já está: só confere e segue.
+        if (movement != null) return beginWait()
         step = Step.ASK_ORIENTATION
-        speak(GuidedPrompt.AskOrientation(orientation, part = orientationIndex + 1)) {
-            step = Step.WAIT_ORIENTATION
-            settleStartNanos = NONE
-            noFaceSinceNanos = NONE
-            lastReminderNanos = NONE
-            waitSinceNanos = clock.nowNanos()
-        }
+        speak(GuidedPrompt.AskOrientation(orientation, part = orientationIndex + 1)) { beginWait() }
+    }
+
+    private fun beginWait() {
+        step = Step.WAIT_ORIENTATION
+        settleStartNanos = NONE
+        noFaceSinceNanos = NONE
+        lastReminderNanos = NONE
+        waitSinceNanos = clock.nowNanos()
     }
 
     private fun waitOrientation(f: FaceFeatures?, now: Long) {
@@ -565,12 +637,12 @@ class GuidedOrientationProtocol(
     }
 
     private fun checkOrientationAndFace(f: FaceFeatures?, now: Long, mayRemind: Boolean) {
-        if (!orientation.matches(rotation)) {
+        if (!rotationOk) {
             settleStartNanos = NONE
             noFaceSinceNanos = NONE
             if (mayRemind && (lastReminderNanos == NONE || now - lastReminderNanos >= config.reminderMillis * MILLI)) {
                 lastReminderNanos = now
-                speak(GuidedPrompt.WrongOrientation(orientation)) {}
+                speak(if (stageIndex > 0) GuidedPrompt.MoveInterrupted else GuidedPrompt.WrongOrientation(orientation)) {}
             }
             return
         }
@@ -588,7 +660,9 @@ class GuidedOrientationProtocol(
         }
         noFaceSinceNanos = NONE
         if (settleStartNanos == NONE) settleStartNanos = now
-        if (now - settleStartNanos >= config.orientationSettleMillis * MILLI) startCalibration()
+        if (now - settleStartNanos >= config.orientationSettleMillis * MILLI) {
+            if (stageIndex > 0) startMove() else startCalibration()
+        }
     }
 
     // --- calibração --------------------------------------------------------------------------------------------
@@ -598,11 +672,13 @@ class GuidedOrientationProtocol(
         calibration = null
         redoCount.clear()
         partRotation = rotation
-        headZ.clear()
-        headYaw.clear()
-        headPitch.clear()
+        clearPose()
         step = Step.CALIBRATION_INTRO
         speak(GuidedPrompt.CalibrationIntro) { promptCalibrationTarget(repeat = false) }
+    }
+
+    private fun clearPose() {
+        for (s in listOf(headZ, headYaw, headPitch, faceX, faceY)) s.clear()
     }
 
     private fun promptCalibrationTarget(repeat: Boolean) {
@@ -658,13 +734,57 @@ class GuidedOrientationProtocol(
         startTrial()
     }
 
+    // --- movimento ---------------------------------------------------------------------------------------------
+
+    /** Pede o movimento da etapa e espera ele parar; na rotação errada, primeiro espera a da calibração. */
+    private fun startMove() {
+        val plan = movement ?: return
+        if (rotation != partRotation) {
+            interruptions++
+            return askOrientation()
+        }
+        val move = plan.moves[stageIndex - 1]
+        moveFaceWarned = false
+        step = Step.MOVE_PROMPT
+        speak(GuidedPrompt.Move(move)) {
+            step = Step.MOVE_WAIT
+            watcher = MovementWatcher(move, calibration?.neutralPose, plan.settleMillis)
+            moveSinceNanos = clock.nowNanos()
+        }
+    }
+
+    private fun waitMove(f: FaceFeatures?, now: Long) {
+        val plan = movement ?: return
+        val w = watcher ?: return
+        val done = f != null && w.update(f, now)
+        if (!done && now - moveSinceNanos < plan.maxWaitMillis * MILLI) return
+        if (!done && !w.seesFace && !moveFaceWarned) {
+            // O celular pode ter saído de frente do rosto: avisa e espera só mais uma vez.
+            moveFaceWarned = true
+            speak(GuidedPrompt.NoFace) { moveSinceNanos = clock.nowNanos() }
+            return
+        }
+        moveSettled = done
+        startTrial()
+    }
+
     // --- teste -------------------------------------------------------------------------------------------------
 
     private fun startTrial() {
         val cal = calibration ?: return startCalibration()
-        trial = DirectionAccuracyTrial(seed + orientationIndex, scoreBlendshapes = cal.blendshapes != null, config = config.trial)
-        blendEstimator = CalibratedDirectionEstimator(cal, SignalVariant.BLENDSHAPES, config.estimator)
-        irisEstimator = CalibratedDirectionEstimator(cal, SignalVariant.IRIS_ONLY, config.estimator)
+        trial = DirectionAccuracyTrial(
+            seed + partIndex, scoreBlendshapes = cal.blendshapes != null,
+            config = movement?.trial ?: config.trial, scoreCompensated = movement != null,
+        )
+        val blend = CalibratedDirectionEstimator(cal, SignalVariant.BLENDSHAPES, config.estimator)
+        val iris = CalibratedDirectionEstimator(cal, SignalVariant.IRIS_ONLY, config.estimator)
+        blendEstimator = blend
+        irisEstimator = iris
+        if (movement != null) {
+            val params = PoseCompensationParams.forScreen(movement.screenLongSideCm, partRotation)
+            readings = MovementReadings(cal, blend, iris, config.estimator, params)
+            clearPose() // a pose de cada etapa é a da medida, não a da calibração
+        }
         centerPrompts = 0
         skippedCenterPrompts = 0
         restFrames = 0
@@ -676,7 +796,7 @@ class GuidedOrientationProtocol(
         consecutiveDiscards = 0
         restAxes.forEach { it.clear() }
         step = Step.TRIAL_INTRO
-        speak(GuidedPrompt.TrialIntro) { step = Step.TRIAL }
+        speak(if (stageIndex > 0) GuidedPrompt.HoldStill else GuidedPrompt.TrialIntro) { step = Step.TRIAL }
     }
 
     private fun resetEstimators() {
@@ -702,7 +822,14 @@ class GuidedOrientationProtocol(
             if (t.scoreBlendshapes) restAxes[0].add(blend, policy)
             restAxes[1].add(iris, policy)
         }
-        t.onFrame(f.tsNanos, b, i, (!t.scoreBlendshapes || centeredBlend) && centeredIris)
+        val r = readings
+        if (r == null) {
+            t.onFrame(f.tsNanos, b, i, (!t.scoreBlendshapes || centeredBlend) && centeredIris)
+        } else {
+            val still = r.update(f)
+            t.onFrame(f.tsNanos, b, i, still, r.blendDirection, r.irisDirection)
+            if (t.phase == DirectionAccuracyTrial.Phase.CUE) r.centerAccepted()
+        }
         if (t.discarded > lastDiscarded) {
             lastDiscarded = t.discarded
             consecutiveDiscards++
@@ -715,7 +842,9 @@ class GuidedOrientationProtocol(
             consecutiveDiscards = 0
             lastFinishedTargets = t.finishedTargets
             val primaryVariant = if (t.scoreBlendshapes) SignalVariant.BLENDSHAPES else SignalVariant.IRIS_ONLY
-            output.beep(if (t.lastHit(primaryVariant)) GuidedBeep.HIT else GuidedBeep.MISS)
+            // Movimento: vale qualquer leitura, para o bipe não depender de uma delas.
+            val hit = if (movement != null) t.anyLastHit else t.lastHit(primaryVariant)
+            output.beep(if (hit) GuidedBeep.HIT else GuidedBeep.MISS)
         }
         val phase = t.phase
         if (phase == DirectionAccuracyTrial.Phase.TARGET && lastTrialPhase != DirectionAccuracyTrial.Phase.TARGET) {
@@ -766,6 +895,7 @@ class GuidedOrientationProtocol(
     private fun finishOrientation(t: DirectionAccuracyTrial?, centerUnstable: Boolean = false) {
         val cal = if (t == null) null else calibration ?: return
         fun fraction(n: Int) = if (restFrames == 0) Float.NaN else n.toFloat() / restFrames
+        val pose = HeadPoseSummary(headZ.median(), headYaw.median(), headPitch.median(), headZ.size, faceX.median(), faceY.median())
         val result = OrientationResult(
             orientation = orientation,
             rotationDegrees = partRotation,
@@ -780,7 +910,7 @@ class GuidedOrientationProtocol(
             discarded = t?.discarded ?: 0,
             discardedByDirection = t?.discardedByDirection ?: emptyMap(),
             centerPrompts = centerPrompts,
-            partIndex = orientationIndex,
+            partIndex = partIndex,
             interruptions = interruptions,
             pauses = pauses,
             noVoicePauses = noVoicePauses,
@@ -788,7 +918,7 @@ class GuidedOrientationProtocol(
                 if (t.scoreBlendshapes) put(SignalVariant.BLENDSHAPES, fraction(restCenteredBlend))
                 put(SignalVariant.IRIS_ONLY, fraction(restCenteredIris))
             },
-            headPose = HeadPoseSummary(headZ.median(), headYaw.median(), headPitch.median(), headZ.size),
+            headPose = pose,
             stoppedForUnstableCenter = centerUnstable,
             skippedCenterPrompts = skippedCenterPrompts,
             targetsNotRun = if (t == null) 0 else (t.targets.size - t.finishedTargets - t.discarded).coerceAtLeast(0),
@@ -796,6 +926,17 @@ class GuidedOrientationProtocol(
                 if (t.scoreBlendshapes) put(SignalVariant.BLENDSHAPES, restAxes[0].stats(config.centerPolicy.threshold))
                 put(SignalVariant.IRIS_ONLY, restAxes[1].stats(config.centerPolicy.threshold))
             },
+            movement = if (movement == null || cal == null) null else MovementStage(
+                movement = if (stageIndex == 0) null else movement.moves[stageIndex - 1],
+                poseChange = cal.neutralPose?.takeIf { it.isUsable && pose.frames > 0 }?.let {
+                    NeutralPose(
+                        headYaw = pose.yawMedian - it.headYaw, headPitch = pose.pitchMedian - it.headPitch,
+                        headZ = pose.headZMedian - it.headZ, faceX = pose.faceXMedian - it.faceX, faceY = pose.faceYMedian - it.faceY,
+                    )
+                },
+                centerShift = readings?.centerShift() ?: emptyMap(),
+                settled = stageIndex == 0 || moveSettled,
+            ),
         )
         finished += result
         trial = null
@@ -803,15 +944,27 @@ class GuidedOrientationProtocol(
         output.beep(GuidedBeep.END)
         output.orientationFinished(result)
         step = Step.ORIENTATION_DONE
+        // Entre as etapas do teste de movimento, a próxima fala já é o próximo movimento.
+        if (movement != null && t != null && !centerUnstable) return nextPartOrFinish()
         val closing = when {
             t == null -> GuidedPrompt.CalibrationGaveUp
             centerUnstable -> GuidedPrompt.CenterUnstable
             else -> GuidedPrompt.OrientationDone(orientation)
         }
-        speak(closing) { nextOrientationOrFinish() }
+        speak(closing) { nextPartOrFinish() }
     }
 
-    private fun nextOrientationOrFinish() {
+    private fun nextPartOrFinish() {
+        if (movement != null) {
+            // Sem calibração não há o que comparar: acaba aqui.
+            if (calibration == null || stageIndex >= movement.moves.size) return finish(null)
+            stageIndex++
+            interruptions = 0
+            pauses = 0
+            noVoicePauses = 0
+            startMove()
+            return
+        }
         if (orientationIndex + 1 < orientations.size) {
             orientationIndex++
             calibration = null
@@ -841,7 +994,7 @@ class GuidedOrientationProtocol(
         const val MILLI = 1_000_000L
         val COLLECTION_STEPS = setOf(
             Step.CALIBRATION_INTRO, Step.CALIBRATION_PROMPT, Step.CALIBRATING,
-            Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT,
+            Step.TRIAL_INTRO, Step.TRIAL, Step.TRIAL_CUE, Step.TRIAL_CENTER_PROMPT, Step.MOVE_PROMPT, Step.MOVE_WAIT,
         )
     }
 }
@@ -891,6 +1044,10 @@ internal class FloatSeries {
         if (!v.isFinite()) return
         if (size == values.size) values = values.copyOf(size * 2)
         values[size++] = v
+    }
+
+    fun addAll(other: FloatSeries) {
+        for (i in 0 until other.size) add(other.values[i])
     }
 
     fun clear() {

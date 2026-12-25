@@ -48,6 +48,7 @@ import io.github.takeshinishikawa.comunicador.gaze.GuidedBeep
 import io.github.takeshinishikawa.comunicador.gaze.GuidedOrientationProtocol
 import io.github.takeshinishikawa.comunicador.gaze.GuidedOutput
 import io.github.takeshinishikawa.comunicador.gaze.GuidedPrompt
+import io.github.takeshinishikawa.comunicador.gaze.MovementPlan
 import io.github.takeshinishikawa.comunicador.gaze.OrientationResult
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.gaze.TestOrientation
@@ -67,7 +68,8 @@ internal data class GuidedUi(
     val collecting: Boolean = false,
     val waitingOrientation: Boolean = false,
     val orientation: TestOrientation = TestOrientation.PORTRAIT,
-    val rotation: Int = 0,
+    /** O aparelho está na posição que a parte pede. */
+    val rotationOk: Boolean = true,
     val progress: Float = 0f,
     val pauseReason: GuidedOrientationProtocol.PauseReason? = null,
     /** Só no fim: por que acabou com parte por fazer. */
@@ -77,13 +79,16 @@ internal data class GuidedUi(
 /**
  * Teste guiado retrato × paisagem (L04): liga o [GuidedOrientationProtocol] de `:gaze` à voz e aos bipes
  * ([GuideVoice]). Recebe os quadros da tela ao vivo (mesma câmera e mesmo Landmarker). Só agregados ficam em [results], em RAM.
+ * Com [screenLongSideCm] (`NaN` = tela sem medida), roda o teste de movimento (TK-221) em vez dele.
  */
 internal class GuidedSession(
     context: Context,
     scope: CoroutineScope,
     initialRotation: Int,
+    val screenLongSideCm: Float? = null,
     private val snapshot: () -> PerfSnapshot,
 ) : GuidedOutput {
+    val isMovementTest: Boolean = screenLongSideCm != null
     private val clock = Clock { System.nanoTime() }
     val voice = GuideVoice(context, scope, clock)
     private val prefs = context.getSharedPreferences(GuideVoice.PREFS, Context.MODE_PRIVATE)
@@ -95,14 +100,17 @@ internal class GuidedSession(
     } else {
         listOf(TestOrientation.LANDSCAPE, TestOrientation.PORTRAIT)
     }
-    val protocol = GuidedOrientationProtocol(clock, this, seed = System.nanoTime(), initialRotation = initialRotation, order = order)
+    val protocol = GuidedOrientationProtocol(
+        clock, this, seed = System.nanoTime(), initialRotation = initialRotation, order = order,
+        movement = screenLongSideCm?.let { MovementPlan(screenLongSideCm = it) },
+    )
 
-    var ui by mutableStateOf(GuidedUi(rotation = initialRotation))
+    var ui by mutableStateOf(GuidedUi())
         private set
     val results = mutableStateListOf<GuidedEntry>()
 
     fun start() {
-        prefs.edit().putInt(KEY_RUNS, runNumber).apply()
+        if (!isMovementTest) prefs.edit().putInt(KEY_RUNS, runNumber).apply() // o contador alterna a ordem do guiado
         protocol.start()
         refresh()
     }
@@ -148,9 +156,11 @@ internal class GuidedSession(
         return true
     }
 
-    override fun say(id: Int, prompt: GuidedPrompt) = voice.say(promptText(prompt)) { audible ->
-        protocol.onSpeechDone(id, audible) // falas antigas são ignoradas pelo roteiro
-        refresh()
+    override fun say(id: Int, prompt: GuidedPrompt) {
+        voice.say(if (isMovementTest) movementPromptText(prompt) else promptText(prompt)) { audible ->
+            protocol.onSpeechDone(id, audible) // falas antigas são ignoradas pelo roteiro
+            refresh()
+        }
     }
 
     override fun stopSpeech() = voice.stopSpeech()
@@ -171,7 +181,7 @@ internal class GuidedSession(
             collecting = p.collecting,
             waitingOrientation = p.waitingForOrientation,
             orientation = p.orientation,
-            rotation = p.rotation,
+            rotationOk = p.rotationOk,
             progress = p.progress,
             pauseReason = p.pauseReason,
             endReason = p.endReason,
@@ -225,6 +235,9 @@ internal fun promptText(p: GuidedPrompt): String = when (p) {
             (if (p.expected == TestOrientation.PORTRAIT) "em pé" else "deitado") + " que eu refaço a calibração."
     }
     GuidedPrompt.Resumed -> "Vamos continuar."
+    is GuidedPrompt.Move -> movementPromptText(p)
+    GuidedPrompt.HoldStill -> "Fique assim. Olhe o ponto do centro."
+    GuidedPrompt.MoveInterrupted -> "O celular girou. Volte como estava antes, que eu repito esta etapa."
     GuidedPrompt.CameraStopped -> "A câmera parou. Vá para a tela inicial do celular, volte e toque em Continuar."
     GuidedPrompt.Finished -> "Teste concluído. Pode fotografar os resultados."
     is GuidedPrompt.EndedEarly -> when (p.reason) {
@@ -280,7 +293,8 @@ internal fun GuidedTestScreen(session: GuidedSession, deviceLine: String, onExit
     Box(Modifier.fillMaxSize().pointerInput(Unit) {}) {
         when {
             ui.step == GuidedOrientationProtocol.Step.NOT_STARTED -> StartPanel(session, onExit)
-            ui.step == GuidedOrientationProtocol.Step.FINISHED -> GuidedSummary(session, deviceLine, onExit)
+            ui.step == GuidedOrientationProtocol.Step.FINISHED ->
+                if (session.isMovementTest) MovementSummary(session, deviceLine, onExit) else GuidedSummary(session, deviceLine, onExit)
             ui.step == GuidedOrientationProtocol.Step.PAUSED ->
                 PausePanel(
                     noVoice = ui.pauseReason == GuidedOrientationProtocol.PauseReason.NO_VOICE,
@@ -311,18 +325,23 @@ private fun StartPanel(session: GuidedSession, onExit: () -> Unit) {
             Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Label("Teste guiado retrato × paisagem", size = 22, bold = true)
-            Label(
-                "Tudo é falado: depois de tocar em Começar, você não precisa ler nada. Aumente o volume. " +
-                    "Tenha um suporte para o celular: o teste pede em pé (retrato) e depois deitado (paisagem). " +
-                    "Deixe a rotação automática da tela ligada.",
-            )
-            Label("Leva uns 3 a 4 minutos. No fim, fotografe a tela de resultados. Nada é gravado.")
-            Label(
-                "Execução nº ${session.runNumber}: " + session.order.joinToString(" → ") { orientationName(it) } +
-                    " (a ordem alterna a cada execução).",
-                color = Color(0xFFBBBBBB),
-            )
+            if (session.isMovementTest) {
+                Label("Teste de movimento", size = 22, bold = true)
+                MOVEMENT_START_TEXT.forEach { Label(it) }
+            } else {
+                Label("Teste guiado retrato × paisagem", size = 22, bold = true)
+                Label(
+                    "Tudo é falado: depois de tocar em Começar, você não precisa ler nada. Aumente o volume. " +
+                        "Tenha um suporte para o celular: o teste pede em pé (retrato) e depois deitado (paisagem). " +
+                        "Deixe a rotação automática da tela ligada.",
+                )
+                Label("Leva uns 3 a 4 minutos. No fim, fotografe a tela de resultados. Nada é gravado.")
+                Label(
+                    "Execução nº ${session.runNumber}: " + session.order.joinToString(" → ") { orientationName(it) } +
+                        " (a ordem alterna a cada execução).",
+                    color = Color(0xFFBBBBBB),
+                )
+            }
             Label(session.voice.status, color = Color(0xFF80D8FF))
             GuideRatePicker(session.voice)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -341,7 +360,7 @@ private fun StartPanel(session: GuidedSession, onExit: () -> Unit) {
 @Composable
 private fun OrientationPanel(ui: GuidedUi, fallbackText: String?, onPause: () -> Unit) {
     val wantPortrait = ui.orientation == TestOrientation.PORTRAIT
-    val ok = ui.orientation.matches(ui.rotation)
+    val ok = ui.rotationOk
     Box(Modifier.fillMaxSize().background(STAGE)) {
         Column(
             Modifier.align(Alignment.Center).padding(24.dp),
@@ -542,7 +561,7 @@ internal fun pct(x: Double): String = if (x.isNaN()) "—" else "${(x * 100).toI
 
 private fun orientationName(o: TestOrientation): String = if (o == TestOrientation.PORTRAIT) "retrato" else "paisagem"
 
-private fun short(d: Direction): String = when (d) {
+internal fun short(d: Direction): String = when (d) {
     Direction.UP -> "CIMA"
     Direction.DOWN -> "BAIXO"
     Direction.LEFT -> "ESQ"
