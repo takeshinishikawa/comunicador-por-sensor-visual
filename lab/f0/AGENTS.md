@@ -35,6 +35,8 @@ CSV, bateria, PSS e térmica: `PerfExport`. Rotação: `DisplayRotation`.
 - **Sem texto a ler durante a coleta guiada:** instrução por voz, resultado só no fim (o teste guiado tem bipe de acerto/erro; a
   grade, não). Fala que cai em texto + bipe na coleta pausa o roteiro.
 - **Direção mostrada = variante principal:** blendshapes quando calibrados e presentes no quadro, senão só íris.
+- **Compensação de movimento** (interruptor da tela ao vivo, ligada ao abrir): vale para a direção mostrada ali e na latência;
+  nunca para os testes guiado e da grade.
 - **Nada por quadro no painel** em benchmark, latência e grade: recompor a tela mexe na medida.
 - **Resolução não muda durante um teste** (no benchmark, só de uma configuração para outra); os resumos mostram a pedida e a
   recebida (a câmera pode entregar outra).
@@ -44,7 +46,7 @@ CSV, bateria, PSS e térmica: `PerfExport`. Rotação: `DisplayRotation`.
 ## O que é gravado (só isto, nunca algo da câmera; `allowBackup=false`)
 | Onde | O quê |
 | :--- | :--- |
-| `SharedPreferences` `direction_calibration` | medianas e MAD por rotação (formato 3, até 21 números; lê o 2, ignora o 1) |
+| `SharedPreferences` `direction_calibration` | medianas e MAD por rotação, com 5 números da pose do neutro (formato 4, até 26 números; lê o 2 e o 3, sem pose; ignora o 1). "Apagar calibrações" limpa o arquivo inteiro |
 | `lab_guided_test` | contador de execuções (alterna a ordem) e velocidade da guia |
 | `lab_voice` | id da voz embutida, que vale também para o teste guiado |
 | `lab_long_session` + `files/sessoes_longas/` | marcador de sessão aberta e CSV por minuto, em lote a cada 5 min; as 10 últimas |

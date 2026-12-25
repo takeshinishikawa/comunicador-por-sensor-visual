@@ -23,6 +23,22 @@ class FfsGoldenTest {
         assertEquals(GOLDEN_FNV1A64, fnv1a64(text.encodeToByteArray()), "hash do .ffs mudou")
     }
 
+    /** O formato v2 só acrescentou `faceX`/`faceY`: sem as duas colunas, o texto é o mesmo da v1, byte a byte. */
+    @Test
+    fun withoutFacePositionSeriesIsTheSameAsV1() {
+        val drop = listOf(Ffs.COLUMNS.indexOf("faceX"), Ffs.COLUMNS.indexOf("faceY"))
+        fun strip(row: String) = row.split(',').filterIndexed { i, _ -> i !in drop }.joinToString(",")
+        val v1 = SyntheticSeries.ffsString(params).lines().joinToString("\n") {
+            when {
+                it.startsWith("#ffs ") -> "#ffs 1"
+                it.startsWith("#columns ") -> "#columns " + strip(it.removePrefix("#columns "))
+                it.startsWith("#") || it.isEmpty() -> it
+                else -> strip(it)
+            }
+        }
+        assertEquals("804ab87e96197dee", fnv1a64(v1.encodeToByteArray()))
+    }
+
     private fun fnv1a64(bytes: ByteArray): String {
         var h = -0x340d631b7bdddcdbL // 0xcbf29ce484222325
         for (b in bytes) {
@@ -33,8 +49,8 @@ class FfsGoldenTest {
     }
 
     private companion object {
-        const val GOLDEN_FIRST_LINE = "#ffs 1"
+        const val GOLDEN_FIRST_LINE = "#ffs 2"
         const val GOLDEN_LINES = 94
-        const val GOLDEN_FNV1A64 = "804ab87e96197dee"
+        const val GOLDEN_FNV1A64 = "d0d507d848b394b6"
     }
 }

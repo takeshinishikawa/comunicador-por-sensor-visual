@@ -20,7 +20,7 @@ class FfsTest {
             eyeLookDownLeft = r.nextFloat(), eyeLookInRight = r.nextFloat(), eyeLookOutRight = r.nextFloat(),
             eyeLookUpRight = r.nextFloat(), eyeLookDownRight = r.nextFloat(),
             eyeBlinkLeft = 1e-7f * r.nextFloat(), eyeBlinkRight = -0f,
-            headYaw = v() * 90f, headPitch = v() * 45f, headRoll = v() * 30f, headZ = 20f + 80f * r.nextFloat(),
+            headYaw = v() * 90f, headPitch = v() * 45f, headRoll = v() * 30f, headZ = 20f + 80f * r.nextFloat(), faceX = v() * 0.6f, faceY = v() * 0.6f,
             irisDiameterPx = 123456.78f * r.nextFloat(), faceLuma = r.nextFloat(),
             qualityFlags = QualityFlags.LOW_LIGHT + QualityFlags.BLENDSHAPES_OFF,
         )
@@ -41,18 +41,18 @@ class FfsTest {
     @Test
     fun headerHasVersionAndColumns() {
         val lines = Ffs.writeToString(series.take(1)).lines()
-        assertEquals("#ffs 1", lines[0])
+        assertEquals("#ffs 2", lines[0])
         assertEquals("#columns " + Ffs.COLUMNS.joinToString(","), lines[1])
-        assertEquals(26, Ffs.COLUMNS.size)
+        assertEquals(28, Ffs.COLUMNS.size)
     }
 
     @Test
     fun unknownVersionIsRejected() {
-        val text = Ffs.writeToString(series.take(2)).replaceFirst("#ffs 1", "#ffs 2")
+        val text = Ffs.writeToString(series.take(2)).replaceFirst("#ffs 2", "#ffs 1")
         val e = assertFailsWith<FfsFormatException> { Ffs.read(text) }
         assertTrue("versão" in e.message.orEmpty())
         assertFailsWith<FfsFormatException> { Ffs.read("ffs 1\n") }
-        assertFailsWith<FfsFormatException> { Ffs.read("#ffs 1\n") } // sem #columns
+        assertFailsWith<FfsFormatException> { Ffs.read("#ffs 2\n") } // sem #columns
     }
 
     @Test

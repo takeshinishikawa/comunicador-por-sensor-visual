@@ -19,7 +19,7 @@ seja de teste (fora de `:tools:*`) declarar `project(":core:testing")`, se um m�
 - `FakeFeatureSource(frames, clock?, paced, failAtEnd?)` — `FeatureSource` que toca uma série; `paced` espera pelos
   `tsNanos` (tempo virtual do `runTest`, sem erro acumulado); `failAtEnd` simula falha da câmera.
 - `FakeSpeechEngine(firstAudioMillis, totalMillis)` — `SpeechSynthesizer` com latência e `failNext(code)`; grava `spoken`.
-- `Ffs` — formato `.ffs` v1: `#ffs 1`, `#columns a,b,…` (ordem livre, conjunto exato `Ffs.COLUMNS`), comentários `#`,
+- `Ffs` — formato `.ffs` v2 (a v1 não tinha `faceX`/`faceY` e é recusada): `#ffs 2`, `#columns a,b,…` (ordem livre, conjunto exato `Ffs.COLUMNS`), comentários `#`,
   uma linha por quadro separada por vírgula. `write`/`writeToString`/`read`; erro = `FfsFormatException` (versão
   desconhecida, colunas faltando/desconhecidas, campo inválido). `Float` em texto mínimo que volta exato, sem
   `Float.toString` (igual em toda plataforma); `NaN`, `-0`, booleanos `1`/`0`. Leitura estrita (só a gramática que o escritor produz: sem `f`, hexa, espaços, `+`).

@@ -66,6 +66,8 @@ data class SyntheticParams(
     val lidNeutralY: Float = 0f,
     val lidDownFullY: Float = 0.15f,
     val headZ: Float = 45f,
+    val faceX: Float = 0f,
+    val faceY: Float = 0f,
     val irisDiameterPx: Float = 14f,
     val faceLuma: Float = 0.6f,
 ) {
@@ -247,6 +249,7 @@ object SyntheticSeries {
             eyeLookInRight = shape(-gx), eyeLookOutRight = shape(gx), eyeLookUpRight = shape(gy), eyeLookDownRight = shape(-gy),
             eyeBlinkLeft = blink, eyeBlinkRight = blink,
             headYaw = yaw.toFloat(), headPitch = pitch.toFloat(), headRoll = roll.toFloat(), headZ = p.headZ,
+            faceX = p.faceX, faceY = p.faceY,
             irisDiameterPx = p.irisDiameterPx, faceLuma = p.faceLuma,
             qualityFlags = if (bs) QualityFlags.NONE else QualityFlags.BLENDSHAPES_OFF,
         )

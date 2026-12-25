@@ -15,6 +15,8 @@ import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
  * fica só com os quadros menos para baixo). No alvo de baixo guarda também as medianas de abertura e `eyeBlink`
  * ([DirectionCalibration.downOpenness]/[DirectionCalibration.downBlink]: piso do fechamento da piscada longa).
  *
+ * Ainda no centro, guarda as medianas da pose da cabeça ([DirectionCalibration.neutralPose]), referência da compensação.
+ *
  * O horizontal é colhido nos dois sinais (íris e `eyeLookIn/Out`); a variante com blendshapes fica com o de maior
  * amplitude calibrada ([DirectionCalibration.chooseHorizontal]).
  *
@@ -123,6 +125,9 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
     private var nHb = 0
     private val opens = FloatArray(config.capacity)
     private val blinks = FloatArray(config.capacity)
+    private val poses = Array(5) { FloatArray(config.capacity) } // yaw, pitch, z, faceX, faceY (só no centro)
+    private var nPose = 0
+    private var neutralPose: NeutralPose? = null
     private var nOpen = 0
     private var nBlink = 0
     private var nH = 0
@@ -169,6 +174,17 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         if (nVi < config.capacity) vis[nVi++] = vi
         if (!vb.isNaN() && nVb < config.capacity) vbs[nVb++] = vb
         if (!hb.isNaN() && nHb < config.capacity) hbs[nHb++] = hb
+        if (targetIndex == 0 && nPose < config.capacity) {
+            val pose = NeutralPose(f.headYaw, f.headPitch, f.headZ, f.faceX, f.faceY)
+            if (pose.isUsable) {
+                poses[0][nPose] = pose.headYaw
+                poses[1][nPose] = pose.headPitch
+                poses[2][nPose] = pose.headZ
+                poses[3][nPose] = pose.faceX
+                poses[4][nPose] = pose.faceY
+                nPose++
+            }
+        }
         if (targetIndex == 0 || targetIndex == downIndex) {
             val open = DirectionSignals.mean(f.openLeft, f.openRight)
             if (!open.isNaN() && nOpen < config.capacity) opens[nOpen++] = open
@@ -208,6 +224,12 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
             madHb = if (medHb[0].isNaN()) Float.NaN else mad(hbs, nHb, medHb[0])
             neutralOpenness = if (nOpen >= config.minSamples) median(opens, nOpen) else Float.NaN
             neutralBlink = if (nBlink >= config.minSamples) median(blinks, nBlink) else Float.NaN
+            // Como nos blendshapes: só vale se cobriu a maioria das amostras do alvo.
+            neutralPose = if (nPose >= config.minSamples && nPose * 2 >= nH) {
+                NeutralPose(median(poses[0], nPose), median(poses[1], nPose), median(poses[2], nPose), median(poses[3], nPose), median(poses[4], nPose))
+            } else {
+                null
+            }
         }
         if (targetIndex == downIndex) {
             downOpenness = if (nOpen >= config.minSamples) median(opens, nOpen) else Float.NaN
@@ -230,6 +252,7 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         nVi = 0
         nVb = 0
         nHb = 0
+        nPose = 0
         nOpen = 0
         nBlink = 0
         progress = 0f
@@ -272,6 +295,7 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
             downOpenness = downOpenness,
             downBlink = if (blend != null) downBlink else Float.NaN,
             horizontalBlendshapes = if (blend != null) hBlend else null,
+            neutralPose = neutralPose,
         )
     }
 

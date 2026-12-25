@@ -12,7 +12,8 @@ se vê num arquivo só.
 | :--- | :--- |
 | `DirectionSignals`, `EyeClosure` | sinais brutos sem calibração (`NaN` = indisponível) e critério de olho fechado |
 | `DirectionCalibrationCollector` → `DirectionCalibration` | coleta guiada (centro, cima, baixo, esquerda, direita); só agregados. `weakSides()` = lados que quem coleta refaz (`redo`) |
-| `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) opcionais, desligados por padrão |
+| `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) e compensação de pose opcionais, desligados por padrão |
+| `PoseCompensationParams`, `NeutralPose` | compensação de pose (`Config.poseCompensation`): desconta do neutro a mudança de ângulo, posição do rosto e distância desde a calibração; `forScreen` dá o centro da tela em relação à câmera; `lastPoseShift*` = o que foi descontado |
 | `LongBlinkDetector` | `update` → `SwitchEvent(LONG_BLINK)` **ao reabrir** o olho |
 | `GridCalibrationCollector` → `GridRegression.fitBoth` → `CalibrationModel` | medianas por alvo → `predict` → `ScreenPoint` em cm (não limitado à tela) ou `null`; `DriftCorrection` só translada |
 | `GridScore`, `GridCriteria` | acerto por célula e critérios da Fase 0 da grade |
@@ -31,6 +32,8 @@ se vê num arquivo só.
   vale só na `CenterStabilityPolicy` (início do alvo e diagnóstico do centro no teste guiado); direção, acerto e erro seguem
   o sinal calibrado.
 - **Olho fechado congela** o estado do estimador (saída `UNKNOWN`) por até 300 ms; acima disso, ou sem rosto ou sinal, zera.
+- **A calibração guarda 5 números da pose do neutro** (`neutralPose`: yaw, pitch, z, `faceX`, `faceY`), nada mais do rosto.
+  Sem eles, ou com a compensação desligada, a saída é idêntica à de antes. Os testes guiado e da grade rodam sem ela.
 - **Tempo da coleta = `tsNanos` dos quadros; tempo do roteiro = `Clock`.** As bases podem ser diferentes: só valem
   diferenças dentro de cada uma. Não entregar quadros pausa a coleta (é assim que se fala entre alvos da grade).
 - **Os roteiros nunca colhem durante a fala nem com texto novo na tela:** coleta só 200 ms depois do fim da fala (30 s sem o
@@ -47,7 +50,7 @@ se vê num arquivo só.
 ## Regras
 - Depende só de `:core`. Aritmética pura, sem alocação por amostra no caminho quente. Uma thread por vez em cada objeto.
 - Nunca recebe quadros nem landmarks.
-- Fora deste recorte: compensação de pose, "melhor olho", modos 2/3 e só vertical.
+- Fora deste recorte: inclinação da cabeça para o ombro (roll) na compensação, compensação na grade, "melhor olho", modos 2/3 e só vertical.
 
 ## Armadilhas
 - A maioria em janela (`MajorityWindow`) conta por quadros e **soma** latência aos 150 ms de permanência: entra no tempo de
@@ -68,5 +71,5 @@ se vê num arquivo só.
 - `GridTestProtocolTest` e `GuidedOrientationProtocolTest` travam a duração dos roteiros (velocidade é princípio do
   produto).
 
-Abra [`docs/f0/gaze_notas.md`](../docs/f0/gaze_notas.md) antes de mudar limiar, regularização, piscada ou correção de deriva
+Abra [`docs/f0/gaze_notas.md`](../docs/f0/gaze_notas.md) antes de mudar limiar, regularização, piscada, compensação de pose ou correção de deriva
 (números sintéticos e por que cada escolha foi feita). O que a pessoa faz em cada teste: [`docs/f0/lab_roteiro.md`](../docs/f0/lab_roteiro.md).

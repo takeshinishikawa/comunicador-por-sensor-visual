@@ -17,6 +17,54 @@ ajustar na F0. A maioria em janela soma latência à permanência mínima, até 
 O piso de ruído (3 MAD) existe porque, com lado calibrado estreito, o ruído do neutro sozinho passava do limiar 0,35 e o
 centro quase nunca ficava estável. Lado com amplitude ≥ ~8,6 MAD não muda com o piso.
 
+## Compensação de pose (TK-222, `PoseCompensationSimulationTest`, linhas `POSE`)
+Modelo 3D (`EyeScene`): 40 pessoas sorteadas por linha, olho, câmera (48–68° no lado menor), ganho dos blendshapes e escala da
+pose (±20%) diferentes do que o compensador supõe. **O modelo foi escrito por nós: mostra que a conta fecha, não quanto ganha
+no aparelho.** Cada célula é "acerto % / tempo em direção falsa olhando o centro %", **sem → com** compensação.
+
+| Depois de calibrar | Retrato, blend | Retrato, íris | Paisagem, blend | Paisagem, íris |
+| :--- | :--- | :--- | :--- | :--- |
+| parado | 100/0 → 100/0 | 100/1 → 100/1 | 100/0 → 100/0 | 100/2 → 100/2 |
+| parado, ruído em dobro | 100/0 → 100/0 | 97/22 → 97/22 | 100/0 → 100/0 | 90/17 → 90/17 |
+| celular inclinado 6° no lugar | 100/0 → 100/0 | 100/0 → 100/0 | 100/0 → 100/0 | 100/2 → 100/2 |
+| celular inclinado 12° no lugar | 100/0 → 100/1 | 100/0 → 100/1 | 100/0 → 99/2 | 100/2 → 98/4 |
+| celular virado 12° no lugar | 100/0 → 99/2 | 100/1 → 100/1 | 100/0 → 100/0 | 100/2 → 100/2 |
+| queixo 5° abaixo | 99/37 → 100/0 | 99/13 → 100/2 | 82/88 → 99/10 | 88/44 → 99/9 |
+| queixo 10° abaixo | 69/100 → 98/1 | 85/60 → 98/10 | 38/100 → 94/26 | 64/86 → 95/22 |
+| cabeça 5° à direita | 82/91 → 99/4 | 93/39 → 99/5 | 96/32 → 100/0 | 99/10 → 100/3 |
+| cabeça 10° à direita | 31/100 → 95/19 | 72/86 → 98/14 | 70/98 → 98/1 | 90/60 → 99/9 |
+| celular 5 cm ao lado | 78/96 → 99/4 | 90/44 → 99/5 | 97/36 → 100/1 | 98/14 → 100/3 |
+| celular 12 cm ao lado | 27/100 → 90/32 | 46/97 → 95/17 | 42/98 → 93/0 | 75/80 → 98/11 |
+| celular 5 cm acima | 98/46 → 100/2 | 99/19 → 100/3 | 78/96 → 100/8 | 88/48 → 98/11 |
+| celular 10 cm abaixo | 63/100 → 92/3 | 81/74 → 97/13 | 28/100 → 95/17 | 57/93 → 93/27 |
+| celular 10 cm mais longe | 99/0 → 99/0 | 99/1 → 99/0 | 100/0 → 100/0 | 98/2 → 98/2 |
+| celular 20 cm mais longe | 97/0 → 98/0 | 88/2 → 92/0 | 95/0 → 98/0 | 88/2 → 88/2 |
+| celular 10 cm mais perto | 100/0 → 100/0 | 100/2 → 100/1 | 100/1 → 100/0 | 100/2 → 100/2 |
+
+- **Onde piora:** celular inclinado 12° no lugar. Não há o que corrigir, e o erro de escala da pose e do campo da câmera vira
+  uma correção pequena. **Só com ângulo e distância** (sem `faceX`/`faceY`) esse caso iria a 55–100% de direção falsa: por isso
+  a posição do rosto é guardada.
+- **Distância** quase não estraga a leitura no modelo, então quase não há ganho a mostrar.
+- **Ganho errado** (correção inteira multiplicada, nas duas variantes; tempo em direção falsa em retrato, sem → ×0,5 → ×1 →
+  ×1,5 → ×2 → ×3): celular 5 cm ao lado, blend 96 → 45 → 4 → 10 → 35 → 60, íris 44 → 17 → 5 → 17 → 48 → 89. Metade ajuda em
+  todos os casos testados; perto do dobro deixa de ajudar (em paisagem o mesmo movimento já piora no blend: 36 → 52).
+- **Em movimento** (cabeça vira 10° em 0,5 s, olhar no centro, retrato): ~2,0 → 0,65 s em direção falsa (blend), 1,4 → 0,14 s
+  (íris). A suavização de 150 ms saiu daí; com 300 ms o atraso cresce e parado não melhora.
+- **Zona morta de 0,1:** sem ela, a cabeça parada piorava até ~2 pontos na íris com ruído em dobro. O preço é corrigir 0,1 a
+  menos; `lastPoseShift*` já vem com esse desconto.
+- **Limite de 1,25 extremo:** com 1 (medido antes da zona morta), o celular 12 cm ao lado em retrato ficava 52% do tempo em direção falsa.
+
+**Geometria.** A íris é medida entre os cantos **na imagem**, então o que conta é o ângulo em relação à linha câmera–olho (K),
+não ao eixo da câmera: `[r·sen(G − K) − d·sen(H − K)] / largura`. Com `r·sen G − d·sen H`, deslizar o celular sairia errado para
+a íris quando r ≠ d. `eyeLook*` segue `G − H`.
+
+**Números do olho.** Largura entre os cantos 2,66 cm e recuo do meio dos cantos: medidos no rosto canônico do MediaPipe
+(`canonical_face_model.obj`, pontos 33, 133, 159, 145). Centro de rotação ~1,35 cm atrás da córnea e íris ~0,35 cm atrás dela
+(r ≈ 1,0 cm): valores usuais de óptica do olho, **não conferidos na fonte**. O recuo d é o mais incerto (0,3 a 1 cm); o ganho
+da cabeça na íris (0,20/rad) usa ~0,5 cm. O teste de movimento no aparelho (TK-221) compara previsto × medido e ajusta.
+
+**Fora:** inclinação para o ombro (roll) e o ângulo dos extremos, que também encolhe com a distância.
+
 ## Piscada longa (TK-035/036, `LongBlinkDetectorTest`)
 - 0 falsos em 10 min com 129 piscadas naturais de 100–400 ms, sacadas e perdas de rosto.
 - 0 falsos em 10 min de estresse com 20% de piscadas lentas (400–800 ms).

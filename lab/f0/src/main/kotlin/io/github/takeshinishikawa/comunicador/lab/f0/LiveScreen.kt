@@ -58,6 +58,7 @@ import io.github.takeshinishikawa.comunicador.gaze.GridTestProtocol
 import io.github.takeshinishikawa.comunicador.gaze.GuidedOrientationProtocol
 import io.github.takeshinishikawa.comunicador.gaze.HorizontalSource
 import io.github.takeshinishikawa.comunicador.gaze.LongBlinkTrial
+import io.github.takeshinishikawa.comunicador.gaze.PoseCompensationParams
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
@@ -82,7 +83,13 @@ private data class VariantReading(
     val h: Float = Float.NaN,
     val v: Float = Float.NaN,
     val direction: Direction = Direction.UNKNOWN,
+    /** Deslocamento do neutro descontado pela compensação de movimento (escala do sinal normalizado). */
+    val shiftH: Float = 0f,
+    val shiftV: Float = 0f,
 )
+
+private fun CalibratedDirectionEstimator.toReading(direction: Direction) =
+    VariantReading(lastNormalizedHorizontal, lastNormalizedVertical, direction, lastPoseShiftHorizontal, lastPoseShiftVertical)
 
 /** Espera antes de começar a colher o centro (o olhar sai do botão e chega ao ponto). */
 private const val CALIBRATION_LEAD_IN_NANOS = 1_000_000_000L
@@ -97,6 +104,9 @@ private const val CALIBRATION_LEAD_IN_NANOS = 1_000_000_000L
  * [CameraFeatureSource]); os casos de uso da câmera são recriados com a rotação nova. A Activity não é recriada
  * (`configChanges` no manifesto), então a fonte e o Landmarker nunca ficam duplicados. A calibração é escolhida pela
  * rotação atual.
+ *
+ * Compensação de movimento (TK-222): interruptor, ligada ao abrir, vale só para a direção mostrada aqui e na latência; os
+ * testes guiado e da grade seguem sem ela. Trocar recria os estimadores, sem religar a câmera.
  *
  * Modo leve (TK-039): interruptor que troca para [CameraFeatureSource.LITE_CONFIG] (320×240, teto 15 fps, CPU).
  */
@@ -121,8 +131,20 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     var blinkResult by remember { mutableStateOf<Pair<LongBlinkTrial.Summary, BlinkTestMeta>?>(null) }
     // Soma das fases naturais por condições iguais (meta de falsos exige 30 min efetivos); só em RAM, some ao fechar.
     var blinkTallies by remember { mutableStateOf(mapOf<String, LongBlinkTrial.FalseRateTally>()) }
-    val blendEstimator = remember(calibration) { CalibratedDirectionEstimator(calibration, SignalVariant.BLENDSHAPES) }
-    val irisEstimator = remember(calibration) { CalibratedDirectionEstimator(calibration, SignalVariant.IRIS_ONLY) }
+    var compensate by remember { mutableStateOf(true) }
+    val view = LocalView.current
+    val estimatorConfig = remember(compensate, rotation, view) {
+        CalibratedDirectionEstimator.Config(
+            poseCompensation = compensate,
+            poseParams = PoseCompensationParams.forScreen(screenLongSideCm(view), rotation),
+        )
+    }
+    val blendEstimator = remember(calibration, estimatorConfig) {
+        CalibratedDirectionEstimator(calibration, SignalVariant.BLENDSHAPES, estimatorConfig)
+    }
+    val irisEstimator = remember(calibration, estimatorConfig) {
+        CalibratedDirectionEstimator(calibration, SignalVariant.IRIS_ONLY, estimatorConfig)
+    }
     // A coleta roda num efeito que não recomeça ao calibrar: lê sempre os estimadores da calibração atual.
     val estimators by rememberUpdatedState(blendEstimator to irisEstimator)
     var reading by remember { mutableStateOf(LiveReading()) }
@@ -131,7 +153,6 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     val stats by source.stats.collectAsState()
     val cameraStatus by source.cameraStatus.collectAsState()
 
-    val view = LocalView.current
     DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
@@ -357,8 +378,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         rawHBlend = if (f.facePresent) DirectionSignals.horizontalBlendshapes(f) else Float.NaN,
                         rawVIris = if (f.facePresent) DirectionSignals.verticalIris(f) else Float.NaN,
                         rawVBlend = if (f.facePresent) DirectionSignals.verticalBlendshapes(f) else Float.NaN,
-                        blend = VariantReading(blendEstimator.lastNormalizedHorizontal, blendEstimator.lastNormalizedVertical, b.direction),
-                        iris = VariantReading(irisEstimator.lastNormalizedHorizontal, irisEstimator.lastNormalizedVertical, i.direction),
+                        blend = blendEstimator.toReading(b.direction),
+                        iris = irisEstimator.toReading(i.direction),
                         closed = irisEstimator.lastEyesClosed,
                     )
                     if (mode == LabMode.CALIBRATING) onCalibrationFrame(f)
@@ -384,7 +405,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             Box(modifier = Modifier.weight(1f)) {
                 MeasurementPanel(
                     lite = lite, perf = perf, stats = stats, cameraStatus = cameraStatus, reading = reading,
-                    rotation = rotation, calibration = calibration, failure = failure, notice = notice,
+                    rotation = rotation, calibration = calibration, compensate = compensate, failure = failure, notice = notice,
                     modifier = Modifier.align(Alignment.TopStart).verticalScroll(rememberScrollState()),
                 )
                 val primary = primaryReading(reading, calibration)
@@ -420,6 +441,11 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { startCalibration() }) { Text(if (calibration == null) "Calibrar" else "Recalibrar") }
                     Spacer(Modifier.width(8.dp))
+                    OutlinedButton(enabled = calibrations.isNotEmpty(), onClick = {
+                        notice = if (store.clearAll()) "Calibrações apagadas (todas as rotações)." else "Não foi possível apagar. Tente de novo."
+                        calibrations = store.loadAll()
+                    }) { Text("Apagar calibrações") }
+                    Spacer(Modifier.width(8.dp))
                     Button(onClick = { notice = null; mode = LabMode.BLINK_SETUP }) { Text("Teste de piscada") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { notice = null; mode = LabMode.BENCH }) { Text("Benchmark") }
@@ -441,6 +467,11 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         color = Color.White,
                         fontSize = 13.sp,
                     )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = compensate, onCheckedChange = { compensate = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("Compensar movimento da cabeça e do celular", color = Color.White, fontSize = 13.sp)
                 }
                 // Resolução dos testes (TK-042): só no modo padrão e fora de teste (troca recomeça a coleta).
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -642,6 +673,7 @@ private fun MeasurementPanel(
     reading: LiveReading,
     rotation: Int,
     calibration: DirectionCalibration?,
+    compensate: Boolean,
     failure: String?,
     notice: String?,
     modifier: Modifier = Modifier,
@@ -667,7 +699,7 @@ private fun MeasurementPanel(
         Mono(if (face) "ROSTO: sim" else "ROSTO: não", color = if (face) Color(0xFF7CFC00) else Color(0xFFFF6B6B))
         if (f != null && face) {
             Mono("abertura E ${fmt(f.openLeft)} D ${fmt(f.openRight)}  íris ${fmt(f.irisDiameterPx, 1)} px  flags ${f.qualityFlags.bits}")
-            Mono("cabeça yaw ${fmt(f.headYaw, 0)}° pitch ${fmt(f.headPitch, 0)}° roll ${fmt(f.headRoll, 0)}° z ${fmt(f.headZ, 0)} cm")
+            Mono("cabeça yaw ${fmt(f.headYaw, 0)}° pitch ${fmt(f.headPitch, 0)}° roll ${fmt(f.headRoll, 0)}° z ${fmt(f.headZ, 0)} cm  rosto x ${fmt(f.faceX)} y ${fmt(f.faceY)}")
             Mono("bruto   h íris ${fmt(reading.rawH, 3)}  h blend ${fmt(reading.rawHBlend, 3)}  v íris ${fmt(reading.rawVIris, 3)}  v blend ${fmt(reading.rawVBlend, 3)}")
             Mono(
                 "piscada E ${fmt(f.eyeBlinkLeft)} D ${fmt(f.eyeBlinkRight)}  olho fechado ${if (reading.closed) "SIM" else "não"}  " +
@@ -676,6 +708,22 @@ private fun MeasurementPanel(
             )
         }
         if (calibration != null) {
+            val pose = calibration.neutralPose
+            Mono(
+                when {
+                    !compensate -> "compensação: desligada"
+                    pose == null -> "compensação: INATIVA (calibração antiga, sem pose: recalibre)"
+                    else -> "compensação  blend h ${fmt(reading.blend.shiftH)} v ${fmt(reading.blend.shiftV)}  " +
+                        "íris h ${fmt(reading.iris.shiftH)} v ${fmt(reading.iris.shiftV)}"
+                },
+                color = if (compensate && pose == null) Color(0xFFFFD54F) else Color.White,
+            )
+            if (pose != null) {
+                Mono(
+                    "neutro: yaw ${fmt(pose.headYaw, 0)}° pitch ${fmt(pose.headPitch, 0)}° z ${fmt(pose.headZ, 0)} cm  " +
+                        "rosto x ${fmt(pose.faceX)} y ${fmt(pose.faceY)}",
+                )
+            }
             Mono("calib. blend  h ${fmt(reading.blend.h)}  v ${fmt(reading.blend.v)}  → ${directionLabel(reading.blend.direction)}")
             Mono("calib. íris   h ${fmt(reading.iris.h)}  v ${fmt(reading.iris.v)}  → ${directionLabel(reading.iris.direction)}")
             calibrationLines(calibration).forEach { Mono(it) }
