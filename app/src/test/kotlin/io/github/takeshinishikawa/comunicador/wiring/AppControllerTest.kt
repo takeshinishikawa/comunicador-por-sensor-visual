@@ -1,0 +1,443 @@
+package io.github.takeshinishikawa.comunicador.wiring
+
+import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.BellPhase
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.EventCode
+import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
+import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
+import io.github.takeshinishikawa.comunicador.core.testing.FakeSettingsRepository
+import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
+import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** O caminho inteiro, da câmera à voz, com estimador, roteiro, sessão e codec de verdade. */
+class AppControllerTest {
+    private fun off(reason: GazeUnavailableReason) = GazeAvailability.Unavailable(reason)
+
+    @Test
+    fun calibratesChoosesAPhraseByGazeAndSpeaks() = appTest {
+        open()
+        assertEquals(off(GazeUnavailableReason.NOT_CALIBRATED), state.gaze)
+        assertTrue(calibrate() <= 20_000)
+        pass(300)
+        assertEquals(GazeAvailability.Available, state.gaze)
+        assertEquals(26, disk.stored.values.single().values.size)
+
+        look(Direction.CENTER, 1_000)
+        look(Direction.LEFT, 1_600) // "Água", sozinha no grupo da esquerda
+        assertEquals("Quero água", state.speaking)
+        look(Direction.CENTER, 3_000)
+        assertEquals("Quero água", voice.texts.last())
+        assertNull(state.speaking)
+        assertTrue(uncaught.isEmpty() && events.isEmpty(), "$events $uncaught")
+    }
+
+    @Test
+    fun nothingIsCollectedUntilSomeoneTouchesCalibrate() = appTest {
+        open()
+        pass(60_000)
+        assertEquals(AppScreen.PHRASES, state.screen)
+        assertTrue(voice.said.isEmpty())
+        assertTrue(disk.stored.isEmpty())
+    }
+
+    @Test
+    fun theStoredCalibrationIsUsedOnTheNextOpening() {
+        val disk = FakeDisk()
+        appTest(disk) { open(); calibrate(); pass(100) }
+        appTest(disk) {
+            open()
+            assertEquals(GazeAvailability.Available, state.gaze)
+            look(Direction.CENTER, 1_000)
+            look(Direction.LEFT, 1_600)
+            assertEquals("Quero água", state.speaking)
+        }
+    }
+
+    @Test
+    fun turningAsksToCalibrateAndTurningBackReusesWithTheSameLandmarker() = appTest {
+        open()
+        calibrate()
+        listOf(UiAction.OpenQuickPanel, UiAction.Pause, UiAction.Resume, UiAction.OpenPace, UiAction.Back).forEach { app.act(it); pass(200) }
+        app.onRotation(90)
+        pass(700)
+        assertEquals(off(GazeUnavailableReason.NOT_CALIBRATED), state.gaze)
+        look(Direction.LEFT, 3_000)
+        assertNull(state.speaking) // a calibração de pé não vale deitado
+        look(Direction.CENTER, 100)
+        disk.stored.clear()
+        app.onRotation(0)
+        pass(1_500)
+        assertEquals(GazeAvailability.Available, state.gaze)
+        assertEquals(1, camera.opened)
+        assertEquals(1, camera.mostAlive)
+    }
+
+    @Test
+    fun turningBetweenTwoCalibratedPositionsDropsWhatTheGazeWasDoing() = appTest {
+        open()
+        calibrate()
+        app.onRotation(90)
+        pass(700)
+        calibrate()
+        look(Direction.CENTER, 1_000)
+        look(Direction.LEFT, 700)
+        assertNotNull(state.progress.direction)
+        app.onRotation(0)
+        assertNull(state.progress.direction)
+        look(Direction.CENTER, 450)
+        assertFalse(state.progress.armed) // quadros ainda da posição antiga não armam
+        pass(500)
+        assertTrue(state.progress.armed)
+    }
+
+    @Test
+    fun turningDuringTheCalibrationStartsItOver() = appTest {
+        open()
+        camera.look = { state.calibration?.step ?: Direction.CENTER }
+        app.act(UiAction.StartCalibration)
+        pass(8_000)
+        app.onRotation(270)
+        passUntil(30_000) { state.calibration == null }
+        assertEquals(listOf(270), disk.stored.keys.map { it.rotationDegrees })
+        assertTrue("O celular girou. Olhe para o meio." in voice.texts)
+    }
+
+    @Test
+    fun backgroundReleasesTheCameraAndKeepsTheVoiceAndTheBell() = appTest {
+        open()
+        app.act(UiAction.RingBell)
+        app.act(UiAction.SelectItem("agua"))
+        pass(100)
+        app.onVisible(false)
+        pass(250)
+        assertEquals(0, camera.alive)
+        pass(5_000)
+        assertNull(state.speaking) // a fala terminou, não foi cortada
+        assertTrue(assertNotNull(voice.said.single().toMillis) - voice.said.single().fromMillis > 800)
+        assertTrue(bell.state.value.isActive)
+        assertEquals(1, camera.opened)
+        repeat(4) { app.onVisible(it % 2 == 0); pass(20) } // entra e sai rápido
+        app.onVisible(true)
+        pass(1_500)
+        assertEquals(1, camera.alive)
+        assertEquals(1, camera.mostAlive)
+    }
+
+    @Test
+    fun leavingDuringTheCalibrationClosesIt() = appTest {
+        open()
+        app.act(UiAction.StartCalibration)
+        pass(3_000)
+        app.onVisible(false)
+        pass(500)
+        assertNull(state.calibration)
+        assertEquals(AppScreen.PHRASES, state.screen)
+        val said = voice.said.size
+        pass(60_000)
+        assertEquals(said, voice.said.size)
+    }
+
+    // Toque e campainha com cada peça quebrada
+
+    private fun AppRig.touchStillWorks() {
+        val rings = bell.rings
+        listOf(
+            UiAction.OpenQuickPanel to AppScreen.QUICK_PANEL,
+            UiAction.Pause to AppScreen.PAUSE,
+            UiAction.Resume to AppScreen.PHRASES,
+            UiAction.OpenPace to AppScreen.PACE,
+            UiAction.Back to AppScreen.PHRASES,
+        ).forEachIndexed { i, (action, screen) ->
+            app.act(action)
+            assertEquals(screen, state.screen)
+            app.act(UiAction.RingBell)
+            pass(10)
+            assertTrue(state.bell.isActive)
+            assertEquals(rings + i + 1, bell.rings)
+            app.act(UiAction.SilenceBell)
+            pass(10)
+            assertEquals(BellPhase.SILENCED, state.bell.phase)
+        }
+        app.act(UiAction.StartCalibration)
+        pass(500)
+        assertEquals(AppScreen.CALIBRATION, state.screen)
+        app.act(UiAction.RingBell)
+        assertEquals(rings + 6, bell.rings)
+        app.act(UiAction.SilenceBell)
+        app.act(UiAction.CancelCalibration)
+        assertEquals(AppScreen.PHRASES, state.screen)
+        app.act(UiAction.SelectItem("agua"))
+        assertEquals("Quero água", state.speaking)
+        app.act(UiAction.StopSpeech)
+        assertNull(state.speaking)
+        pass(100)
+        assertTrue(uncaught.isEmpty(), "$uncaught")
+    }
+
+    @Test
+    fun withoutPermissionTouchWorksAndCalibratingSaysWhy() = appTest {
+        open(permission = false)
+        assertEquals(off(GazeUnavailableReason.NO_PERMISSION), state.gaze)
+        assertEquals(0, camera.opened)
+        touchStillWorks()
+        app.act(UiAction.StartCalibration)
+        pass(100)
+        assertTrue(assertNotNull(state.calibration).failed)
+        assertTrue(assertNotNull(state.calibration).message.contains("permitir"))
+        app.onCameraPermission(true)
+        pass(1_500)
+        assertEquals(1, camera.opened)
+    }
+
+    @Test
+    fun cameraAndLandmarkerFailuresBecomeStatesAndRecoverAlone() {
+        val failures = listOf<() -> Throwable>(
+            { FeatureSourceException(EventCode.CAMERA_ERROR) },
+            { FeatureSourceException(EventCode.LANDMARKER_ERROR) },
+            { IllegalStateException() },
+            { UnsatisfiedLinkError() },
+        )
+        failures.forEach { failure ->
+            appTest {
+                camera.broken = failure
+                open()
+                assertEquals(off(GazeUnavailableReason.CAMERA_ERROR), state.gaze)
+                touchStillWorks()
+                pass(60_000)
+                assertTrue(camera.opened in 5..9, "tentativas espaçadas: ${camera.opened}")
+                camera.broken = null
+                pass(32_000)
+                assertEquals(off(GazeUnavailableReason.NOT_CALIBRATED), state.gaze)
+                assertEquals(1, camera.mostAlive)
+            }
+        }
+    }
+
+    @Test
+    fun aBusyCameraAndOneThatGoesMuteAreShownAndRecover() = appTest {
+        open()
+        calibrate()
+        camera.isFailing = true
+        pass(300)
+        assertEquals(off(GazeUnavailableReason.CAMERA_ERROR), state.gaze)
+        camera.isFailing = false
+        pass(300)
+        assertEquals(GazeAvailability.Available, state.gaze)
+
+        camera.muted = true
+        pass(2_700)
+        assertEquals(GazeAvailability.Available, state.gaze)
+        pass(600)
+        assertEquals(off(GazeUnavailableReason.NO_FRAMES), state.gaze)
+        touchStillWorks()
+        assertEquals(1, camera.opened)
+        pass(9_000)
+        assertEquals(2, camera.opened) // religou sozinha
+        assertEquals(off(GazeUnavailableReason.NO_FRAMES), state.gaze)
+        camera.muted = false
+        pass(1_000)
+        assertEquals(GazeAvailability.Available, state.gaze)
+        assertEquals(1, camera.mostAlive)
+    }
+
+    @Test
+    fun aMissingFaceIsShownAfterASecondAndClearsAtOnce() = appTest {
+        open()
+        calibrate()
+        pass(300)
+        camera.face = false
+        pass(700)
+        assertEquals(GazeAvailability.Available, state.gaze)
+        pass(700)
+        assertEquals(off(GazeUnavailableReason.NO_FACE), state.gaze)
+        camera.face = true
+        pass(100)
+        assertEquals(GazeAvailability.Available, state.gaze)
+    }
+
+    @Test
+    fun aSlowOpeningIsNotCalledAFailure() = appTest {
+        camera.muted = true
+        open()
+        pass(6_000)
+        assertEquals(GazeAvailability.Starting, state.gaze)
+        pass(1_000)
+        assertEquals(off(GazeUnavailableReason.NO_FRAMES), state.gaze)
+    }
+
+    @Test
+    fun withoutVoiceTheTextStandsOutAndCalibrationStillWorks() {
+        appTest {
+            voice.failure = { IllegalStateException() }
+            open()
+            touchStillWorks()
+            app.act(UiAction.SelectItem("agua"))
+            pass(100)
+            assertEquals("Quero água", state.highlightText)
+            calibrate()
+            assertEquals(1, disk.stored.size)
+        }
+        appTest {
+            voice.hangs = true
+            open()
+            app.act(UiAction.SelectItem("agua"))
+            pass(25_000)
+            assertEquals("Quero água", state.highlightText)
+            assertNull(state.speaking)
+            assertNotNull(voice.said.single().toMillis)
+            touchStillWorks()
+            app.act(UiAction.SelectItem("agua"))
+            app.onVisible(false)
+            pass(25_000)
+            assertNull(state.speaking) // o limite vale também em segundo plano
+        }
+    }
+
+    @Test
+    fun aDiskThatFailsOrHangsDoesNotStopCalibratingChoosingOrTurningBack() {
+        val broken = FakeDisk().apply { failure = { IllegalStateException() } }
+        val hung = FakeDisk().apply { hangs = true }
+        listOf(broken, hung).forEach { disk ->
+            appTest(disk) {
+                open()
+                pass(3_500)
+                assertEquals(off(GazeUnavailableReason.NOT_CALIBRATED), state.gaze)
+                calibrate()
+                pass(300)
+                app.onRotation(90)
+                pass(1_000)
+                app.onRotation(0)
+                pass(1_000)
+                assertEquals(GazeAvailability.Available, state.gaze)
+                uncaught.clear() // a gravação que falhou parou no tratador
+                touchStillWorks()
+            }
+        }
+    }
+
+    @Test
+    fun theBellRingsByGazeOnEveryScreenWhereTheGazeCounts() = appTest {
+        open()
+        calibrate()
+        listOf(null, UiAction.OpenQuickPanel, UiAction.Pause, UiAction.OpenPace).forEachIndexed { i, action ->
+            action?.let(app::act)
+            look(Direction.CENTER, 1_000)
+            look(Direction.UP, 4_500)
+            assertEquals(i + 1, bell.rings, "$action")
+            app.act(UiAction.SilenceBell)
+            look(Direction.CENTER, 500)
+            app.act(UiAction.Resume)
+        }
+    }
+
+    // Voz
+
+    @Test
+    fun guidanceNeverTalksOverThePhraseAndIsSilentWhileTheBellRings() = appTest {
+        open()
+        app.act(UiAction.SelectItem("dor-cabeca"))
+        app.act(UiAction.StartCalibration)
+        pass(6_000)
+        val (phrase, guidance) = voice.said
+        assertEquals("Estou com dor de cabeça", phrase.text)
+        assertTrue(guidance.fromMillis >= assertNotNull(phrase.toMillis))
+        assertEquals(1f, phrase.rate)
+        assertEquals(1.6f, guidance.rate)
+        app.act(UiAction.CancelCalibration)
+        calibrate()
+
+        // "Olhe para o meio" sai com o olhar parado de lado, menos com a campainha tocando.
+        app.act(UiAction.Pause)
+        look(Direction.CENTER, 100)
+        bell.ring()
+        val before = voice.said.size
+        look(Direction.LEFT, 10_000)
+        assertEquals(before, voice.said.size)
+        bell.silence()
+        look(Direction.CENTER, 1_000)
+        app.act(UiAction.Resume)
+        app.act(UiAction.Pause)
+        look(Direction.LEFT, 25_000)
+        assertEquals("Olhe para o meio da tela.", voice.texts.last())
+        app.act(UiAction.Resume)
+        app.act(UiAction.SelectItem("ajuda"))
+        pass(100)
+        assertEquals(1, voice.attentions)
+    }
+
+    @Test
+    fun beepsAlsoWaitForThePhrase() = appTest {
+        open(permission = false)
+        app.act(UiAction.SelectItem("dor-cabeca"))
+        app.act(UiAction.StartCalibration) // falha na hora, com bipe
+        assertTrue(assertNotNull(state.calibration).failed)
+        assertTrue(voice.beeps.isEmpty())
+    }
+
+    @Test
+    fun aPhraseCutsTheGuidance() = appTest {
+        open()
+        calibrate() // termina com "Pronto." ainda soando
+        app.act(UiAction.SelectItem("agua"))
+        pass(3_000)
+        assertEquals(listOf("Pronto.", "Quero água"), voice.texts.takeLast(2))
+        val (ready, water) = voice.said.takeLast(2)
+        assertTrue(assertNotNull(ready.toMillis) <= water.fromMillis)
+    }
+
+    // Ajustes
+
+    @Test
+    fun savedSettingsApplyButNeverOverATouch() {
+        val repo = FakeSettingsRepository()
+        appTest(settings = repo) {
+            open()
+            repo.settings.value = AppSettings(dwellMillis = 1_500)
+            pass(10)
+            assertEquals(1_500, state.settings.dwellMillis)
+            app.act(UiAction.UpdateSettings(AppSettings(dwellMillis = 2_000)))
+            pass(10)
+            repo.settings.value = AppSettings(dwellMillis = 700)
+            pass(10)
+            assertEquals(2_000, state.settings.dwellMillis)
+            assertEquals(2_000, repo.saved.single().dwellMillis)
+        }
+    }
+
+    // Medição de teste
+
+    @Test
+    fun theMeasurementCountsOnlyWhatTheGazeDidAndResets() = appTest {
+        open()
+        calibrate()
+        app.resetMeasurement()
+        app.act(UiAction.SelectItem("agua")) // toque não conta
+        look(Direction.CENTER, 10_000)
+        look(Direction.LEFT, 1_600)
+        look(Direction.CENTER, 8_000)
+        look(Direction.UP, 4_500)
+        app.act(UiAction.SilenceBell)
+        look(Direction.CENTER, 100)
+        app.act(UiAction.OpenPace)
+        pass(5_000)
+        val m = app.measurement.value
+        assertEquals(2, m.spoken) // "Água" e, no caminho para a campainha, a frase de cima
+        assertEquals(1, m.bells)
+        assertEquals(3, m.selections, "$m") // as duas e o Painel rápido
+        assertTrue(m.gazeMillis in 23_000..24_500, "$m")
+        assertTrue(assertNotNull(m.medianVertical) < 0.1f && assertNotNull(m.medianHorizontal) < 0.1f, "$m")
+        assertTrue(assertNotNull(m.centerShare) in 0.75f..0.85f, "$m")
+        assertTrue(assertNotNull(m.fps) in 29f..31f, "$m")
+        app.resetMeasurement()
+        assertEquals(GazeMeasurement(), app.measurement.value)
+        assertFalse(state.bell.isActive)
+    }
+}
