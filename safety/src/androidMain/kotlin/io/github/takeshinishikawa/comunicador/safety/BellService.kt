@@ -30,14 +30,14 @@ class BellService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val silence = OngoingCall.silence
         when {
-            silence == null -> stopSelf() // a chamada acabou antes de o serviço abrir
+            silence == null -> stopSelf(startId) // a chamada acabou antes de o serviço abrir; com o número, não derruba a seguinte
             intent?.action == ACTION_SILENCE -> silence() // quem encerra a chamada também para este serviço
-            else -> showOrGiveUp()
+            else -> showOrGiveUp(startId)
         }
         return START_NOT_STICKY
     }
 
-    private fun showOrGiveUp() {
+    private fun showOrGiveUp(startId: Int) {
         try {
             val notification = bellNotification(this)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -46,7 +46,7 @@ class BellService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (e: RuntimeException) {
-            stopSelf() // recusado em 2º plano: o som segue, e a próxima repetição tenta de novo
+            stopSelf(startId) // recusado em 2º plano: o som segue, e a próxima repetição tenta de novo
         }
     }
 

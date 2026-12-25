@@ -15,7 +15,10 @@ class FakeBell(var nowEpochMillis: Long = 1_000L) : BellPort {
         private set
 
     override fun ring() {
-        if (state.value.isActive) return
+        if (state.value.isActive) {
+            state.value = state.value.copy(phase = BellPhase.RINGING) // entre repetições soa já, com o mesmo início
+            return
+        }
         rings++
         state.value = BellState(BellPhase.RINGING, nowEpochMillis)
     }
