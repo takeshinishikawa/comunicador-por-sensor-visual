@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +29,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 internal fun PaceContent(settings: AppSettings, version: String, onAction: (UiAction) -> Unit, modifier: Modifier) {
     val update = { changed: AppSettings -> onAction(UiAction.UpdateSettings(changed)) }
     Column(
-        modifier = modifier.verticalScroll(rememberScrollState()).padding(8.dp),
+        modifier = modifier.verticalScrollWithBar().padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Title("Ritmo")

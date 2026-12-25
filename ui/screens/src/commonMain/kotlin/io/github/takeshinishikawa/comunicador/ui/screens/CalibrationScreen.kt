@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,7 +62,7 @@ private fun Collecting(step: Direction, message: String, modifier: Modifier) {
 private fun Outcome(calibration: CalibrationUi?, onAction: (UiAction) -> Unit, modifier: Modifier) {
     val failed = calibration?.failed == true
     Column(
-        modifier = modifier.verticalScroll(rememberScrollState()).padding(8.dp),
+        modifier = modifier.verticalScrollWithBar().padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
