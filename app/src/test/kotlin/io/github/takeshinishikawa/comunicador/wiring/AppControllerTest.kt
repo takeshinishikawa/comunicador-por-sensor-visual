@@ -2,14 +2,18 @@ package io.github.takeshinishikawa.comunicador.wiring
 
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.BellPhase
+import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
+import io.github.takeshinishikawa.comunicador.core.port.BellPort
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
 import io.github.takeshinishikawa.comunicador.core.testing.FakeSettingsRepository
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -338,7 +342,47 @@ class AppControllerTest {
         }
     }
 
+    @Test
+    fun aBellThatThrowsDoesNotTakeTheVoiceTheGazeOrTheTouchWithIt() {
+        val broken = object : BellPort {
+            override val state = MutableStateFlow(BellState())
+            override fun ring() = error("serviço recusado")
+            override fun silence() = error("serviço recusado")
+        }
+        appTest(bellPort = broken) {
+            open()
+            calibrate()
+            listOf(UiAction.RingBell, UiAction.SilenceBell, UiAction.OpenQuickPanel).forEach(app::act)
+            assertEquals(AppScreen.QUICK_PANEL, state.screen)
+            look(Direction.CENTER, 1_000)
+            look(Direction.UP, 4_500) // "Sim" e, segurando, a campainha
+            assertEquals("Sim", voice.texts.last())
+            app.act(UiAction.Back)
+            look(Direction.CENTER, 1_000)
+            look(Direction.LEFT, 1_600)
+            assertEquals("Quero água", state.speaking)
+            assertTrue(EventCode.APP_ERROR in events && uncaught.isEmpty(), "$events $uncaught")
+        }
+    }
+
     // Voz
+
+    @Test
+    fun theSamePhraseAskedAgainIsNotEndedByTheFirstOne() = listOf(false, true).forEach { swallows ->
+        appTest {
+            voice.swallowsCancel = swallows
+            open()
+            app.act(UiAction.SelectItem("agua")) // 900 ms
+            pass(500)
+            app.act(UiAction.SelectItem("agua"))
+            pass(700) // a primeira já teria acabado
+            assertEquals("Quero água", state.speaking)
+            pass(400)
+            assertNull(state.speaking)
+            assertNull(state.highlightText)
+            assertEquals(2, voice.said.size)
+        }
+    }
 
     @Test
     fun guidanceNeverTalksOverThePhraseAndIsSilentWhileTheBellRings() = appTest {
@@ -412,7 +456,48 @@ class AppControllerTest {
         }
     }
 
+    @Test
+    fun yesAndNoCanMoveToTheSides() {
+        val repo = FakeSettingsRepository()
+        appTest(settings = repo) {
+            open()
+            calibrate()
+            app.act(UiAction.UpdateSettings(state.settings.copy(yesNo = YesNoMapping.LEFT_YES)))
+            app.act(UiAction.OpenQuickPanel)
+            listOf(Direction.LEFT to "Sim", Direction.RIGHT to "Não").forEach { (side, answer) ->
+                look(Direction.CENTER, 2_500)
+                look(side, 1_600)
+                assertEquals(answer, voice.texts.last())
+            }
+            assertEquals(YesNoMapping.LEFT_YES, repo.saved.single().yesNo)
+        }
+    }
+
     // Medição de teste
+
+    @Test
+    fun theMeasurementTakesOneScreenAtATimeAndReadingItAddsNothing() = appTest {
+        open()
+        calibrate()
+        listOf<UiAction?>(null, UiAction.OpenQuickPanel).forEach { screen ->
+            app.act(UiAction.OpenPace)
+            pass(3_000)
+            app.resetMeasurement()
+            pass(3_000)
+            assertEquals(0, app.measurement.value.gazeMillis) // no Ritmo não conta
+            app.act(UiAction.Back)
+            screen?.let(app::act)
+            look(Direction.CENTER, 120_000)
+            app.act(UiAction.OpenPace)
+            pass(1_500)
+            val read = app.measurement.value
+            assertTrue(read.gazeMillis in 119_000..120_500, "$read")
+            assertEquals(0, read.selections + read.spoken + read.bells)
+            look(Direction.LEFT, 5_000)
+            assertEquals(read, app.measurement.value)
+            look(Direction.CENTER, 100)
+        }
+    }
 
     @Test
     fun theMeasurementCountsOnlyWhatTheGazeDidAndResets() = appTest {

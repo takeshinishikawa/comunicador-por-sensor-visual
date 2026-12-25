@@ -6,6 +6,7 @@ import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.QualityFlags
 import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
+import io.github.takeshinishikawa.comunicador.core.port.BellPort
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
 import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
@@ -16,6 +17,7 @@ import io.github.takeshinishikawa.comunicador.core.testing.FakePhraseRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakeSettingsRepository
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -95,6 +97,9 @@ class FakeVoice(private val clock: Clock) : VoiceOutput {
     var attentions = 0
     var heard = true
     var hangs = false
+
+    /** Cancelada, volta como se tivesse acabado, em vez de propagar o cancelamento. */
+    var swallowsCancel = false
     var failure: (() -> Throwable)? = null
     val texts get() = said.map { it.text }
 
@@ -105,6 +110,8 @@ class FakeVoice(private val clock: Clock) : VoiceOutput {
         try {
             if (hangs) awaitCancellation()
             delay((250 + 65 * text.length / rate).toLong())
+        } catch (e: CancellationException) {
+            if (!swallowsCancel) throw e
         } finally {
             entry.toMillis = clock.nowNanos() / 1_000_000L
         }
@@ -148,11 +155,12 @@ class AppRig(
     val disk: FakeDisk = FakeDisk(),
     val settings: SettingsRepository = FakeSettingsRepository(),
     phrases: PhraseRepository = FakePhraseRepository(),
+    val bell: FakeBell = FakeBell(),
+    bellPort: BellPort = bell,
 ) {
     val clock = Clock { (1_000_000L + test.testScheduler.currentTime) * 1_000_000L }
     val camera = FakeCamera(clock)
     val voice = FakeVoice(clock)
-    val bell = FakeBell()
     val events = mutableListOf<EventCode>()
     val uncaught = mutableListOf<Throwable>()
     private val log = object : SafeLog {
@@ -161,7 +169,7 @@ class AppRig(
     val scope = CoroutineScope(
         SupervisorJob() + StandardTestDispatcher(test.testScheduler) + CoroutineExceptionHandler { _, e -> uncaught += e },
     )
-    val app = AppController(phrases, settings, disk, bell, voice, camera, 16f, clock, scope, log)
+    val app = AppController(phrases, settings, disk, bellPort, voice, camera, 16f, clock, scope, log)
     val state: AppUiState get() = app.state.value
 
     fun open(permission: Boolean = true) {
@@ -195,8 +203,14 @@ class AppRig(
     }
 }
 
-fun appTest(disk: FakeDisk = FakeDisk(), settings: SettingsRepository = FakeSettingsRepository(), body: suspend AppRig.() -> Unit) = runTest {
-    val rig = AppRig(this, disk, settings)
+fun appTest(
+    disk: FakeDisk = FakeDisk(),
+    settings: SettingsRepository = FakeSettingsRepository(),
+    bell: FakeBell = FakeBell(),
+    bellPort: BellPort = bell,
+    body: suspend AppRig.() -> Unit,
+) = runTest {
+    val rig = AppRig(this, disk, settings, bell = bell, bellPort = bellPort)
     try {
         rig.body()
     } finally {

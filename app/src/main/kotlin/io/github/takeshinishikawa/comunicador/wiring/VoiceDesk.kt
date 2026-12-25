@@ -80,7 +80,8 @@ class VoiceDesk(
 
     private suspend fun <T : Any> safely(block: suspend () -> T): T? =
         try {
-            block()
+            // Voz que volta normalmente mesmo cancelada não pode dar por encerrada a fala que a trocou.
+            block().also { currentCoroutineContext().ensureActive() }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive() // o cancelamento de quem chama se propaga
             log.event(EventCode.SPEECH_FAILED)
