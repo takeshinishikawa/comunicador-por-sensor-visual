@@ -16,8 +16,16 @@ val allowedModules: Map<String, Set<String>> = mapOf(
     ":g2p" to setOf(":core"),
     ":vision" to setOf(":core"),
     ":voice" to setOf(":core", ":g2p"),
+    ":interaction" to setOf(":core"),
+    ":safety" to setOf(":core"),
+    ":data" to setOf(":core"),
+    ":ui:designsystem" to setOf(":core"),
+    ":ui:screens" to setOf(":core", ":ui:designsystem"),
+    ":app" to setOf(
+        ":core", ":vision", ":gaze", ":interaction", ":voice", ":g2p", ":safety", ":data", ":ui:designsystem", ":ui:screens",
+    ),
     ":lab:f0" to setOf(":core", ":vision", ":gaze", ":g2p", ":voice"),
-    ":tools:replay" to setOf(":core", ":core:testing", ":gaze", ":g2p"),
+    ":tools:replay" to setOf(":core", ":core:testing", ":gaze", ":g2p", ":interaction"),
 )
 
 // Biblioteca (grupo Maven, com subgrupos) → único módulo que pode declará-la, e nunca como `api` (vazaria para os outros).
@@ -95,7 +103,7 @@ gradle.projectsEvaluated {
     val violations = sortedSetOf<String>()
     allprojects.forEach { module ->
         val owner = module.path
-        // :lab e :tools são só pastas (sem arquivo de build): não precisam de linha.
+        // :lab, :tools e :ui são só pastas (sem arquivo de build): não precisam de linha.
         if (owner !in allowedModules && module.buildFile.isFile) {
             violations += "$owner: módulo sem linha na lista permitida"
         }
