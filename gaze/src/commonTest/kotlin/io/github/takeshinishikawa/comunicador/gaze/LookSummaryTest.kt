@@ -70,6 +70,10 @@ class LookSummaryTest {
         assertEquals("a parte do celular na mão não foi medida", head(look(motion = null)))
         assertTrue(head(look(motion = eye.motion(vertical = 0f))).startsWith("faltou mover o celular: variou "))
         assertEquals("sinal perdido com o celular na mão (30 quadros)", head(look(motion = eye.motion(frames = 30))))
+        // 7,89 s não arredonda para 7,9; o tempo vem antes do movimento: sem ver os olhos, a variação não diz nada.
+        assertEquals("sinal perdido com o celular na mão: 7,8 s aceitos de 8,0", head(look(motion = eye.motion(minMillis = 8_000L))))
+        assertEquals("sinal perdido com o celular na mão: 0,9 s aceitos de 8,0", head(look(motion = eye.motion(frames = 30, minMillis = 8_000L))))
+        assertTrue("em 7,8 s" in LookSummary.headLines(look(motion = eye.motion(minMillis = 8_000L)))[2])
         assertEquals("a parte depois de mexer não foi medida", head(look(moved = emptyList())))
         assertEquals("sinal perdido: 9 de 12 alvos depois de mexer", head(look(moved = aside().take(9))))
         assertEquals("sinal perdido: 10 de 24 alvos parados", head(look(still = stillTargets().take(10).map { eye.sample(it) })))
@@ -83,6 +87,27 @@ class LookSummaryTest {
         val small = lines(look(moved = GRID_3X4_CENTERS.map { eye.sample(it, yaw = 2f) })).getValue("1. Efeito da cabeça")
         assertEquals("1. Efeito da cabeça: NÃO MEDIDO (movimento pequeno)", small.title)
         assertTrue(small.detail.endsWith("Refaça afastando mais o celular para o lado"))
+    }
+
+    /** Alvos colhidos, mas sem pose ou com a homografia sem leitura: não foi o sinal dos olhos que se perdeu. */
+    @Test
+    fun seenTargetsAreNeverCalledLost() {
+        val noPose = look(moved = GRID_3X4_CENTERS.map { eye.sample(it, yaw = 3f, pitch = -4f, faceX = 0.16f, pose = false) })
+        assertEquals(12, noPose.models.getValue(LookModel.TODAY).moved.measured)
+        val v = lines(noPose)
+        for (name in listOf("1. Efeito da cabeça", "3. Recentrar com 1 olhar", "Homografia com a 1")) {
+            assertEquals("faltou a posição da cabeça: valeram 0 de 12 alvos depois de mexer", v.getValue(name).detail, name)
+        }
+        val stillNoPose = lines(look(still = stillTargets().map { eye.sample(it, pose = false) }))
+        assertEquals("faltou a posição da cabeça: valeram 0 de 24 alvos parados", stillNoPose.getValue("1. Efeito da cabeça").detail)
+
+        val r = look()
+        fun without(m: LookModel) = r.copy(models = r.models + (m to r.models.getValue(m).copy(moved = StageScore(12, 0, Float.NaN, null))))
+        for ((m, name) in listOf(LookModel.HOMOGRAPHY to "Homografia", LookModel.HOMOGRAPHY_HEAD to "Homografia com a 1")) {
+            assertEquals("a conta da homografia não fechou: valeram 0 de 12 alvos depois de mexer", lines(without(m)).getValue(name).detail)
+        }
+        // Perdido de verdade continua dizendo quantos foram vistos, também para quem precisa de pose.
+        assertEquals("sinal perdido: 9 de 12 alvos depois de mexer", lines(look(moved = aside().take(9))).getValue("3. Recentrar com 1 olhar").detail)
     }
 
     /** Fonte de 11 sp, letras de mesma largura: até 50 cabem na largura de um celular em pé. */

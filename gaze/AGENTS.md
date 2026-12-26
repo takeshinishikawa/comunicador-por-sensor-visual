@@ -62,9 +62,10 @@ se vê num arquivo só.
   o pedido e a etapa inteira, com a mesma calibração. Giro na calibração ou no teste
   (inclusive 90° ↔ 270°) refaz a calibração da parte.
 - **No teste do olhar nada mistura posições nem perde etapa pronta** (`restartStage`): pausa ou giro nos 9 pontos ou nos 24 alvos volta
-  aos 9 pontos; depois, refaz só a etapa. Com a mão no celular o toque não pausa (`onTouch`), e o 3º giro larga a etapa.
+  aos 9 pontos; depois, refaz só a etapa. Com a mão no celular o toque não pausa (`onTouch`; vale a etapa em que o dedo encostou,
+  `onTouchDown`), e o 3º giro larga a etapa.
 - **O efeito da cabeça é só inclinação:** o centro dos quadros em que foi aprendido não entra na correção (recentraria de carona). Sem
-  6° de variação de `H − K` nos dois eixos não há inclinação, e a mudança 1 fica "não medida".
+  6° de variação de `H − K` nos dois eixos **e** os 8 s aceitos que o roteiro exige, a mudança 1 fica "não medida".
 - Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.
 - **Nada daqui grava.** Amostras e pose por quadro ficam só em RAM, até virar mediana; saem só agregados. Quem grava calibração
   é o lab.

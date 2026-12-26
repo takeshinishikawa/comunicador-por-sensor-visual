@@ -73,24 +73,35 @@ object LookSummary {
 
     private fun whyNot(look: LookResult, model: LookModel): String {
         val m = look.models.getValue(model)
-        val head = look.head
         val needsHead = model == LookModel.HEAD || model == LookModel.HOMOGRAPHY_HEAD
-        // Os alvos que valem são os que o modelo e a referência mediram.
-        val still = m.still.versus?.targets ?: 0
-        val moved = m.moved.versus?.targets ?: 0
         val today = look.models.getValue(LookModel.TODAY)
-        return when {
-            needsHead && !head.measured -> handProblem(head)
-            today.moved.measured == 0 -> "a parte depois de mexer não foi medida"
-            still < LookCriteria.MIN_MEASURED * m.still.planned -> lost(still, m.still.planned, "parados")
-            else -> lost(moved, m.moved.planned, "depois de mexer")
+        if (needsHead && !look.head.measured) return handProblem(look.head)
+        if (today.moved.measured == 0) return "a parte depois de mexer não foi medida"
+        // Os alvos que valem são os que o modelo e a referência mediram.
+        val inStill = few(m.still.versus?.targets ?: 0, m.still.planned)
+        val stage = if (inStill) "parados" else "depois de mexer"
+        fun of(s: ModelScore) = if (inStill) s.still else s.moved
+        val seen = of(today).measured
+        val planned = of(m).planned
+        // O de hoje só precisa da íris: se ele mediu, os olhos foram vistos e o que faltou foi outra coisa.
+        if (few(seen, planned)) return lost(seen, planned, stage)
+        val valid = "valeram ${of(m).versus?.targets ?: 0} de $planned alvos $stage"
+        val homography = model == LookModel.HOMOGRAPHY || model == LookModel.HOMOGRAPHY_HEAD
+        return if (homography && !few(of(look.models.getValue(model.reference!!)).measured, planned)) {
+            "a conta da homografia não fechou: $valid"
+        } else {
+            "faltou a posição da cabeça: $valid"
         }
     }
+
+    private fun few(measured: Int, planned: Int) = measured < LookCriteria.MIN_MEASURED * planned
 
     private fun handProblem(h: HeadEffectReport): String {
         val config = HeadMotion.Config()
         return when {
             h.frames == 0 -> "a parte do celular na mão não foi medida"
+            h.acceptedMillis < h.requiredMillis ->
+                "sinal perdido com o celular na mão: ${seconds(h.acceptedMillis)} s aceitos de ${seconds(h.requiredMillis)}"
             h.frames < config.minFrames -> "sinal perdido com o celular na mão (${h.frames} quadros)"
             h.horizontalSpanDegrees < config.minSpanDegrees || h.verticalSpanDegrees < config.minSpanDegrees ->
                 "faltou mover o celular: variou ${span(h)}; precisa de ${number(config.minSpanDegrees, 0)}° nos dois"
@@ -146,7 +157,7 @@ object LookSummary {
         return listOfNotNull(
             "cabeça entre alvos parados: ${change(look.headRangeStill) { number(it) }}",
             "mudou depois de mexer: ${change(look.stillToMoved) { signed(it) }}",
-            if (h.frames == 0) null else "celular na mão: variou ${span(h)} em ${number(h.acceptedMillis / 1000f, 0)} s",
+            if (h.frames == 0) null else "celular na mão: variou ${span(h)} em ${seconds(h.acceptedMillis)} s",
             if (!h.measured) null else "cabeça ÷ olhar: h ${signed(h.horizontalRatio, 2)} v ${signed(h.verticalRatio, 2)} (esperado perto de -0,6)",
             h.whileMoving?.let { "ponto fixo, celular andando: ${number(it.beforeCm)} → ${number(it.afterCm)} cm" },
         )
@@ -200,6 +211,9 @@ object LookSummary {
     }
 
     private fun span(h: HeadEffectReport) = "${number(h.horizontalSpanDegrees)}° para os lados e ${number(h.verticalSpanDegrees)}° para cima e para baixo"
+
+    /** Arredonda para baixo: 7,96 s não pode aparecer como os 8,0 exigidos. */
+    private fun seconds(millis: Long) = number(millis / 100 / 10f)
 
     private fun percent(fraction: Float) = "${(fraction * 100).roundToLong()}%"
 

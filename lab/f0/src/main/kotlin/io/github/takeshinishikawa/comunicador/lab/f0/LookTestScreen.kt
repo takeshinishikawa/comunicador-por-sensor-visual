@@ -125,6 +125,9 @@ internal class LookSession(
         refresh()
     }
 
+    /** O dedo encostou; o toque só conta quando solta ([onTouch]). */
+    fun onTouchDown() = protocol.onTouchDown()
+
     /** Toque na tela: o roteiro decide se pausa. */
     fun onTouch() {
         protocol.onTouch()
@@ -219,7 +222,10 @@ internal fun LookTestScreen(session: LookSession, specs: DeviceSpecs, onExit: ()
     // O detector de toque também impede que o toque chegue aos botões da tela ao vivo, por baixo.
     Box(
         Modifier.fillMaxSize().background(STAGE)
-            .pointerInput(running) { detectTapGestures { if (running) session.onTouch() } }
+            .pointerInput(running) {
+                // Pausar já ao encostar faria o gesto de Voltar (que começa na borda) pausar e sair de uma vez.
+                detectTapGestures(onPress = { if (running) session.onTouchDown() }, onTap = { if (running) session.onTouch() })
+            }
             .safeDrawingPadding(),
     ) {
         Box(Modifier.fillMaxSize().onSizeChanged { session.onStageSize(it.width, it.height) }) {

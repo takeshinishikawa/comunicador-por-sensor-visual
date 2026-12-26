@@ -32,6 +32,8 @@ class LookTestProtocolTest {
         /** cm ao lado quando devolvido. */
         var aside: Double = 11.0,
         var noFace: (Harness) -> Boolean = { false },
+        /** Pálpebras: altera cada quadro. */
+        private val lids: (Harness, FaceFeatures) -> FaceFeatures = { _, f -> f },
         var audible: Boolean = true,
         /** Falas que nunca avisam que acabaram. */
         var endless: (LookPrompt) -> Boolean = { false },
@@ -105,7 +107,7 @@ class LookTestProtocolTest {
             }
             protocol.onTick()
             scene.apply(move())
-            val f = scene.frame(if (now - beepAt < 250_000_000L) gaze else next)
+            val f = lids(this, scene.frame(if (now - beepAt < 250_000_000L) gaze else next))
             if (!cameraOff) protocol.onFrame(if (noFace(this)) FaceFeatures.noFace(f.tsNanos) else f)
             assertFalse(protocol.collecting && protocol.speaking)
         }
@@ -236,6 +238,51 @@ class LookTestProtocolTest {
         assertEquals(1, more.prompts.count { it == LookPrompt.HAND_MORE })
         // Primeiro só para os lados, depois só para cima e para baixo: as duas juntas bastam.
         assertComplete(Harness(sideways = { x, _ -> LookPrompt.HAND_MORE !in x.prompts }).finish())
+    }
+
+    /** Rosto visto só em [visible] de cada 5 blocos de 0,5 s com o celular na mão. */
+    private fun flickering(visible: Int) =
+        Harness(noFace = { it.step == Step.HAND && it.clock.nowNanos() / 500_000_000L % 5 >= visible })
+
+    /** O roteiro exige 8 s aceitos: movimento que baste em menos tempo não julga a mudança 1. */
+    @Test
+    fun withoutEightAcceptedSecondsTheHeadEffectIsNotMeasured() {
+        val h = flickering(visible = 1)
+        val r = h.finish()
+        assertEquals(1, h.prompts.count { it == LookPrompt.HAND_UNSEEN }) // moveu bem; faltou ver os olhos
+        val look = assertNotNull(r.look)
+        val head = look.head
+        assertTrue(head.frames >= 60 && head.horizontalSpanDegrees >= 6f && head.verticalSpanDegrees >= 6f, "$head") // o resto bastava
+        assertTrue(head.acceptedMillis in 4_000L..7_999L, "$head")
+        assertFalse(head.measured)
+        val v = LookSummary.verdicts(look, r.eightWay).associateBy { it.title.substringBefore(":") }
+        for (name in listOf("1. Efeito da cabeça", "Homografia com a 1")) {
+            assertEquals(Verdict.NOT_MEASURED, v.getValue(name).verdict, name)
+            val seconds = LookSummary.number(head.acceptedMillis / 100 / 10f)
+            assertEquals("sinal perdido com o celular na mão: $seconds s aceitos de 8,0", v.getValue(name).detail)
+        }
+        assertNotEquals(Verdict.NOT_MEASURED, look.verdicts[LookChange.RECENTER])
+        assertNotEquals(Verdict.NOT_MEASURED, look.verdicts[LookChange.HOMOGRAPHY])
+
+        // Nenhuma tentativa chega aos 8 s, mas as duas juntas chegam: vale.
+        val both = flickering(visible = 2)
+        val joined = both.finish()
+        assertEquals(1, both.prompts.count { it == LookPrompt.HAND_UNSEEN })
+        assertTrue(assertNotNull(joined.look).head.let { it.measured && it.acceptedMillis in 8_000L..8_200L }, "${joined.look?.head}")
+    }
+
+    /** Pálpebra baixa depois de calibrar: aberta para o neutro desta pessoa, fechada para o limite fixo. Cada caso precisa de um dos neutros. */
+    @Test
+    fun targetsAndHandUseTheNeutralOfTheCalibration() {
+        fun FaceFeatures.lids(open: Float, blink: Float) = copy(openLeft = open, openRight = open, eyeBlinkLeft = blink, eyeBlinkRight = blink)
+        // Neutro 0,16 e 0,3: fechado abaixo de 0,08 e acima de 0,72.
+        for ((open, blink) in listOf(0.09f to 0.9f, 0.05f to 0.6f)) {
+            val r = Harness(lids = { h, f -> if (h.step == Step.CALIBRATION) f.lids(0.16f, 0.3f) else f.lids(open, blink) }).finish()
+            assertEquals(0, r.rejectedEyesClosed, "$open $blink")
+            for (m in LookModel.entries) assertEquals(24 to 12, r.measured(m), "$open $blink $m")
+            assertTrue(assertNotNull(r.look).head.measured)
+            assertEquals(24, assertNotNull(r.eightWay).measured)
+        }
     }
 
     /** Sem rosto em qualquer etapa, para sempre ou só nela, o teste acaba, e o que já estava pronto fica. */
@@ -412,6 +459,51 @@ class LookTestProtocolTest {
             h.protocol.resume()
             assertComplete(h.finish())
         }
+    }
+
+    /** O toque vale pela etapa em que o dedo encostou, não por aquela em que soltou. */
+    @Test
+    fun aFingerRestingSinceTheReturnDoesNotPauseTheTargets() {
+        val h = Harness()
+        h.startTo(Step.RETURN)
+        h.protocol.onTouchDown()
+        h.runTo(Step.MOVED)
+        h.run(0.5)
+        h.protocol.onTouch()
+        assertEquals(Step.MOVED, h.step)
+        // Um toque de verdade nos 12 alvos pausa, também depois de um que nunca virou toque (o dedo arrastou).
+        h.protocol.onTouchDown()
+        assertEquals(Step.MOVED, h.step) // só ao soltar
+        h.protocol.onTouch()
+        assertEquals(Step.PAUSED, h.step)
+        h.protocol.resume()
+        assertComplete(h.finish())
+
+        val dragged = Harness()
+        dragged.startTo(Step.RETURN)
+        dragged.protocol.onTouchDown()
+        dragged.runTo(Step.MOVED)
+        dragged.protocol.onTouchDown()
+        dragged.protocol.onTouch()
+        assertEquals(Step.PAUSED, dragged.step)
+    }
+
+    /** Continuar nos 12 alvos com o celular fora do lugar espera ele voltar para o lado e parar. */
+    @Test
+    fun resumingTheMovedTargetsWaitsForThePhoneToSettle() {
+        val h = Harness()
+        h.startTo(Step.MOVED)
+        h.run(2.0)
+        h.protocol.pause()
+        h.aside = 0.0
+        h.protocol.resume()
+        h.run(6.0)
+        assertEquals(Step.RETURN, h.step)
+        h.aside = 11.0
+        val r = h.finish()
+        assertComplete(r)
+        assertEquals(true, r.movedSettled)
+        assertEquals(1, h.prompts.count { it == LookPrompt.RETURN })
     }
 
     @Test

@@ -33,7 +33,9 @@ internal class ExactEye(val headH: Float = -0.2f, val headV: Float = -0.15f, val
     }
 
     /** 8 s: metade andando para os lados, metade para cima e para baixo. [shift] = centro deslocado nesses quadros. */
-    fun motion(horizontal: Float = 0.12f, vertical: Float = 0.12f, shift: Float = 0f, frames: Int = 240): HeadMotion = HeadMotion().also { m ->
+    fun motion(
+        horizontal: Float = 0.12f, vertical: Float = 0.12f, shift: Float = 0f, frames: Int = 240, minMillis: Long = 0L,
+    ): HeadMotion = HeadMotion(config = HeadMotion.Config(minMillis = minMillis)).also { m ->
         for (i in 0 until frames) {
             val swing = triangle(i / 60f)
             val sideways = i < frames / 2

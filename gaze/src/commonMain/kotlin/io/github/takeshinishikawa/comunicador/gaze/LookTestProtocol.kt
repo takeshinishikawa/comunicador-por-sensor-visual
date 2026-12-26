@@ -92,7 +92,7 @@ data class LookTestResult(
  * Etapas: 9 pontos → 24 alvos parados → **celular na mão** ([HeadMotion]) → devolver ao suporte meio palmo ao lado e assentar
  * ([MovementWatcher]) → 12 alvos → 3 rodadas de centro + 8 setas → fim. Um bipe por alvo; voz só quando algo muda.
  *
- * - **Celular na mão:** acaba com ≥ [Config.handMillis] aceitos **e** [HeadMotion.hasEnough]. Sem isso, pede mais **uma** vez
+ * - **Celular na mão:** acaba com [HeadMotion.hasEnough], que aqui inclui ≥ [Config.handMillis] aceitos. Sem isso, pede mais **uma** vez
  *   (valem as duas tentativas juntas, ou a 2ª sozinha) e segue; [Config.handMaxMillis] limita cada tentativa mesmo sem rosto. Sem
  *   o bastante, a mudança 1 fica não medida.
  * - **Toque** ([onTouch]) não pausa com a mão no celular (etapas da mão e da devolução, e a espera por elas); [pause] pausa sempre.
@@ -260,6 +260,9 @@ class LookTestProtocol(
     private var settleSinceNanos = NONE
     private var settleWarned = false
 
+    /** O toque em curso começou com a mão no celular; `null` = nenhum toque começado. */
+    private var touchWhileHandling: Boolean? = null
+
     private var restarts = 0
     private var interruptions = 0
     private var pauses = 0
@@ -325,12 +328,20 @@ class LookTestProtocol(
         }
     }
 
-    /** Toque na tela: pausa, menos com a mão no celular (segurar encosta na tela). */
-    fun onTouch() {
-        val handling = step == Step.HAND_ASK || step == Step.HAND || step == Step.RETURN ||
-            (step == Step.WAIT_READY && (restartStage == Stage.HAND || restartStage == Stage.RETURN))
-        if (!handling) pause()
+    /** O dedo encostou na tela. O toque vale pela etapa em que começou: ver [onTouch]. */
+    fun onTouchDown() {
+        touchWhileHandling = handling
     }
+
+    /** Toque completo (dedo solto): pausa, menos se ele começou com a mão no celular (segurar encosta na tela). */
+    fun onTouch() {
+        val ignored = touchWhileHandling ?: handling
+        touchWhileHandling = null
+        if (!ignored) pause()
+    }
+
+    private val handling: Boolean get() = step == Step.HAND_ASK || step == Step.HAND || step == Step.RETURN ||
+        (step == Step.WAIT_READY && (restartStage == Stage.HAND || restartStage == Stage.RETURN))
 
     /** Voltar do sistema, app em segundo plano ou falha da câmera ([PauseReason.NO_FRAMES]). */
     fun pause(reason: PauseReason = PauseReason.USER) = pauseWith(reason)
@@ -468,7 +479,7 @@ class LookTestProtocol(
         output.beep(GuidedBeep.TARGET)
     }
 
-    private fun newMotion() = HeadMotion(neutralOpenness, neutralBlink)
+    private fun newMotion() = HeadMotion(neutralOpenness, neutralBlink, HeadMotion.Config(minMillis = config.handMillis))
 
     private fun onHandFrame(f: FaceFeatures) {
         val all = motion ?: return
@@ -476,7 +487,7 @@ class LookTestProtocol(
         all.onFrame(f)
         now.onFrame(f)
         when {
-            all.acceptedMillis >= config.handMillis && all.hasEnough -> finishHand()
+            all.hasEnough -> finishHand()
             now.acceptedMillis >= config.handMillis -> endHandAttempt()
         }
     }
@@ -484,14 +495,14 @@ class LookTestProtocol(
     /** Acabou o tempo da tentativa sem o bastante em tudo o que foi colhido. */
     private fun endHandAttempt() {
         // Os quadros quase parados da 1ª tentativa encolhem a faixa p10–p90: a 2ª pode bastar sozinha.
-        attemptMotion?.takeIf { it.acceptedMillis >= config.handMillis && it.hasEnough }?.let {
+        attemptMotion?.takeIf { it.hasEnough }?.let {
             motion = it
             return finishHand()
         }
         val m = motion ?: return
         if (handAttempt >= MAX_HAND_ATTEMPTS) return finishHand()
         // Variação que baste ou pouco tempo aceito: o que faltou foi ver os olhos, não mover mais.
-        val unseen = m.hasEnough || m.acceptedMillis < config.handMillis / 2
+        val unseen = m.hasSpan || m.acceptedMillis < config.handMillis / 2
         speak(if (unseen) LookPrompt.HAND_UNSEEN else LookPrompt.HAND_MORE) { startHandAttempt() }
     }
 
