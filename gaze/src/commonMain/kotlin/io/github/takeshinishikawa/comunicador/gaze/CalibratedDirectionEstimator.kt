@@ -40,6 +40,10 @@ import kotlin.math.abs
  *   ([PoseCompensation]). Exige [DirectionCalibration.neutralPose]; sem ela, a saída é a de sempre. Zera e congela junto
  *   com os filtros.
  *
+ * - **Centro refeito em repouso, opcional (TK-082), desligado por padrão:** [Config.restCentering] acompanha o desvio lento do
+ *   vertical de quem não olha exatamente para o centro calibrado ([RestCentering]). Diferente dos filtros, atravessa piscada
+ *   e perda de rosto; só [reset] o apaga.
+ *
  * Fora deste recorte: modos 2/3 e só vertical.
  * Uma thread por vez; sem alocação além do [GazeSample] devolvido.
  */
@@ -76,6 +80,8 @@ class CalibratedDirectionEstimator(
         /** Corrige o neutro pela mudança de pose desde a calibração (TK-222); `false` = saída idêntica à sem compensação. */
         val poseCompensation: Boolean = false,
         val poseParams: PoseCompensationParams = PoseCompensationParams(),
+        /** Refaz o centro vertical com o olhar em repouso; `null` = saída idêntica à sem isto. */
+        val restCentering: RestCenteringParams? = null,
     ) {
         init {
             require(enter > 0f && exit in 0f..enter) { "exit deve ficar entre 0 e enter (> 0)" }
@@ -119,6 +125,8 @@ class CalibratedDirectionEstimator(
     private val majority: MajorityWindow? = if (config.majorityWindow > 0) MajorityWindow(config.majorityWindow) else null
     private val pose: PoseCompensation? =
         if (config.poseCompensation && calibration != null) PoseCompensation(calibration, variant, config) else null
+    private val rest: RestCentering? = config.restCentering?.let(::RestCentering)
+    private var lastRestNanos = NONE
     private val freezeMaxNanos = config.filterFreezeMaxMillis * 1_000_000L
 
     // Congelamento na piscada: tempo real do último quadro filtrado, intervalo típico entre quadros e o quanto o tempo
@@ -148,6 +156,10 @@ class CalibratedDirectionEstimator(
     var lastNormalizedVertical: Float = Float.NaN
         private set
 
+    /** O vertical antes de [Config.restCentering]: distância do centro **calibrado**. Igual ao normalizado sem ela e sem filtro. */
+    var lastVerticalFromCalibration: Float = Float.NaN
+        private set
+
     /**
      * Deslocamento do neutro **previsto** pela compensação no último quadro, na escala do sinal normalizado (> 0 = direita
      * ou cima): o que foi descontado. `0` com a compensação desligada, sem pose do neutro ou logo depois de zerar; também
@@ -166,7 +178,10 @@ class CalibratedDirectionEstimator(
         lastRawVertical = Float.NaN
         lastNormalizedHorizontal = Float.NaN
         lastNormalizedVertical = Float.NaN
+        lastVerticalFromCalibration = Float.NaN
         lastEyesClosed = false
+        rest?.reset()
+        lastRestNanos = NONE
         resetFilters()
     }
 
@@ -187,7 +202,8 @@ class CalibratedDirectionEstimator(
         var hRaw = c.horizontal.normalize(h - (pose?.shiftHorizontal ?: 0f), minSpanH)
         var vRaw = c.vertical.normalize(v - (pose?.shiftVertical ?: 0f), minSpanV)
         lastNormalizedHorizontal = hRaw
-        lastNormalizedVertical = vRaw
+        lastNormalizedVertical = rest?.correct(vRaw) ?: vRaw
+        lastVerticalFromCalibration = vRaw
         if (closed) {
             freeze()
             return GazeSample(f.tsNanos, Direction.UNKNOWN, 0f, f.qualityFlags)
@@ -198,6 +214,13 @@ class CalibratedDirectionEstimator(
             pose.update(f, filterTs)
             hRaw = c.horizontal.normalize(h - pose.shiftHorizontal, minSpanH)
             vRaw = c.vertical.normalize(v - pose.shiftVertical, minSpanV)
+        }
+        lastVerticalFromCalibration = vRaw
+        if (rest != null) {
+            val dt = if (lastRestNanos == NONE) 0L else (f.tsNanos - lastRestNanos).coerceIn(0L, MAX_FRAME_NANOS)
+            lastRestNanos = f.tsNanos
+            if (abs(hRaw) < config.enter) rest.update(vRaw, dt)
+            vRaw = rest.correct(vRaw)
         }
         val hn: Float
         val vn: Float
@@ -298,6 +321,7 @@ class CalibratedDirectionEstimator(
         if (!f.facePresent) {
             lastNormalizedHorizontal = Float.NaN
             lastNormalizedVertical = Float.NaN
+            lastVerticalFromCalibration = Float.NaN
         }
         return GazeSample(f.tsNanos, Direction.UNKNOWN, 0f, f.qualityFlags)
     }
