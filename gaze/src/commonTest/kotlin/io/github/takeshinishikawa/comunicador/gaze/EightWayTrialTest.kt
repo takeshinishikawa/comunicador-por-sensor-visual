@@ -58,6 +58,17 @@ class EightWayTrialTest {
         assertEquals(24, EightWayTrial.score(PHONE_PORTRAIT, List(3) { low }).totalHits)
     }
 
+    /** Fora dos alvos de baixo vale a regra de antes: um sinal só não basta. Aqui 0,18 está abaixo do limite de BAIXO (0,7 × 0,28). */
+    @Test
+    fun aLowLidOnASideTargetIsNotClosed() {
+        val low = EightWay.entries.associateWith { if (it.dy < 0) sample(it, open = 0.28f) else sample(it) } +
+            (EightWay.LEFT to sample(EightWay.LEFT, open = 0.18f))
+        val s = EightWayTrial.score(PHONE_PORTRAIT, List(3) { low })
+        assertEquals(0, s.closed)
+        assertEquals(3, s.hitsAt(EightWay.LEFT))
+        assertEquals(24, s.totalHits)
+    }
+
     @Test
     fun aRoundWithoutAUsableCalibrationGivesNoHits() {
         val sameSide = round() + (EightWay.DOWN to sample(EightWay.UP, open = 0.2f, blink = 0.4f))
