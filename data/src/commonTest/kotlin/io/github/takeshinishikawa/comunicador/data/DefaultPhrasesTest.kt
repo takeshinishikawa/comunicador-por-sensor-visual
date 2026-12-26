@@ -14,15 +14,20 @@ class DefaultPhrasesTest {
     private fun all(node: PhraseNode = tree.root): List<PhraseNode> = listOf(node) + node.children.flatMap { all(it) }
 
     @Test
-    fun rootHasTheElevenTopicsOfTheSpecWithoutTheKeyboard() {
+    fun rootHasTheTwelveTopicsOfTheSpec() {
         assertEquals(
             setOf(
                 "Sim", "Não", "Dor", "Respirar", "Algo errado", "Mudar posição", "Desconforto", "Banheiro", "Espera",
-                "Sentimentos", "Chamar ajuda",
+                "Sentimentos", "Chamar ajuda", "Escrever",
             ),
             roots.map { it.label }.toSet(),
         )
-        assertEquals(11, roots.size)
+        assertEquals(12, roots.size)
+    }
+
+    @Test
+    fun onlyWriteOpensTheKeyboard() {
+        assertEquals(listOf("escrever"), all().filter { it.opensKeyboard }.map { it.id })
     }
 
     @Test
@@ -67,25 +72,22 @@ class DefaultPhrasesTest {
     }
 
     @Test
-    fun urgentTopicsTakeTwoSelectionsWhereverTheLargerGroupsGo() {
-        listOf(true, false).forEach { largerFirst ->
-            val steps = selections(roots, largerFirst)
-            listOf("dor", "respirar", "algo-errado", "ajuda").forEach { assertEquals(2, steps[it], "$it, $largerFirst") }
-        }
-        val steps = selections(roots, largerFirst = true)
-        assertEquals(setOf("sentimentos", "espera", "desconforto", "banheiro"), steps.filterValues { it > 2 }.keys)
+    fun urgentTopicsAndWritingTakeTwoSelections() {
+        val steps = selections(roots, directions = 3)
+        listOf("dor", "respirar", "algo-errado", "ajuda", "escrever").forEach { assertEquals(2, steps[it], it) }
+        assertEquals(setOf("sentimentos", "espera", "desconforto", "banheiro", "sim", "nao"), steps.filterValues { it > 2 }.keys)
+        assertEquals(setOf(2), selections(roots, directions = 4).values.toSet())
     }
 
-    /** Quantas seleções até cada item, dividindo a lista em até 3 grupos seguidos de tamanho quase igual. */
-    private fun selections(items: List<PhraseNode>, largerFirst: Boolean): Map<String, Int> {
+    /** Quantas seleções até cada item: a divisão do `DirectionNavigator`, com [directions] na raiz e 3 dentro. */
+    private fun selections(items: List<PhraseNode>, directions: Int): Map<String, Int> {
         if (items.size == 1) return mapOf(items.single().id to 0)
-        val groups = minOf(3, items.size)
-        val extra = items.size % groups
-        val sizes = List(groups) { items.size / groups + if (it < extra) 1 else 0 }.let { if (largerFirst) it else it.reversed() }
+        val groups = minOf(directions, items.size)
         var from = 0
         return buildMap {
-            sizes.forEach { size ->
-                selections(items.subList(from, from + size), largerFirst).forEach { (id, steps) -> put(id, steps + 1) }
+            repeat(groups) { i ->
+                val size = items.size / groups + if (i < items.size % groups) 1 else 0
+                selections(items.subList(from, from + size), directions = 3).forEach { (id, steps) -> put(id, steps + 1) }
                 from += size
             }
         }
