@@ -164,7 +164,11 @@ class GroupedKeyboard private constructor(
         ),
     )
 
-    private fun keys(level: Level.Keys): List<Slot> = level.group.parts.mapIndexed { i, part -> letters(SIDES[i], part) }
+    private fun keys(level: Level.Keys): List<Slot> {
+        val parts = level.group.parts
+        val sides = if (parts.size == 2) SIDES_OF_TWO else SIDES
+        return parts.mapIndexed { i, part -> letters(sides[i], part) }
+    }
 
     private fun menu(): List<Slot> = listOfNotNull(
         single(Direction.LEFT, if (text.isEmpty()) LEAVE else SPEAK),
@@ -222,6 +226,7 @@ class GroupedKeyboard private constructor(
 
         private const val SUGGESTIONS = 4
         private val SIDES = listOf(Direction.LEFT, Direction.UP, Direction.RIGHT)
+        private val SIDES_OF_TWO = listOf(Direction.LEFT, Direction.RIGHT)
 
         private fun letterItem(letter: Char) = RegionItem("$KEY$letter", letter.toString())
         private fun wordItem(word: String) = RegionItem("$WORD$word", word)

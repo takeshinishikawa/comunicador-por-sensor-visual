@@ -34,9 +34,9 @@ class GroupedKeyboardTest {
         val tree = mapOf(
             "a" to listOf(LEFT, LEFT), "b" to listOf(LEFT, UP, LEFT, LEFT), "e" to listOf(LEFT, UP, UP), "h" to listOf(LEFT, UP, RIGHT, RIGHT),
             "i" to listOf(LEFT, RIGHT, LEFT), "k" to listOf(LEFT, RIGHT, UP, UP), "m" to listOf(LEFT, RIGHT, RIGHT),
-            "n" to listOf(UP, LEFT, LEFT), "o" to listOf(UP, LEFT, UP), "q" to listOf(UP, LEFT, RIGHT, UP),
+            "n" to listOf(UP, LEFT, LEFT), "o" to listOf(UP, LEFT, UP), "q" to listOf(UP, LEFT, RIGHT, RIGHT),
             "r" to listOf(UP, UP, LEFT), "t" to listOf(UP, UP, RIGHT), "u" to listOf(UP, RIGHT, LEFT),
-            "v" to listOf(UP, RIGHT, UP, LEFT), "z" to listOf(UP, RIGHT, RIGHT, RIGHT),
+            "v" to listOf(UP, RIGHT, UP, LEFT), "w" to listOf(UP, RIGHT, UP, RIGHT), "z" to listOf(UP, RIGHT, RIGHT, RIGHT),
         )
         tree.forEach { (letter, path) ->
             val typed = empty.look(*path.toTypedArray())
