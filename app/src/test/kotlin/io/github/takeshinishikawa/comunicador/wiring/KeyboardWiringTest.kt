@@ -33,7 +33,7 @@ class KeyboardWiringTest {
     private class SlowWords(private val inner: FakeLearnedWordsRepository, private val wait: Long) : LearnedWordsRepository {
         var failure: (() -> Throwable)? = null
 
-        override suspend fun load(): LearnedWords {
+        override suspend fun load(): LearnedWords? {
             if (wait < 0) awaitCancellation()
             failure?.let { throw it() }
             return inner.load().also { delay(wait) }
@@ -96,6 +96,42 @@ class KeyboardWiringTest {
             assertEquals(0, words.saves, "gravar antes de ler apagaria o que já se sabia")
             pass(8_000)
             assertEquals(mapOf("violão" to 7, "dor" to 1), words.stored.words)
+        }
+    }
+
+    @Test
+    fun aDiskThatFailsOnceDoesNotEraseWhatWasTaught() {
+        val words = FakeLearnedWordsRepository(LearnedWords(mapOf("violão" to 7), mapOf(LearnedWords.START to mapOf("violão" to 7))))
+        words.failReads = true
+        appTest(words = words) {
+            open()
+            app.act(UiAction.OpenKeyboard)
+            type("dor")
+            speak()
+            assertEquals(0, words.saves, "não deu para ler: gravar apagaria o que já se sabia")
+            words.failReads = false
+            type("dor")
+            speak()
+            assertEquals(mapOf("violão" to 7, "dor" to 2), words.stored.words)
+            type("dor")
+            speak()
+            assertEquals(mapOf("violão" to 7, "dor" to 3), words.stored.words, "o que se leu só soma uma vez")
+        }
+    }
+
+    @Test
+    fun forgettingWithADiskThatDoesNotReadLearnsAgainFromNothing() {
+        val words = FakeLearnedWordsRepository(LearnedWords(mapOf("violão" to 7), mapOf(LearnedWords.START to mapOf("violão" to 7))))
+        words.failReads = true
+        appTest(words = words) {
+            open()
+            app.act(UiAction.ForgetWords)
+            pass(100)
+            words.failReads = false
+            app.act(UiAction.OpenKeyboard)
+            type("dor")
+            speak()
+            assertEquals(mapOf("dor" to 1), words.stored.words)
         }
     }
 
