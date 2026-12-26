@@ -415,6 +415,13 @@ class LookTestProtocolTest {
     }
 
     @Test
+    fun aPhoneHeldStillInTheHandIsNotTakenAsReturnedRightAway() {
+        val h = Harness() // já parado ao lado desde o fim da fala
+        h.startTo(Step.MOVED)
+        assertTrue(assertNotNull(h.stepMillis[Step.RETURN]) / 1_000 in 3_500L..4_500L, "${h.stepMillis}")
+    }
+
+    @Test
     fun aPhoneThatNeverLeavesThePlaceIsMeasuredAsItIsAfterTheLimit() {
         val h = Harness(aside = 0.0)
         val r = h.finish()

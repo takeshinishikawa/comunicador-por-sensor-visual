@@ -130,6 +130,8 @@ class LookTestProtocol(
         val maxHandTurns: Int = 2,
         /** Celular parado, já ao lado, antes dos 12 alvos; e o limite dessa espera (sem rosto, avisa e espera mais uma vez). */
         val settleMillis: Long = 1_500L,
+        /** Mínimo depois do pedido de devolver: um celular parado na mão, já ao lado, pareceria no suporte. */
+        val minReturnMillis: Long = 3_500L,
         val maxSettleMillis: Long = 10_000L,
         val gapAfterSpeechMillis: Long = 200L,
         /** Rosto visível, em retrato, antes de colher. */
@@ -146,7 +148,7 @@ class LookTestProtocol(
     ) {
         init {
             require(maxConsecutiveSkips >= 1 && maxHandTurns >= 0) { "parâmetros inválidos" }
-            require(handMillis in 1..handMaxMillis && settleMillis in 1..maxSettleMillis) { "tempos inválidos" }
+            require(handMillis in 1..handMaxMillis && settleMillis in 1..maxSettleMillis && minReturnMillis in 0..maxSettleMillis) { "tempos inválidos" }
         }
     }
 
@@ -313,7 +315,10 @@ class LookTestProtocol(
         poll(f)
         val w = watcher
         when {
-            step == Step.RETURN && !speaking && afterSpeech == null && w != null -> if (w.update(f, now)) startMoved(settled = true)
+            step == Step.RETURN && !speaking && afterSpeech == null && w != null -> {
+                val settled = w.update(f, now) // sempre, para não perder o que se moveu antes do mínimo
+                if (settled && now - settleSinceNanos >= config.minReturnMillis * MILLI) startMoved(settled = true)
+            }
             !collecting -> Unit
             step == Step.HAND -> onHandFrame(f)
             else -> onPointFrame(f)
