@@ -39,7 +39,7 @@ afterProject { p ->
     lib('commonMainImplementation', 'com.microsoft.onnxruntime:onnxruntime-android:1.28.0')
     if (p.rootProject.findProject(':lab:f0')) mod('commonMainImplementation', ':lab:f0')
   }
-  if (p.path in [':data', ':safety'])
+  if (p.path in [':data', ':safety', ':communication'])
     mod('commonMainImplementation', p.rootProject.findProject(':vision') ? ':vision' : ':gaze')
   if (p.path == ':ui:designsystem') mod('commonMainImplementation', ':interaction')
   if (p.path == ':ui:screens') mod('commonMainImplementation', ':data')
@@ -51,6 +51,7 @@ EOF
   local tracker=":gaze"; grep -qF "Android SDK não encontrado" <<<"$out" || tracker=":vision"
   expect ":data com o rastreio" ":data: 'commonMainImplementation' depende de $tracker: fora da lista permitida (permitidos: :core)"
   expect ":safety com o rastreio" ":safety: 'commonMainImplementation' depende de $tracker: fora da lista permitida (permitidos: :core)"
+  expect ":communication com o rastreio" ":communication: 'commonMainImplementation' depende de $tracker: fora da lista permitida (permitidos: :core)"
   expect "módulo novo sem linha na lista" ":novo: módulo sem linha na lista permitida"
   expect ":core:testing em configuração que não é de teste" ":gaze: 'commonMainImplementation' depende de :core:testing: fixtures de teste só em"
   expect "dependência de :tools:*" ":gaze: 'commonTestImplementation' depende de :tools:replay: ferramentas (:tools:*) ficam fora"

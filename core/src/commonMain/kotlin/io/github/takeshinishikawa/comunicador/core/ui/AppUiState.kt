@@ -6,7 +6,7 @@ import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 
 /** Tela à mostra. A navegação é só [AppUiState.screen]. */
-enum class AppScreen { CALIBRATION, PHRASES, QUICK_PANEL, PAUSE, PACE }
+enum class AppScreen { CALIBRATION, PHRASES, QUICK_PANEL, PAUSE, PACE, KEYBOARD }
 
 /** Região da tela escolhida ao olhar para [direction], com os itens que ela agrupa. @property title vazio = grupo sem nome. */
 data class Region(val direction: Direction, val title: String, val items: List<RegionItem>) {
@@ -55,6 +55,9 @@ data class CalibrationUi(
     }
 }
 
+/** Texto que a pessoa está escrevendo. @property spoken `true` = já foi falado; a próxima letra ou palavra começa outro. */
+data class Draft(val text: String, val spoken: Boolean)
+
 /**
  * Tudo que as telas mostram. Imutável e sem Compose; quem produz é `:interaction`, as telas só desenham.
  *
@@ -63,6 +66,7 @@ data class CalibrationUi(
  * @property highlightText texto grande para o cuidador ler quando a voz falha.
  * @property breadcrumb nomes dos itens abertos, da raiz ao atual. Vazio na raiz **e** num pedaço de lista dividida, que não tem nome.
  * @property calibration só em [AppScreen.CALIBRATION].
+ * @property draft só em [AppScreen.KEYBOARD].
  */
 data class AppUiState(
     val screen: AppScreen,
@@ -76,6 +80,7 @@ data class AppUiState(
     val breadcrumb: List<String> = emptyList(),
     val settings: AppSettings = AppSettings(),
     val calibration: CalibrationUi? = null,
+    val draft: Draft? = null,
 )
 
 internal fun requireSide(direction: Direction) =

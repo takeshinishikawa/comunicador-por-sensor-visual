@@ -1,0 +1,246 @@
+# Frases do dia a dia, escritas do zero para este projeto (MIT). Ensinam a ordem das palavras que o corpus, mais formal, não tem.
+bom dia
+boa tarde
+boa noite
+oi tudo bem
+tudo bem com você
+muito obrigado
+muito obrigada
+por favor
+com licença
+eu te amo
+eu amo você
+a gente se fala depois
+a gente pode conversar
+a gente vai sair hoje
+você pode me ajudar
+você pode repetir
+você pode falar mais alto
+você pode falar mais baixo
+você está bem
+você já comeu
+você vem amanhã
+você viu meu celular
+me ajuda por favor
+me dá um copo de água
+me dá um abraço
+me dá o remédio
+me vira para o lado
+me levanta um pouco
+me deixa descansar
+me espera
+eu quero água
+eu quero comer
+eu quero descansar
+eu quero ir ao banheiro
+eu quero sair da cama
+eu quero sentar na cadeira
+eu quero deitar
+eu quero trocar de roupa
+eu quero tomar café
+eu quero assistir televisão
+eu quero ver minha família
+eu quero ver minha filha
+eu quero ver meu filho
+eu quero falar com você
+eu quero falar com minha esposa
+eu quero falar com meu marido
+eu quero ficar em casa
+eu quero ir embora
+eu não quero
+eu não quero comer agora
+eu não quero mais
+eu não sei
+eu não entendi
+eu não gosto disso
+eu não estou bem
+eu não aguento mais
+eu não consigo respirar direito
+eu preciso de ajuda
+eu preciso ir ao banheiro
+eu preciso trocar a fralda
+eu preciso mudar de posição
+eu preciso descansar um pouco
+eu preciso do meu remédio
+eu estou bem
+eu estou com dor
+eu estou com muita dor nas costas
+eu estou com dor de cabeça
+eu estou com dor de barriga
+eu estou com fome
+eu estou com sede
+eu estou com frio
+eu estou com calor
+eu estou com sono
+eu estou com medo
+eu estou com falta de ar
+eu estou com vontade de fazer xixi
+eu estou com a boca seca
+eu estou com raiva
+eu estou cansada
+eu estou triste hoje
+eu estou melhor
+eu estou pior
+eu estou pensando
+eu estou escrevendo espera
+eu tenho uma pergunta
+eu tenho consulta amanhã
+eu gosto de você
+eu gosto de música
+eu gostei muito
+eu acho que sim
+eu acho que não
+eu já sei
+eu vou dormir
+eu vou escrever
+eu vou pensar
+eu sinto muito
+eu senti sua falta
+está doendo muito
+está doendo aqui
+está muito quente
+está muito alto
+está coçando
+está tudo bem
+está bom assim
+está na hora do remédio
+está na hora do banho
+minhas costas estão doendo
+minha mão está gelada
+minha cabeça está doendo
+meu pé está inchado
+meu nariz está entupido
+meu travesseiro está torto
+o travesseiro está baixo
+a máscara está apertada
+a máscara está machucando
+a luz está forte
+a cama está molhada
+abaixa o volume
+aumenta o volume
+muda de canal
+troca o canal
+liga o ventilador
+desliga o ventilador
+liga o ar condicionado
+desliga a televisão
+acende a luz
+abre a porta
+fecha a janela
+coloca uma música
+coloca o cobertor
+tira o cobertor
+coloca meus óculos
+limpa meu rosto
+limpa minha boca
+coça minha cabeça
+coça meu nariz
+levanta a cama
+abaixa a cama
+levanta meu braço
+estica minha perna
+vira para o outro lado
+mais para cima
+mais para baixo
+mais para o lado
+um pouco mais
+só mais um pouco
+pode parar
+pode ser
+agora não
+depois eu falo
+que dia é hoje
+que bom te ver
+que saudade
+quem chegou
+quem vem hoje
+quem ligou
+onde você está
+onde está meu celular
+onde dói
+quando você vem
+quando vem a visita
+quando chega o médico
+quanto tempo falta
+quanto custa
+como você está
+como foi a consulta
+como está o tempo
+por que você está triste
+por que não me contou
+o que aconteceu
+o que você acha
+o que tem para comer
+o que vamos fazer hoje
+o que ele disse
+o que está passando na televisão
+vem aqui
+vem cá
+fica comigo
+fala comigo
+não é isso
+não foi isso que eu disse
+não precisa
+não se preocupa
+não faz isso
+não me deixa sozinho
+não me deixa sozinha
+isso está errado
+isso me incomoda
+isso mesmo
+isso é importante
+deixa eu falar
+deixa eu escrever
+deixa a porta aberta
+quero um beijo
+quero um abraço
+quero paz
+quero silêncio
+quero tomar água
+quero tomar suco
+quero tomar sol
+quero lavar o cabelo
+quero escovar os dentes
+quero fazer a barba
+quero cortar as unhas
+quero cortar o cabelo
+quero ler um livro
+quero ouvir as notícias
+quero ligar para minha mãe
+quero passear na rua
+quero ficar com você
+quero saber a verdade
+quero ver as fotos
+quero mandar uma mensagem
+quero mudar de quarto
+quero voltar para casa
+preciso de um médico
+preciso falar com o médico
+preciso ir ao hospital
+preciso de silêncio
+preciso de aspiração
+preciso carregar o celular
+chama o médico
+chama minha esposa
+chama meu filho
+chama alguém
+até amanhã
+até logo
+feliz aniversário
+feliz ano novo
+parabéns
+boa sorte
+fica com deus
+graças a deus
+vai com calma
+vamos dormir
+vamos conversar
+vamos jogar
+tudo certo
+tudo errado
+já vou
+já terminei
+já chega
+ainda não
+ainda está doendo
+ainda estou com fome

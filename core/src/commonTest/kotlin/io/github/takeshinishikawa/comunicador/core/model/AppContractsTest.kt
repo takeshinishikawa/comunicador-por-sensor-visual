@@ -22,6 +22,32 @@ class AppContractsTest {
     }
 
     @Test
+    fun keyboardLeafNeitherSpeaksNorGroups() {
+        assertTrue(PhraseNode("escrever", "Escrever", opensKeyboard = true).isLeaf)
+        fails { PhraseNode("e", "Escrever", spoken = "x", opensKeyboard = true) }
+        fails { PhraseNode("e", "Escrever", children = listOf(leaf("a")), opensKeyboard = true) }
+    }
+
+    @Test
+    fun learnedWordsHaveLimitsAndNeverShowTheirContent() {
+        val full = LearnedWords(
+            (1..LearnedWords.MAX_WORDS).associate { "segredo$it" to 1 },
+            mapOf(LearnedWords.START to (1..LearnedWords.MAX_PAIRS).associate { "segredo$it" to 1 }),
+        )
+        val texts = listOf(
+            full.toString(),
+            fails { full.copy(words = full.words + ("segredo" to 1)) },
+            fails { full.copy(pairs = full.pairs + ("segredo" to mapOf("segredo" to 1))) },
+            fails { LearnedWords(mapOf("segredo" to 0)) },
+            fails { LearnedWords(mapOf(" " to 1)) },
+            fails { LearnedWords(pairs = mapOf("segredo" to emptyMap())) },
+            fails { LearnedWords(pairs = mapOf("segredo" to mapOf("segredo" to -1))) },
+        )
+        texts.forEach { assertFalse("segredo" in it, "vazou conteúdo") }
+        assertTrue(LearnedWords().isEmpty)
+    }
+
+    @Test
     fun levelHoldsAtMostTwelveItems() {
         PhraseNode("g", "Grupo", children = List(12) { leaf("f$it") })
         fails { PhraseNode("g", "Grupo", children = List(13) { leaf("f$it") }) }

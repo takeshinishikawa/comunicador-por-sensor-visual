@@ -135,6 +135,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
             UiAction.StartCalibration -> effects += AppEffect.StartCalibration
             UiAction.CancelCalibration -> if (screen == AppScreen.CALIBRATION) goTo(AppScreen.PHRASES) else effects += AppEffect.CancelCalibration
             is UiAction.RedoTarget -> effects += AppEffect.RedoTarget(action.direction)
+            UiAction.OpenKeyboard, UiAction.ForgetWords -> Unit // TK-165
         }
         if (speaking != null && speakingSince == null) speakingSince = nowNanos
     }
@@ -281,7 +282,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
                 null -> Unit
             }
             AppScreen.PAUSE -> if (direction == Direction.RIGHT) goTo(AppScreen.PHRASES)
-            AppScreen.CALIBRATION, AppScreen.PACE -> Unit
+            AppScreen.CALIBRATION, AppScreen.PACE, AppScreen.KEYBOARD -> Unit
         }
     }
 
@@ -307,6 +308,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
 
     private fun speakPhrase(phrase: PhraseNode) {
         navigator = navigator.root()
+        if (phrase.opensKeyboard) return // TK-165: abrir o teclado
         speak(checkNotNull(phrase.spoken), phrase.alertCaregiver && !phrase.ringsBell)
         if (phrase.ringsBell) effects += AppEffect.RingBell // a revisão de saúde pede a campainha em "Chamar ajuda"
     }
@@ -362,7 +364,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
                 }
             }
             AppScreen.PAUSE -> listOf(region(Direction.RIGHT, ITEM_RESUME, "Retomar"))
-            AppScreen.CALIBRATION, AppScreen.PACE -> emptyList()
+            AppScreen.CALIBRATION, AppScreen.PACE, AppScreen.KEYBOARD -> emptyList()
         }
         val dwell = settings.dwellMillis
         dwellBySide = when {

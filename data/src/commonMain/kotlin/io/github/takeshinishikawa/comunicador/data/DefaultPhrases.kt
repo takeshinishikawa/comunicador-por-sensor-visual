@@ -16,10 +16,10 @@ class DefaultPhraseRepository : PhraseRepository {
  * Frases padrão (RF-16, revisão de saúde §4), ainda **sem** o parecer de fonoaudiologia (RS-10). Linguagem adulta e neutra em
  * gênero ("Agradeço", "a sós"), porque a flexão ainda não existe.
  *
- * **Ordem da raiz:** o olhar divide a lista em três grupos seguidos e quase iguais (11 = 4 + 4 + 3). Quem cai num grupo
- * de 3 sai em 2 seleções; num grupo de 4, dois itens saem em 2 e dois em 3. Dor, Respirar, Algo errado e Chamar ajuda
- * estão nas posições de 2 seleções tanto se os grupos maiores vierem primeiro quanto se vierem por último; Sim e Não, se
- * vierem primeiro. Ao mudar a ordem ou a quantidade, veja `DefaultPhrasesTest`.
+ * **Ordem da raiz:** com três direções, o olhar divide a lista em três grupos seguidos de 4, e cada um em 2 + 1 + 1 (os
+ * maiores primeiro, como o `DirectionNavigator`): os dois primeiros itens de cada grupo saem em 3 seleções e os dois
+ * últimos, em 2. Dor, Respirar, Algo errado, Chamar ajuda e Escrever estão entre os últimos. Sim e Não ficam em 3 porque
+ * também estão no Painel rápido. Ao mudar a ordem ou a quantidade, veja `DefaultPhrasesTest`.
  */
 object DefaultPhrases {
     val TREE: PhraseTree = PhraseTree(
@@ -85,9 +85,10 @@ object DefaultPhrases {
                 ),
                 PhraseNode("posicao", "Mudar posição", "Quero mudar de posição."),
                 PhraseNode("algo-errado", "Algo errado", "Tem alguma coisa errada. Venha aqui.", alertCaregiver = true),
-                PhraseNode("ajuda", "Chamar ajuda", "Preciso de ajuda. Venha aqui.", alertCaregiver = true, ringsBell = true),
                 PhraseNode("sim", "Sim", "Sim."),
                 PhraseNode("nao", "Não", "Não."),
+                PhraseNode("escrever", "Escrever", opensKeyboard = true),
+                PhraseNode("ajuda", "Chamar ajuda", "Preciso de ajuda. Venha aqui.", alertCaregiver = true, ringsBell = true),
             ),
         ),
     )

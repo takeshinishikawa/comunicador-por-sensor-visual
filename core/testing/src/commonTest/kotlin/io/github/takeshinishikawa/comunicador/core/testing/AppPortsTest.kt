@@ -4,10 +4,16 @@ import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.BellPhase
 import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.LearnedWords
 import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import io.github.takeshinishikawa.comunicador.core.port.BellPort
 import io.github.takeshinishikawa.comunicador.core.port.BellSessionStore
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
+import io.github.takeshinishikawa.comunicador.core.port.KeyCommand
+import io.github.takeshinishikawa.comunicador.core.port.KeyStep
+import io.github.takeshinishikawa.comunicador.core.port.Keyboard
+import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
 import io.github.takeshinishikawa.comunicador.core.port.SettingsRepository
 import kotlinx.coroutines.test.runTest
@@ -49,6 +55,53 @@ class AppPortsTest {
         fake.unreadable = false
         port.clearAll()
         assertNull(port.load(portrait))
+    }
+
+    @Test
+    fun learnedWordsRepositoryKeepsTheLastSaveAndForgets() = runTest {
+        val fake = FakeLearnedWordsRepository()
+        val port: LearnedWordsRepository = fake
+        assertEquals(LearnedWords(), port.load())
+        val words = LearnedWords(mapOf("sol" to 2), mapOf(LearnedWords.START to mapOf("sol" to 2)))
+        port.save(words)
+        assertEquals(words, port.load())
+        assertEquals(1, fake.saves)
+        fake.failReads = true
+        assertNull(port.load())
+        fake.failReads = false
+        port.clear()
+        assertEquals(LearnedWords(), port.load())
+    }
+
+    @Test
+    fun keyboardWritesSpeaksAndStartsOver() {
+        var keyboard: Keyboard = FakeKeyboard()
+        fun look(vararg sides: Direction): KeyStep {
+            var step: KeyStep? = null
+            sides.forEach { side -> step = checkNotNull(keyboard.choose(side)).also { keyboard = it.keyboard } }
+            return checkNotNull(step)
+        }
+        assertNull(keyboard.choose(Direction.CENTER))
+        assertEquals(KeyCommand.Leave, look(Direction.DOWN, Direction.LEFT).command)
+        look(Direction.LEFT, Direction.UP) // b
+        look(Direction.RIGHT) // sol
+        look(Direction.UP)
+        assertEquals(false, keyboard.isRoot)
+        look(Direction.DOWN)
+        assertEquals(KeyCommand.Speak("bsol"), look(Direction.DOWN, Direction.LEFT).command)
+        assertEquals(true, keyboard.isRoot)
+        keyboard = keyboard.markSpoken()
+        assertEquals(KeyCommand.Speak("bsol"), look(Direction.DOWN, Direction.LEFT).command) // repete
+        val edited = checkNotNull(keyboard.touch(FakeKeyboard.ITEM_DELETE)).keyboard
+        assertEquals("bso" to false, edited.text to edited.spoken)
+        look(Direction.UP, Direction.LEFT)
+        assertEquals("n" to false, keyboard.text to keyboard.spoken)
+        assertNull(keyboard.touch("dor"))
+        // Todo item à mostra responde ao toque.
+        FakeKeyboard.Level.entries.forEach { level ->
+            val shown = FakeKeyboard("a", level = level)
+            shown.regions.flatMap { it.items }.forEach { checkNotNull(shown.touch(it.id)) }
+        }
     }
 
     @Test
