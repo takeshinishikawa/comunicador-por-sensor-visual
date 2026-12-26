@@ -55,8 +55,12 @@ class HomographyTest {
         }
         assertNull(Homography.fit(line(0f), screen))
         assertNull(Homography.fit(line(0.0005f), screen)) // quase colineares
-        // Nuvem larga, mas só três pontos diferentes: não há como tirar 8 números deles.
-        assertNull(Homography.fit(List(9) { sample(nine[listOf(1, 3, 6)[it % 3]]) }, screen))
+        // Nuvem larga, mas só três pontos diferentes, a menos de um tremor ínfimo: não há como tirar 8 números deles.
+        val three = List(9) { i ->
+            val s = sample(nine[listOf(1, 3, 6)[i % 3]])
+            s.withIris(s.median(GridSignals.H_IRIS) + 1e-6f * (i / 3), s.median(GridSignals.V_IRIS) - 1e-6f * (i / 3 * i % 4))
+        }
+        assertNull(Homography.fit(three, screen))
         assertNull(Homography.fit(nine.take(7).map(::sample), screen))
         assertNull(Homography.fit(nine.map(::sample).drop(1) + GridPointSample(nine[0], FloatArray(4) { Float.NaN }, 0), screen))
     }
