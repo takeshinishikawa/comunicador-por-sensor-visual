@@ -60,11 +60,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        graph.onVisible(true, hasCamera()) // relê a permissão: ela pode ter mudado nos ajustes
+        graph.onVisible(this, true, hasCamera()) // relê a permissão: ela pode ter mudado nos ajustes
     }
 
     override fun onStop() {
-        graph.onVisible(false, hasCamera())
+        graph.onVisible(this, false, hasCamera())
         super.onStop()
     }
 

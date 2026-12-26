@@ -122,6 +122,7 @@ class AppController(
         visible.value = isVisible
         guarded {
             tracking.onForeground(isVisible)
+            if (isVisible && estimator == null) key?.let(::load)
             if (!isVisible) guide.cancel()
             publishCalibration()
             refreshAvailability()
@@ -212,20 +213,36 @@ class AppController(
         use(calibration)
         if (calibration != null) return
         ready = false
+        load(new)
+    }
+
+    /**
+     * Procura a calibração gravada de [new], mais de uma vez: o disco lento ou com erro responde como se não houvesse, e quem
+     * só usa o olhar não consegue pedir de novo. Da segunda vez em diante a tela já convida a calibrar.
+     */
+    private fun load(new: CalibrationKey) {
+        loading?.cancel()
         loading = scope.launch {
-            val stored = try {
-                withTimeoutOrNull(LOAD_LIMIT_MILLIS) { calibrations.load(new) }?.let(DirectionCalibrationCodec::decode)
-            } catch (e: Exception) {
-                currentCoroutineContext().ensureActive()
-                log.event(EventCode.APP_ERROR)
-                null // como se não houvesse: a tela convida a calibrar
+            for (wait in LOAD_WAITS_MILLIS) {
+                delay(wait)
+                val stored = read(new)
+                if (key != new || estimator != null) return@launch // girou ou calibrou enquanto o disco respondia
+                if (stored != null) known[new] = stored
+                if (stored != null || !ready) use(stored)
+                refreshAvailability()
+                if (stored != null) return@launch
             }
-            if (key != new || ready) return@launch // girou ou calibrou enquanto o disco respondia
-            if (stored != null) known[new] = stored
-            use(stored)
-            refreshAvailability()
         }
     }
+
+    private suspend fun read(new: CalibrationKey): DirectionCalibration? =
+        try {
+            withTimeoutOrNull(LOAD_LIMIT_MILLIS) { calibrations.load(new) }?.let(DirectionCalibrationCodec::decode)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            log.event(EventCode.APP_ERROR)
+            null
+        }
 
     private fun use(calibration: DirectionCalibration?) {
         ready = true
@@ -363,6 +380,7 @@ class AppController(
         const val TICK_MILLIS = 200L
         const val MEASURE_TICKS = 5
         const val LOAD_LIMIT_MILLIS = 3_000L
+        val LOAD_WAITS_MILLIS = longArrayOf(0L, 3_000L, 10_000L, 30_000L)
         const val ROTATION_SETTLE_MILLIS = 500L
 
         /** Onde o olhar escolhe algo: na calibração e no Ritmo ele não comanda, e contar diluiria a taxa. */

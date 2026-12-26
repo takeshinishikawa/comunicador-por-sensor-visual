@@ -48,6 +48,11 @@ class FakeCamera(private val clock: Clock) : CameraPort {
     override var isFailing = false
     override var frameSize: Pair<Int, Int>? = null
 
+    /** As próximas aberturas, uma a uma; depois delas, a câmera funciona. */
+    val openings = ArrayDeque<Opening>()
+
+    enum class Opening { FAILS, MUTE, GOOD }
+
     var opened = 0
     var alive = 0
     var mostAlive = 0
@@ -57,7 +62,10 @@ class FakeCamera(private val clock: Clock) : CameraPort {
         alive++
         mostAlive = maxOf(mostAlive, alive)
         try {
+            val opening = openings.removeFirstOrNull()
             broken?.let { throw it() }
+            if (opening == Opening.FAILS) throw IllegalStateException()
+            if (opening == Opening.MUTE) awaitCancellation()
             delay(400)
             while (true) {
                 delay(33)
@@ -137,8 +145,12 @@ class FakeDisk : CalibrationRepository {
     var failure: (() -> Throwable)? = null
     var hangs = false
 
+    /** Quanto demora cada leitura. */
+    var delayMillis = 0L
+
     override suspend fun load(key: CalibrationKey): StoredCalibration? {
         if (hangs) awaitCancellation()
+        delay(delayMillis)
         failure?.let { throw it() }
         return stored[key]
     }

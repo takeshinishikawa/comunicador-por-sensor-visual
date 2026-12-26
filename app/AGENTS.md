@@ -10,6 +10,8 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 | `wiring/AppController` | liga quadros, toque, tempo, voz, campainha e disco à `TalkSession`; dono da calibração da posição atual |
 | `wiring/TrackingController` | uma coleta da câmera só com o app à frente e permissão; estados e novas tentativas espaçadas |
 | `wiring/VoiceDesk` | quem fala agora: a frase da pessoa ganha da orientação |
+| `wiring/VoiceChain` | voz do sistema → texto e bipe; refaz o motor que morreu e mantém cada motor na thread dele |
+| `wiring/VisibleScreens` | app à frente = alguma Activity à frente, em qualquer ordem de `onStart`/`onStop` |
 | `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM; vertical a partir do centro calibrado e do refeito em repouso); convites da abertura e textos da medição |
 | `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo |
 | `AndroidCamera`, `AndroidVoice` | câmera (`:vision`) e voz do sistema (`:voice`) atrás de `CameraPort` e `VoiceOutput` |
@@ -30,5 +32,5 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 
 ## Como testar
 `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
-disco de mentira, com estimador, roteiro e sessão de verdade. `MainActivityTest` abre a Activity e o `AppGraph` reais no
+disco de mentira, com estimador, roteiro e sessão de verdade. `VoiceChainTest`: motor de voz que morre, trava e volta. `MainActivityTest` abre a Activity e o `AppGraph` reais no
 Robolectric, onde câmera, voz e áudio falham; `ManifestTest` confere permissões e backup no manifesto mesclado.

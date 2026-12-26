@@ -14,7 +14,8 @@ import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
  * - **Toda espera tem limite:** fala que não termina, rosto ou quadros que não vêm, e o roteiro inteiro. Quando estoura,
  *   termina numa falha com motivo, que some sozinha: ninguém fica preso nesta tela.
  * - **Lado fraco** é refeito sozinho uma vez. Se sobrar só o de baixo, a calibração já vale ([Output.calibrated]) e a tela
- *   oferece refazer por [Config.choiceMillis]; outro lado fraco é falha, e o que valia antes continua valendo.
+ *   oferece refazer por [Config.choiceMillis]; outro lado fraco é falha, e o que valia antes continua valendo. Estourar um
+ *   limite enquanto só o de baixo é refeito dá no mesmo que ele sair fraco de novo: a coleta já completa não se perde.
  * - **Duas bases de tempo:** `nowNanos` é o `Clock`; a coleta anda pelo `tsNanos` dos quadros.
  *
  * Uma thread por vez. Quem usa chama [start] de novo (ou [rotated]) quando a tela gira.
@@ -136,7 +137,7 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
             Phase.CHOOSING -> if (inPhase >= config.choiceMillis) close()
             Phase.FAILED -> if (inPhase >= config.failureMillis) close()
             else -> if ((nowNanos - startedAt) / NANOS_PER_MILLI >= config.totalLimitMillis) {
-                fail("Demorou demais. Confira a luz e a posição do celular.", nowNanos)
+                giveUp("Demorou demais. Confira a luz e a posição do celular.", nowNanos)
                 return
             }
         }
@@ -152,7 +153,7 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
             }
             Phase.WAITING_FACE -> when {
                 seesFace(nowNanos) -> if (hinted) prompt(nowNanos) else beginTarget(nowNanos)
-                inPhase >= config.faceLimitMillis -> fail(
+                inPhase >= config.faceLimitMillis -> giveUp(
                     if (since(lastFrameAt, nowNanos) < config.frameGapMillis) "Não vi o rosto. Fique de frente para a câmera."
                     else "A câmera não mandou imagem.",
                     nowNanos,
@@ -241,21 +242,30 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
                 collector.redo(again)
                 prompt(nowNanos, "De novo.")
             }
-            weak == setOf(Direction.DOWN) -> {
-                phase = Phase.CHOOSING
-                phaseAt = nowNanos
-                output.beep(Beep.FINISHED)
-                output.calibrated(calibration)
-                tell("Pronto, mas olhar para baixo ficou fraco.")
-                ui = CalibrationUi(
-                    step = null,
-                    message = "Já dá para usar, mas olhar para baixo ficou fraco: o que estiver embaixo pode precisar do toque. " +
-                        "Refaça esse lado, ou espere e as frases abrem sozinhas.",
-                    weakSides = weak,
-                )
-            }
+            weak == ONLY_DOWN -> acceptWithoutDown(calibration, nowNanos)
             else -> fail("Alguns lados ficaram fracos. Olhe bem para a borda da tela.", weak, nowNanos)
         }
+    }
+
+    private fun acceptWithoutDown(calibration: DirectionCalibration, nowNanos: Long) {
+        phase = Phase.CHOOSING
+        phaseAt = nowNanos
+        output.beep(Beep.FINISHED)
+        output.calibrated(calibration)
+        tell("Pronto, mas olhar para baixo ficou fraco.")
+        ui = CalibrationUi(
+            step = null,
+            message = "Já dá para usar, mas olhar para baixo ficou fraco: o que estiver embaixo pode precisar do toque. " +
+                "Refaça esse lado, ou espere e as frases abrem sozinhas.",
+            weakSides = ONLY_DOWN,
+        )
+    }
+
+    /** Um limite estourou no meio desta coleta. Se ela já tinha terminado e só faltava melhorar o lado de baixo, vale. */
+    private fun giveUp(message: String, nowNanos: Long) {
+        val collected = collector.result
+        if (collected != null && collected.weakSides(config.collector.estimator) == ONLY_DOWN) acceptWithoutDown(collected, nowNanos)
+        else fail(message, nowNanos)
     }
 
     private fun fail(message: String, weakSides: Set<Direction>, nowNanos: Long) {
@@ -282,6 +292,7 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
         const val NANOS_PER_MILLI = 1_000_000L
         const val FRESH_FACE_MILLIS = 500L
         const val MAX_AUTO_REDO = 2
+        val ONLY_DOWN = setOf(Direction.DOWN)
 
         fun instruction(target: Direction): String = when (target) {
             Direction.UP -> "Olhe para cima."
