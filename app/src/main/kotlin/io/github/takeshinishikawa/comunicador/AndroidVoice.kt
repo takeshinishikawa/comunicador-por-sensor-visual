@@ -6,53 +6,52 @@ import android.media.ToneGenerator
 import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.safety.AttentionSound
-import io.github.takeshinishikawa.comunicador.voice.EngineKind
-import io.github.takeshinishikawa.comunicador.voice.SpeechOrchestrator
+import io.github.takeshinishikawa.comunicador.voice.SpeechEngine
 import io.github.takeshinishikawa.comunicador.voice.SystemTtsEngine
 import io.github.takeshinishikawa.comunicador.voice.TextBeepEngine
 import io.github.takeshinishikawa.comunicador.wiring.Beep
+import io.github.takeshinishikawa.comunicador.wiring.SystemVoice
+import io.github.takeshinishikawa.comunicador.wiring.VoiceChain
 import io.github.takeshinishikawa.comunicador.wiring.VoiceOutput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
- * Voz do sistema em português **offline** e, sem ela, bipe (o texto quem mostra é a tela). O motor é criado e chamado fora da
- * thread da tela: um serviço de voz travado prende só a fala.
+ * Voz do sistema em português **offline** e, sem ela, bipe (o texto quem mostra é a tela). Quem refaz a voz que morreu e a
+ * mantém longe da thread da tela é [VoiceChain].
  */
 class AndroidVoice(
-    private val context: Context,
-    private val clock: Clock,
-    private val log: SafeLog,
+    context: Context,
+    clock: Clock,
+    log: SafeLog,
     private val scope: CoroutineScope,
 ) : VoiceOutput {
-    private class Chain(val system: SystemTtsEngine?, val speech: SpeechOrchestrator)
-
-    // Uma tarefa por vez em cada um. Os bipes têm o seu para não esperar uma voz travada.
-    private val voiceWorker = Dispatchers.Default.limitedParallelism(1)
+    // Os bipes têm a sua thread para não esperar uma voz travada.
     private val toneWorker = Dispatchers.Default.limitedParallelism(1)
-    private val creating = Mutex()
-    private var chain: Chain? = null
     private var tones: ToneGenerator? = null
 
-    /** Prepara a voz; sem voz utilizável, procura de novo: a pessoa pode ter acabado de instalar uma. Chame ao abrir. */
-    suspend fun refresh(): Unit = withContext(voiceWorker) {
-        creating.withLock {
-            val old = chain
-            if (old?.system?.awaitReady() == true) return@withLock
-            chain = create()
-            old?.system?.close()
-        }
+    private val chain = VoiceChain(
+        create = { SystemTts(SystemTtsEngine(context)) },
+        lastResort = TextBeepEngine(show = {}),
+        clock = clock,
+        log = log,
+        scope = scope,
+        lane = Dispatchers.Default.limitedParallelism(1),
+        // IO, e não Default: uma thread presa num serviço de voz travado não faz falta ao resto do app.
+        newWorker = { Dispatchers.IO.limitedParallelism(1) },
+    )
+
+    private class SystemTts(private val engine: SystemTtsEngine) : SystemVoice, SpeechEngine by engine {
+        override var speechRate: Float by engine::speechRate
+        override suspend fun awaitReady(): Boolean = engine.awaitReady()
+        override fun close() = engine.close()
     }
 
-    override suspend fun say(text: String, rate: Float): Boolean = withContext(voiceWorker) {
-        val chain = chain ?: create().also { chain = it }
-        chain.system?.speechRate = rate
-        chain.speech.speakDetailed(text).spokenBy == EngineKind.SYSTEM_TTS
-    }
+    /** Prepara a voz, ou procura outra se a de agora não serve. Chame ao abrir. */
+    suspend fun refresh() = chain.refresh()
+
+    override suspend fun say(text: String, rate: Float): Boolean = chain.say(text, rate)
 
     override suspend fun attention(): Unit = AttentionSound().play()
 
@@ -67,11 +66,6 @@ class AndroidVoice(
             }
             generator?.startTone(tone, millis)
         }
-    }
-
-    private fun create(): Chain {
-        val system = runCatching { SystemTtsEngine(context) }.getOrNull()
-        return Chain(system, SpeechOrchestrator(listOfNotNull(system, TextBeepEngine(show = {})), clock, log))
     }
 
     private companion object {
