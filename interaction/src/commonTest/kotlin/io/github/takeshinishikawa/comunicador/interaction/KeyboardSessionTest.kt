@@ -20,6 +20,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.Draft
 import io.github.takeshinishikawa.comunicador.core.ui.Region
 import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -335,18 +336,88 @@ class KeyboardSessionTest {
         assertEquals("fala a", d.state.highlightText, "só sai com a próxima escolha")
     }
 
-    /** Sugestão que muda com [word], como quando o dicionário acaba de carregar. */
-    private class Changing(private val inner: Keyboard, private val word: () -> String) : Keyboard by inner {
-        private val shown = word()
-        override val regions
-            get() = inner.regions.filter { it.direction != RIGHT } + Region(RIGHT, shown, listOf(RegionItem(FakeKeyboard.ITEM_WORD, shown)))
-        override fun choose(direction: Direction) = inner.choose(direction)?.wrap()
-        override fun touch(itemId: String) = inner.touch(itemId)?.wrap()
+    /**
+     * [FakeKeyboard] com a sugestão dada por [word], refeita a cada mudança, como quando o dicionário acaba de carregar ou o texto
+     * é falado. Como no teclado de verdade, o id do item leva a palavra: tocar na que não está mais em oferta não faz nada.
+     */
+    private class Changing(private val inner: FakeKeyboard, private val word: (FakeKeyboard) -> String) : Keyboard by inner {
+        private val shown = word(inner)
+        private val face = inner.copy(word = shown)
+        private val id = "${FakeKeyboard.ITEM_WORD}:$shown"
+        override val regions = face.regions.map { if (it.title == shown) Region(it.direction, shown, listOf(RegionItem(id, shown))) else it }
+        override fun choose(direction: Direction) = face.choose(direction)?.wrap()
+        override fun touch(itemId: String) = when (itemId) {
+            id -> face.touch(FakeKeyboard.ITEM_WORD)?.wrap()
+            FakeKeyboard.ITEM_WORD -> null
+            else -> face.touch(itemId)?.wrap()
+        }
         override fun back() = Changing(inner.back(), word)
         override fun root() = Changing(inner.root(), word)
         override fun markSpoken() = Changing(inner.markSpoken(), word)
         override fun refreshed() = Changing(inner, word)
-        private fun KeyStep.wrap() = KeyStep(Changing(keyboard, word), command)
+        private fun KeyStep.wrap() = KeyStep(Changing(keyboard as FakeKeyboard, word), command)
+    }
+
+    private val SessionDriver.offered get() = state.regions.single { it.direction == RIGHT }.items.single()
+
+    /** Falado o texto, as sugestões já são as do próximo: a tela mostra as novas, e é a mostrada que o olhar e o toque escrevem. */
+    @Test
+    fun howeverTheSpeechEndsTheWordShownIsTheWordWritten() {
+        val word = { keyboard: FakeKeyboard -> if (keyboard.spoken) "Eu" else "ver" }
+        val ends = mapOf<String, (SessionDriver) -> Unit>(
+            "terminou" to { it.finishSpeech() },
+            "falhou" to { it.session.onSpeech(SpeechUpdate.Failed("ab")) },
+            "parada" to { it.touch(UiAction.StopSpeech) },
+            "sem notícia" to { it.ticks(60_000) },
+        )
+        val writes = mapOf<String, (SessionDriver) -> Unit>(
+            "olhar" to { it.choose(RIGHT) },
+            "toque" to { it.touch(UiAction.SelectItem(it.offered.id)) },
+        )
+        for ((how, end) in ends) for ((by, write) in writes) {
+            val d = driver(keyboard = Changing(FakeKeyboard("ab"), word)).apply { touch(UiAction.OpenKeyboard) }
+            d.touch(UiAction.SelectItem(FakeKeyboard.ITEM_SPEAK))
+            assertEquals("ver", d.offered.label)
+            d.center()
+            d.look(RIGHT, 800)
+            end(d)
+            assertEquals(Changing(FakeKeyboard("ab", spoken = true), word).regions, d.state.regions, how)
+            assertEquals("Eu", d.offered.label, how)
+            d.look(RIGHT, 1_500)
+            assertEquals("ab", d.text, "$how: o olhar que já estava no lado não escolhe a palavra nova")
+            write(d)
+            assertEquals("Eu", d.text, "$how, $by")
+        }
+    }
+
+    /** Qualquer sequência de entradas: a sugestão na tela é sempre a do texto que está na tela. */
+    @Test
+    fun noInputLeavesTheScreenBehindTheKeyboard() {
+        val word = { keyboard: FakeKeyboard -> "${keyboard.text.length}/${keyboard.spoken}" }
+        val random = Random(39)
+        val d = driver(tree = PhraseTree(PhraseNode("raiz", "Raiz", children = listOf(leaf("a"), leaf("b"), write))), keyboard = Changing(FakeKeyboard("ab"), word))
+        val inputs = listOf<(SessionDriver) -> Unit>(
+            { it.choose(LEFT) }, { it.choose(UP) }, { it.choose(RIGHT) }, { it.choose(DOWN) },
+            { it.center(); it.look(UP, 2_100) },
+            { it.touch(UiAction.SelectItem(FakeKeyboard.ITEM_SPEAK)) }, { it.touch(UiAction.SelectItem(FakeKeyboard.ITEM_DELETE)) },
+            { it.touch(UiAction.SelectItem("tecla:a")) }, { it.touch(UiAction.StopSpeech) }, { it.ticks(60_000) },
+            { if (it.state.speaking != null) it.finishSpeech() },
+            { d -> d.state.speaking?.let { d.session.onSpeech(SpeechUpdate.Failed(it)) } },
+            { it.touch(UiAction.Back) }, { it.touch(UiAction.Yes) }, { it.touch(UiAction.Pause) }, { it.touch(UiAction.Resume) },
+            { it.session.onWordsChanged() }, { it.session.onCalibration(CalibrationUi(UP, "Olhe")) }, { it.session.onCalibration(null) },
+            { it.session.onSettings(AppSettings(directionMode = DirectionMode.entries[random.nextInt(DirectionMode.entries.size)])) },
+        )
+        var checked = 0
+        repeat(4_000) { step ->
+            if (random.nextInt(4) == 0) d.touch(UiAction.OpenKeyboard)
+            val input = random.nextInt(inputs.size)
+            inputs[input](d)
+            val draft = d.state.draft ?: return@repeat
+            val offered = d.state.regions.flatMap { it.items }.singleOrNull { it.id.startsWith(FakeKeyboard.ITEM_WORD) } ?: return@repeat
+            assertEquals("${draft.text.length}/${draft.spoken}", offered.label, "passo $step, entrada $input")
+            checked++
+        }
+        assertTrue(checked > 500, "só $checked vezes na tela inicial do teclado")
     }
 
     @Test

@@ -97,6 +97,10 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private var cuesSinceArmed = 0
 
     private var regions: List<Region> = emptyList()
+
+    /** O teclado de que [regions] saiu: mudou, [input] as refaz. */
+    private var shownKeyboard: Keyboard? = null
+
     private var dwellBySide: Map<Direction, Long> = emptyMap()
     private var gestureTimes = GestureTimes(null, 0L, null)
     private var effects = ArrayList<AppEffect>()
@@ -199,7 +203,6 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             is SpeechUpdate.Finished -> {
                 speaking = null
                 desk?.speechFinished()?.let { effects += AppEffect.LearnPhrase(it) }
-                contextChanged()
             }
             is SpeechUpdate.Failed -> speechFailed(update.text)
         }
@@ -234,24 +237,29 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         }
     }
 
-    /**
-     * O dicionário carregou ou o aprendizado mudou: refaz as sugestões. Se mudou justamente o lado que está enchendo, ele
-     * recomeça: a pessoa olhava para outra palavra. O gesto da campainha não se perde.
-     */
+    /** O dicionário carregou ou o aprendizado mudou: refaz as sugestões. O gesto da campainha não se perde. */
     fun onWordsChanged(): List<AppEffect> = input {
         val desk = desk ?: return@input
-        val before = arbiter.direction?.let(::regionAt)
         desk.refresh()
         beforeUp = beforeUp?.let { Place(it.navigator, it.keyboard?.refreshed(), it.talking) }
-        contextChanged()
-        if (before != null && before != regionAt(before.direction)) arbiter.restartDwell()
     }
 
     // endregion
 
+    /**
+     * Toda entrada passa por aqui, e é aqui que a tela acompanha o teclado, mude ele por onde mudar (escolha, fim da fala,
+     * palavras novas): o que está escrito em cada lado é sempre o que o olhar e o toque escolhem. Se mudou justamente o lado
+     * que está enchendo, ele recomeça: a pessoa olhava para outra palavra.
+     */
     private inline fun input(block: () -> Unit): List<AppEffect> {
         if (effects.isNotEmpty()) effects = ArrayList()
+        val before = regions
         block()
+        if (desk?.keyboard !== shownKeyboard) contextChanged()
+        if (regions !== before) {
+            val side = arbiter.direction
+            if (side != null && before.at(side) != regions.at(side)) arbiter.restartDwell()
+        }
         state = snapshot()
         return effects.ifEmpty { emptyList() } // nunca a lista viva: a próxima entrada escreve nela
     }
@@ -355,7 +363,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         val command = step.command
         if (command is KeyCommand.Speak) speak(command.text)
         checkNotNull(desk).follow(step) // depois de speak(), que encerra a fala anterior
-        if (command == KeyCommand.Leave) goTo(AppScreen.PHRASES) else contextChanged()
+        if (command == KeyCommand.Leave) goTo(AppScreen.PHRASES)
     }
 
     private fun speakPhrase(phrase: PhraseNode) {
@@ -421,7 +429,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
 
     private fun navigatorFor(tree: PhraseTree) = DirectionNavigator(tree, settings.directionMode, offersKeyboard)
 
-    private fun regionAt(direction: Direction): Region? = regions.firstOrNull { it.direction == direction }
+    private fun List<Region>.at(side: Direction): Region? = firstOrNull { it.direction == side }
 
     private fun applySettings(new: AppSettings) {
         val changed = new.directionMode != settings.directionMode
@@ -431,8 +439,9 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         contextChanged()
     }
 
-    /** Refaz o que depende de tela, nível, ajustes e campainha, para não recalcular a cada quadro. */
+    /** Refaz o que depende de tela, nível, ajustes e campainha, para não recalcular a cada quadro. Mudança do teclado, [input] vê sozinha. */
     private fun contextChanged() {
+        shownKeyboard = desk?.keyboard
         regions = when (screen) {
             AppScreen.PHRASES -> navigator.regions
             AppScreen.QUICK_PANEL -> YesNoMapper.commands(settings.yesNo).map { (direction, command) ->

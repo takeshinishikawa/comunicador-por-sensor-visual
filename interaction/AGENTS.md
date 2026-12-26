@@ -39,7 +39,8 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 - Depende só de `:core`. Sem Compose, sem Android, sem corrotina própria: quem chama dá o tempo (`Clock` ou carimbo).
 - Seleção falsa é o pior defeito aqui: toda regra nova passa por `RestFalseSelectionTest` e pela tabela de `:tools:replay`.
 - O que está escrito no teclado nunca vai a log nem a mensagem de exceção. O teclado (`core.port.Keyboard`) é imutável: desfazer a escolha
-  que CIMA fez a caminho da campainha é devolver o valor de antes.
+  que CIMA fez a caminho da campainha é devolver o valor de antes. As regiões na tela são sempre as do teclado atual: quem garante é
+  `TalkSession.input`, num ponto só; quem muda o teclado não precisa avisar.
 - Toque vale na hora e a campainha responde em todos os estados, inclusive na Pausa.
 
 ## Como testar
