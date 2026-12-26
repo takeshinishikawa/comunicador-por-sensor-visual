@@ -26,6 +26,17 @@ class WordPredictorTest {
     }
 
     @Test
+    fun spellingIsTheOneInUseToday() {
+        val all = words.map { it[0] }
+        assertEquals(emptyList(), split("idéia idéias vôo dia-a-dia cousas").filter { it in all })
+        assertEquals(emptyList(), split("ideia ideias voo coisas dia herói papéis").filter { it !in all })
+        // Ditongo aberto em paroxítona, ôo, êe, trema, acento diferencial e hífen que caíram com o acordo.
+        val old = Regex(".*[éó]i[a-zç]*[aeo]s?|.*(ôo|êe|[äëïöü]).*|pára|p[êé]l[ao]s?|p[óô]los?|pêra|(auto|contra|infra|semi|ultra)-.*|.*-(a|de|e)-.*")
+        assertEquals(emptyList(), all.filter(old::matches))
+        assertEquals("ideias", suggest("ideia", "^").first { it.endsWith("s") })
+    }
+
+    @Test
     fun everydayWordsShowUpWithTwoLetters() {
         // Palavra anterior → palavras que a pessoa quer logo depois dela.
         val everyday = mapOf(

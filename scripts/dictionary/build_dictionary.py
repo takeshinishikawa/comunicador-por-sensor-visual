@@ -2,7 +2,7 @@
 """Gera communication/data/palavras_pt_br.tsv e pares_pt_br.tsv (dicionário do teclado, só português do Brasil).
 
 Corpus: frases do Common Voice (Mozilla), server/data/pt/sentence-collector.txt, CC0, no commit e SHA-256 abaixo.
-O resto (complemento, frases do dia a dia, formas europeias, palavras sensíveis) foi escrito para este projeto (MIT).
+O resto (complemento, frases do dia a dia, formas europeias, grafias antigas, palavras sensíveis) foi escrito para este projeto (MIT).
 Só biblioteca padrão; saída determinística. Uso: build_dictionary.py [--corpus arquivo já baixado] [--check]
 """
 import argparse
@@ -57,6 +57,20 @@ def corpus(path):
     return sorted({line.strip() for line in data.decode("utf-8").splitlines() if line.strip()})
 
 
+def modern_spelling():
+    """Função que troca, numa frase, as grafias de grafia.txt pelas de hoje, sem perder a maiúscula inicial."""
+    new = dict(line.split(maxsplit=1) for line in lines("grafia.txt"))
+
+    def swap(match):
+        word = match.group()
+        today = new.get(word.lower())
+        if today is None:
+            return word
+        return today[0].upper() + today[1:] if word[0].isupper() else today
+
+    return lambda sentence: WORD.sub(swap, sentence)
+
+
 def complement():
     tiers, tier = {}, 0
     for line in lines("complemento.txt"):
@@ -81,7 +95,7 @@ def build(path):
 
     count, inside, capital = collections.Counter(), collections.Counter(), collections.Counter()
     pairs = collections.defaultdict(collections.Counter)
-    for sentence in corpus(path):
+    for sentence in map(modern_spelling(), corpus(path)):
         tokens = words_of(sentence)
         if european.intersection(tokens):
             continue

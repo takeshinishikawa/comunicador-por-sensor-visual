@@ -1,0 +1,66 @@
+# Grafia antiga → atual, por linha: a forma antiga e, depois do espaço, a de hoje (pode ser mais de uma palavra). Vale para o
+# corpus inteiro, antes de contar. Só palavra que está nele, uma a uma: regra ("éi" vira "ei") estragaria "herói" e "papéis".
+# Acordo ortográfico: ditongo aberto em paroxítona
+idéia ideia
+idéias ideias
+assembléia assembleia
+platéia plateia
+geléia geleia
+estréia estreia
+colméia colmeia
+européia europeia
+jóia joia
+jóias joias
+jibóia jiboia
+clarabóia claraboia
+tireóide tireoide
+hemorróidas hemorroidas
+esteróides esteroides
+# ôo, êe
+vôo voo
+vêem veem
+crêem creem
+prevêem preveem
+# acento diferencial
+pára para
+pêlo pelo
+pêlos pelos
+pólo polo
+pólos polos
+pêra pera
+# trema
+freqüência frequência
+freqüente frequente
+freqüentemente frequentemente
+infreqüentes infrequentes
+conseqüência consequência
+conseqüências consequências
+seqüências sequências
+seqüencial sequencial
+seqüestro sequestro
+seqüestros sequestros
+seqüestrado sequestrado
+seqüestrar sequestrar
+subseqüente subsequente
+lingüística linguística
+bilíngüe bilíngue
+tranqüilo tranquilo
+tranqüila tranquila
+tranqüilamente tranquilamente
+cinqüenta cinquenta
+ensangüentada ensanguentada
+ensangüentado ensanguentado
+# hífen
+dia-a-dia dia a dia
+infra-estrutura infraestrutura
+infra-estruturas infraestruturas
+auto-estima autoestima
+auto-retrato autorretrato
+ultra-som ultrassom
+contra-revolução contrarrevolução
+semi-aberto semiaberto
+semi-áridas semiáridas
+# antes do acordo, já fora de uso no Brasil
+cousa coisa
+cousas coisas
+dous dois
