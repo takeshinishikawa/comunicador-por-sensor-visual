@@ -154,13 +154,13 @@ class MainActivityTest {
             onNodeWithText("Entendi").performClick()
             onNodeWithText("Agora não, usar o toque").performClick()
             onNodeWithText("Ritmo").performClick()
-            onNodeWithText("Correção do descanso: desligada").performScrollTo().performClick()
-            onNodeWithText("Correção do descanso: desligada (escolhido)").assertIsDisplayed()
+            onNodeWithText("Correção do descanso: ligada").performScrollTo().performClick()
+            onNodeWithText("Correção do descanso: ligada (escolhido)").assertIsDisplayed()
             assertNotNull(activity).recreate()
             waitForIdle()
-            assertEquals(false, app.restCorrection.value)
+            assertEquals(true, app.restCorrection.value)
         }
         Robolectric.buildActivity(MainActivity::class.java).create()
-        assertEquals(true, app.restCorrection.value)
+        assertEquals(false, app.restCorrection.value)
     }
 }

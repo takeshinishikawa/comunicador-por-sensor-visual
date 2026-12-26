@@ -569,11 +569,12 @@ class AppControllerTest {
         return voice.texts.drop(before)
     }
 
-    /** TK-082: o descanso torto é descontado, a medição mostra os dois números e o sim e o não seguem valendo. */
+    /** TK-082, ligada: o descanso torto é descontado, a medição mostra os dois números e o sim e o não seguem valendo. */
     @Test
     fun skewedRestIsCorrectedShownAndStillAnswers() = appTest {
         open()
         calibrate()
+        app.setRestCorrection(true)
         val m = restSkewed()
         assertEquals(0.4f, assertNotNull(m.medianVertical), 0.05f)
         assertTrue(assertNotNull(m.medianVerticalUsed) < 0.36f, "$m")
@@ -582,36 +583,39 @@ class AppControllerTest {
         assertEquals(listOf("Sim", "Não"), answerYesThenNo())
     }
 
-    /** O interruptor do teste: vale na hora, na mesma calibração, zera a medição só se mudar, e reabrir volta ao padrão. */
+    /** O interruptor do teste: desligado por padrão, vale na hora, na mesma calibração, zera a medição só se mudar, e reabrir desliga. */
     @Test
-    fun theRestCorrectionSwitchesOffInMemoryAndComesBackOnReopening() = appTest {
+    fun theRestCorrectionStartsOffSwitchesInMemoryAndGoesOffOnReopening() = appTest {
         open()
         calibrate()
         look(Direction.CENTER, 5_000)
         app.act(UiAction.OpenPace)
         pass(1_500)
-        assertTrue(app.restCorrection.value)
-        app.setRestCorrection(true)
+        assertFalse(app.restCorrection.value)
+        app.setRestCorrection(false)
         assertTrue(app.measurement.value.gazeMillis > 0, "não mudou nada: a medição fica")
         val saved = disk.stored.toMap()
+        fun assertUncorrected() = restSkewed().let {
+            assertEquals(assertNotNull(it.medianVertical), it.medianVerticalUsed)
+            assertEquals(it.centerShare, it.centerShareUsed)
+        }
+        assertUncorrected()
+        assertFalse("Não" in answerYesThenNo(), "o defeito de antes: o descanso torto prende o olhar em CIMA")
 
-        app.setRestCorrection(false)
+        app.setRestCorrection(true)
         assertEquals(GazeMeasurement(), app.measurement.value)
         assertEquals(GazeAvailability.Available, state.gaze)
-        val off = restSkewed()
-        assertEquals(assertNotNull(off.medianVertical), off.medianVerticalUsed)
-        assertEquals(off.centerShare, off.centerShareUsed)
-        assertFalse("Não" in answerYesThenNo(), "o defeito de antes: o descanso torto prende o olhar em CIMA")
+        assertTrue(assertNotNull(restSkewed().centerShareUsed) > 0.9f)
 
         app.onVisible(false)
         pass(5_000)
         app.onVisible(true)
         pass(1_500)
-        assertFalse(app.restCorrection.value, "ida e volta no meio do teste não troca")
+        assertTrue(app.restCorrection.value, "ida e volta no meio do teste não troca")
         app.onReopened()
-        assertTrue(app.restCorrection.value)
+        assertFalse(app.restCorrection.value)
         assertEquals(GazeMeasurement(), app.measurement.value)
-        assertTrue(assertNotNull(restSkewed().centerShareUsed) > 0.9f)
+        assertUncorrected()
         assertEquals(saved, disk.stored.toMap(), "nada disto é gravado")
     }
 
@@ -619,10 +623,9 @@ class AppControllerTest {
     @Test
     fun theRestCorrectionChosenBeforeCalibratingApplies() = appTest {
         open()
-        app.setRestCorrection(false)
+        app.setRestCorrection(true)
         calibrate()
-        val m = restSkewed()
-        assertEquals(assertNotNull(m.medianVertical), m.medianVerticalUsed)
+        assertTrue(assertNotNull(restSkewed().centerShareUsed) > 0.9f)
     }
 
     @Test

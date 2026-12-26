@@ -15,7 +15,7 @@ se vê num arquivo só.
 | `CalibrationGuide`, `DirectionCalibrationCodec` | o roteiro por voz da calibração do **app** (≤ 20 s, toda espera com limite, lado fraco refeito uma vez) e a ida e volta para `StoredCalibration`, só agregados |
 | `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) e compensação de pose opcionais, desligados por padrão |
 | `PoseCompensationParams`, `NeutralPose` | compensação de pose (`Config.poseCompensation`): desconta do neutro a mudança de ângulo, posição do rosto e distância desde a calibração; `forScreen` dá o centro da tela em relação à câmera; `lastPoseShift*` = o que foi descontado |
-| `RestCenteringParams` | descanso torto descontado do vertical (`Config.restCentering`, `null` = desligado; só o app liga). **Só enfraquece o sinal**, nunca fortalece; esquece depois de 10 s sem ver os olhos; `lastVerticalFromCalibration` = o valor sem isso |
+| `RestCenteringParams` | descanso torto descontado do vertical (`Config.restCentering`, `null` = desligado; só o interruptor de teste do app liga). **Só enfraquece o sinal**, nunca fortalece; esquece depois de 10 s sem ver os olhos; `lastVerticalFromCalibration` = o valor sem isso |
 | `LongBlinkDetector` | `update` → `SwitchEvent(LONG_BLINK)` **ao reabrir** o olho |
 | `GridCalibrationCollector` → `GridRegression.fitBoth` → `CalibrationModel` | medianas por alvo → `predict` → `ScreenPoint` em cm (não limitado à tela) ou `null`; `DriftCorrection` só translada |
 | `GridScore`, `GridCriteria` | acerto por célula e critérios da Fase 0 da grade |
@@ -34,8 +34,8 @@ se vê num arquivo só.
 - **Ruído do neutro (MAD) é o piso:** lado calibrado com menos de 3 MAD não conta. "A menos de 3 MAD do neutro é centro"
   vale só na `CenterStabilityPolicy` (início do alvo e diagnóstico do centro no teste guiado); direção, acerto e erro seguem
   o sinal calibrado.
-- **Centro refeito em repouso não pode facilitar o lado do desvio:** desse lado, a exigência de força da sessão vale o mesmo sinal
-  calibrado de antes, ou mais se o repouso for ruidoso. O lado oposto conta do centro novo, e por isso fica mais perto dele.
+- **Descontar o descanso não facilita lado nenhum:** do lado do desvio, a exigência de força da sessão vale o mesmo sinal calibrado
+  de antes, ou mais se o descanso for muito torto; o lado oposto não muda. O tremor não entra: ler um lado parecia tremor.
   Os parâmetros saíram de repouso simulado (`tools/replay/AGENTS.md`); mudou um, refaça as tabelas de lá.
 - **Olho fechado congela** o estado do estimador (saída `UNKNOWN`) por até 300 ms; acima disso, ou sem rosto ou sinal, zera.
 - **A calibração guarda 5 números da pose do neutro** (`neutralPose`: yaw, pitch, z, `faceX`, `faceY`), nada mais do rosto.

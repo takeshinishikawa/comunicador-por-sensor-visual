@@ -53,10 +53,10 @@ internal val A56_PROFILES = listOf(
     RestNoise(bias = 0.35, sigma = 0.16),
 )
 
-/** O estimador como o app o liga. A compensação de pose fica de fora: aqui a cabeça não se mexe. */
-internal val APP_CONFIG = CalibratedDirectionEstimator.Config(restCentering = RestCenteringParams())
+/** Com a correção do descanso, que no app é o interruptor de teste. */
+internal val CORRECTED_CONFIG = CalibratedDirectionEstimator.Config(restCentering = RestCenteringParams())
 
-/** O centro só da calibração, para comparar. */
+/** O centro só da calibração, o **padrão do app**. A compensação de pose fica de fora: aqui a cabeça não se mexe. */
 internal val FIXED_CONFIG = CalibratedDirectionEstimator.Config()
 
 /** Pior que o medido: |v| mediano 0,5. */
@@ -404,12 +404,35 @@ internal fun repeatedYes(
     }
 }
 
+/**
+ * Uso normal do sim ou não, 12 vezes: lê 3 s do lado da resposta (em [reading]), volta 1 s ao meio, responde em [reach] por 1,8 s
+ * ([bell]: chama na pausa, 4 s) e volta 1 s ao meio. Metade das séries, pela semente, lê e responde embaixo; a campainha é sempre
+ * em cima. Acerto por posição.
+ */
+internal fun readThenAnswer(
+    seed: Int, sigma: Double, reading: Double, reach: Double, bell: Boolean, config: CalibratedDirectionEstimator.Config, times: Int = 12,
+): BooleanArray {
+    val up = if (bell || seed % 2 == 0) 1 else -1
+    val look = if (bell) 4_000L else 1_800L
+    val cycle = listOf(Look(up * reading, 3_000), Look(0.0, 1_000), Look(up * reach, look), Look(0.0, 1_000))
+    val r = runScript(seed, RestNoise(0.0, sigma), List(times) { cycle }.flatten(), if (bell) AppScreen.PAUSE else AppScreen.QUICK_PANEL, config)
+    val answer = if (up > 0) "Sim" else "Não"
+    return BooleanArray(times) { i ->
+        val from = i * (look + 5_000) + 4_000
+        val window = from..from + look + 300
+        if (bell) r.bells.any { it in window } else r.speeches.any { (ms, text) -> text == answer && ms in window }
+    }
+}
+
 /** Um minuto parado em [from] e depois [millis] em [to] (leitura de um lado, mudança brusca), e 3 s de volta. */
 internal fun change(from: Double, to: Double, millis: Long) = listOf(Look(from, 60_000), Look(to, millis), Look(from, 3_000))
 
 /** Rosto que some por um minuto com o descanso em [rest] e volta com ele do outro lado; [back] ms depois, olhar para [reach]. */
 internal fun absence(rest: Double, back: Long, reach: Double) =
     listOf(Look(rest, 60_000), Look(null, 60_000), Look(-rest, back), Look(reach, 3_000))
+
+/** As condições de [readThenAnswer]: ruído, onde a pessoa lê e até onde chega de propósito. */
+internal val READINGS = listOf(0.05, 0.08).flatMap { s -> listOf(0.4, 0.5).flatMap { l -> listOf(0.8, 0.85, 0.9).map { Triple(s, l, it) } } }
 
 /** As simulações são independentes: uma por núcleo. */
 internal fun <T> each(n: Int, run: (Int) -> T): List<T> = IntStream.range(0, n).parallel().mapToObj { run(it) }.toList()

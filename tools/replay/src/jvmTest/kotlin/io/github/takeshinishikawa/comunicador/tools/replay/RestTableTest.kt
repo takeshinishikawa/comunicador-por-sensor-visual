@@ -190,6 +190,21 @@ class RestTableTest {
             val runs = each(200) { repeatedYes(first + it, noise, dwell, pause, config, reach = reach) }
             println("|$name|$label|$reach|$dwell/$pause|" + (0 until 20).chunked(5).joinToString("|") { g -> "%.0f%%".format(runs.sumOf { r -> g.count { r[it] } } / 10f) } + "|")
         }
+        println("|centro|ruído|lê em|alcance|sim ou não: 1º terço|2º|3º|campainha: 1º terço|2º|3º|")
+        for ((sigma, reading, reach) in READINGS) for ((name, config) in CENTERS) {
+            val cells = listOf(false, true).flatMap { bell ->
+                val runs = each(300) { readThenAnswer(first + it, sigma, reading, reach, bell, config) }
+                (0 until 12).chunked(4).map { g -> "%.0f%%".format(runs.sumOf { r -> g.count { r[it] } } / 12f) }
+            }
+            println("|$name|$sigma|$reading|$reach|${cells.joinToString("|")}|")
+        }
+        println("|centro|descanso 0,2, σ 0,2, a 80%|lado|sim ou não em 3 s|campainha em 3 s|em 6 s|")
+        for ((name, config) in CENTERS) for (skewed in listOf(true, false)) {
+            fun runs(bell: Boolean) = each(600) { answerOnSide(first + it, RestNoise(0.2, 0.2), skewed, 0.8, false, config, bell) }.filterNotNull()
+            fun share(ok: List<Long>, limit: Long) = 100f * ok.count { it <= limit } / 600
+            val (yes, bell) = runs(false) to runs(true)
+            println("|$name|0,2|${if (skewed) "do desvio" else "oposto"}|%.0f%%|%.0f%%|%.0f%%|".format(share(yes, 3_000), share(bell, 3_000), share(bell, 6_000)))
+        }
         println("|centro|voltou há|lado do descanso antigo|do novo| rosto ausente 60 s")
         for ((name, config) in CENTERS) for (back in listOf(4_000L, 8_000L, 20_000L)) {
             fun share(old: Boolean) = each(400) { afterAbsence(first + it, back, old, config) }.count { it } / 4f
@@ -198,11 +213,12 @@ class RestTableTest {
     }
 
     private companion object {
-        val CENTERS = listOf("antes" to FIXED_CONFIG, "depois" to APP_CONFIG)
+        val CENTERS = listOf("antes" to FIXED_CONFIG, "depois" to CORRECTED_CONFIG)
         val REPEATS = listOf(1_000L to 1_500L, 2_500L to 1_500L, 2_500L to 2_000L, 4_000L to 1_500L, 4_000L to 3_000L)
         val REPEATERS = listOf(
             Triple("no centro, σ 0,08", RestNoise(0.0, 0.08), 1.0), Triple("no centro, σ 0,08", RestNoise(0.0, 0.08), 0.8),
             Triple("A", A56_PROFILES[0], 1.0), Triple("B", A56_PROFILES[1], 1.0), Triple("C", A56_PROFILES[2], 1.0),
+            Triple("no centro, σ 0,16", RestNoise(0.0, 0.16), 0.8), Triple("no centro, σ 0,20", RestNoise(0.0, 0.20), 0.8),
         )
     }
 }

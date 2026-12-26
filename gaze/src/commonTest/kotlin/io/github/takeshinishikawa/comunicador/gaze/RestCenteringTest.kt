@@ -105,10 +105,10 @@ class RestCenteringTest {
     }
 
     @Test
-    fun shakyOrVerySkewedRestAsksForAStrongerLookOnItsOwnSide() {
+    fun onlyVerySkewedRestAsksForAStrongerLookOnItsOwnSide() {
         fun seenAfter(rest: Float, tremor: Float) = rig().run { look(rest, 60_000, tremor); look(0.8f, 34, tremor = 0f); vertical }
         assertTrue(seenAfter(0.3f, 0.02f) >= 0.75f)
-        assertTrue(seenAfter(0.3f, 0.25f) < 0.72f, "trêmulo: ${seenAfter(0.3f, 0.25f)}")
+        assertTrue(seenAfter(0.3f, 0.25f) >= 0.75f, "trêmulo: ${seenAfter(0.3f, 0.25f)}")
         assertTrue(seenAfter(0.55f, 0.02f) < 0.72f, "muito torto: ${seenAfter(0.55f, 0.02f)}")
     }
 

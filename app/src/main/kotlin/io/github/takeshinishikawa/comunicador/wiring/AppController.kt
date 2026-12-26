@@ -83,7 +83,7 @@ class AppController(
 
     private val correction = MutableStateFlow(REST_CORRECTION)
 
-    /** O descanso torto é descontado ([RestCenteringParams])? Só para o teste no aparelho: em RAM, nunca gravado. */
+    /** O descanso torto é descontado ([RestCenteringParams])? Desligado por padrão; só para o teste no aparelho: em RAM, nunca gravado. */
     val restCorrection: StateFlow<Boolean> = correction.asStateFlow()
 
     private val desk = VoiceDesk(voice, scope, log) { session.state.settings.speechRate }
@@ -393,7 +393,8 @@ class AppController(
     }
 
     private companion object {
-        const val REST_CORRECTION = true
+        /** Desligada até o aparelho decidir: ajuda quem descansa torto, mas quem descansa muito trêmulo fala sozinho mais vezes. */
+        const val REST_CORRECTION = false
         const val NANOS_PER_MILLI = 1_000_000L
         const val TICK_MILLIS = 200L
         const val MEASURE_TICKS = 5
