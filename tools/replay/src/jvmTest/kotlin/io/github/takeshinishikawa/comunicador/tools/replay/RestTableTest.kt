@@ -5,7 +5,6 @@ import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
-import java.util.stream.IntStream
 import kotlin.test.Test
 
 /**
@@ -111,8 +110,6 @@ class RestTableTest {
         }
     }
 
-    private fun <T> each(n: Int, run: (Int) -> T): List<T> = IntStream.range(0, n).parallel().mapToObj { run(it) }.toList()
-
     /**
      * Antes e depois de refazer o centro em repouso. As sementes a partir de 50.000 são de **conferência**: os parâmetros foram
      * escolhidos com as de 1.000 em diante. Quem mudar parâmetro escolhe com umas e relata as outras.
@@ -129,7 +126,7 @@ class RestTableTest {
             "desvio que muda" to { it },
         )
         println("|centro|ruído|perfil|frases: fala/h|frases: seleção/h|painel: fala/h|campainha/h (pior tela)|")
-        for ((name, config) in listOf("antes" to CalibratedDirectionEstimator.Config(), "depois" to APP_CONFIG)) {
+        for ((name, config) in CENTERS) {
             for ((model, change) in models) for ((profile, noise) in listOf("A", "B", "C").zip(A56_PROFILES)) {
                 val counts = each(hours) { hour ->
                     val n = bothSides(change(noise))(hour)
@@ -146,19 +143,66 @@ class RestTableTest {
                 )
             }
         }
-        println("|centro|perfil|desvio soma no alvo|alcance|sim/não em 3 s|mediana ms|p95 ms|campainha em 3 s|mediana ms|p95 ms|")
-        for ((name, config) in listOf("antes" to CalibratedDirectionEstimator.Config(), "depois" to APP_CONFIG)) {
-            for ((profile, noise) in listOf("A", "B", "C").zip(A56_PROFILES)) for (stays in listOf(false, true)) for (reach in listOf(1.0, 0.8)) {
-                fun row(bell: Boolean): String {
-                    val runs = each(600) { i ->
-                        val side = if (bell || i % 2 == 0) Direction.UP else Direction.DOWN
-                        answerAfterRest(first + i, bothSides(noise)(i / 2), side, reach, stays, config, bell)
-                    }
-                    val ok = runs.filterNotNull().sorted()
-                    return "%.0f%%|%s|%s".format(100f * ok.count { it <= 3_000 } / runs.size, ok.getOrNull(ok.size / 2), ok.getOrNull(ok.size * 95 / 100))
-                }
-                println("|$name|$profile|$stays|$reach|${row(false)}|${row(true)}|")
+        println("|centro|perfil|desvio soma no alvo|alcance|lado|sim ou não em 3 s|p95 ms|campainha em 3 s|em 6 s|")
+        for ((name, config) in CENTERS) for ((profile, noise) in listOf("A", "B", "C").zip(A56_PROFILES)) {
+            for (stays in listOf(false, true)) for (reach in listOf(1.0, 0.8)) for (skewed in listOf(true, false)) {
+                fun runs(bell: Boolean) = each(600) { answerOnSide(first + it, noise, skewed, reach, stays, config, bell) }.filterNotNull().sorted()
+                val (yes, bell) = runs(false) to runs(true)
+                fun share(ok: List<Long>, limit: Long) = 100f * ok.count { it <= limit } / 600
+                println(
+                    "|$name|$profile|$stays|$reach|${if (skewed) "do desvio" else "oposto"}|%.0f%%|%s|%.0f%%|%.0f%%|".format(
+                        share(yes, 3_000), yes.getOrNull(yes.size * 95 / 100), share(bell, 3_000), share(bell, 6_000),
+                    ),
+                )
             }
         }
+    }
+
+    /** Situações novas para o estimador: o que cada uma dispara e se a resposta de propósito sobrevive. */
+    @Test
+    fun printScripts() {
+        if (System.getenv("REPOUSO_TABELA") != "1") return
+        val first = System.getenv("REPOUSO_SEMENTE")?.toInt() ?: 50_000
+        val hours = 12
+        println("|centro|ruído|situação|fala no painel|campainha na pausa|")
+        for ((name, config) in CENTERS) for (sigma in listOf(0.08, 0.16)) {
+            val noise = RestNoise(0.0, sigma)
+            for ((label, script) in SURPRISES) {
+                fun share(screen: AppScreen, hit: (ScriptResult) -> Boolean) =
+                    100f * each(400) { hit(runScript(first + it, noise, script, screen, config, openAt = 56_000)) }.count { it } / 400
+                println("|$name|$sigma|$label|%.1f%%|%.1f%%|".format(share(AppScreen.QUICK_PANEL) { it.speeches.isNotEmpty() }, share(AppScreen.PAUSE) { it.bells.isNotEmpty() }))
+            }
+            val reading = List(257) { listOf(Look(-0.4, 10_000), Look(0.4, 4_000)) }.flatten()
+            val speeches = each(hours) { runScript(first + it, noise, reading, AppScreen.QUICK_PANEL, config).speeches.size }.sum()
+            val bells = each(hours) { runScript(first + it, noise, reading, AppScreen.PAUSE, config).bells.size }.sum()
+            println("|$name|$sigma|lê 10 s de um lado e 4 s do outro, 1 h|%.1f/h|%.1f/h|".format(speeches / hours.toFloat(), bells / hours.toFloat()))
+        }
+        println("|centro|ruído|descanso em|fala/h no painel|campainha/h|")
+        for ((name, config) in CENTERS) for (sigma in listOf(0.08, 0.16, 0.26)) for (bias in listOf(0.5, 0.6, 0.7, 0.8)) {
+            val counts = each(hours) { hour ->
+                val track = directions(first + hour, bothSides(RestNoise(bias, sigma))(hour), 60, config)
+                countFalse(track, AppScreen.QUICK_PANEL, AppSettings()).speeches to countFalse(track, AppScreen.PAUSE, AppSettings()).bells
+            }
+            println("|$name|$sigma|$bias|%.1f|%.1f|".format(counts.sumOf { it.first } / hours.toFloat(), counts.sumOf { it.second } / hours.toFloat()))
+        }
+        println("|centro|descanso|alcance|permanência/descanso ms|sim repetido: 1º a 5º|6º a 10º|11º a 15º|16º a 20º|")
+        for ((name, config) in CENTERS) for ((label, noise, reach) in REPEATERS) for ((dwell, pause) in REPEATS) {
+            val runs = each(200) { repeatedYes(first + it, noise, dwell, pause, config, reach = reach) }
+            println("|$name|$label|$reach|$dwell/$pause|" + (0 until 20).chunked(5).joinToString("|") { g -> "%.0f%%".format(runs.sumOf { r -> g.count { r[it] } } / 10f) } + "|")
+        }
+        println("|centro|voltou há|lado do descanso antigo|do novo| rosto ausente 60 s")
+        for ((name, config) in CENTERS) for (back in listOf(4_000L, 8_000L, 20_000L)) {
+            fun share(old: Boolean) = each(400) { afterAbsence(first + it, back, old, config) }.count { it } / 4f
+            println("|$name|${back / 1000} s|%.0f%%|%.0f%%|".format(share(true), share(false)))
+        }
+    }
+
+    private companion object {
+        val CENTERS = listOf("antes" to FIXED_CONFIG, "depois" to APP_CONFIG)
+        val REPEATS = listOf(1_000L to 1_500L, 2_500L to 1_500L, 2_500L to 2_000L, 4_000L to 1_500L, 4_000L to 3_000L)
+        val REPEATERS = listOf(
+            Triple("no centro, σ 0,08", RestNoise(0.0, 0.08), 1.0), Triple("no centro, σ 0,08", RestNoise(0.0, 0.08), 0.8),
+            Triple("A", A56_PROFILES[0], 1.0), Triple("B", A56_PROFILES[1], 1.0), Triple("C", A56_PROFILES[2], 1.0),
+        )
     }
 }

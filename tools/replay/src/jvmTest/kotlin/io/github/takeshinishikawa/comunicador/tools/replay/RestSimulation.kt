@@ -22,6 +22,7 @@ import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
 import io.github.takeshinishikawa.comunicador.interaction.TalkSession
+import java.util.stream.IntStream
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -54,6 +55,9 @@ internal val A56_PROFILES = listOf(
 
 /** O estimador como o app o liga. A compensação de pose fica de fora: aqui a cabeça não se mexe. */
 internal val APP_CONFIG = CalibratedDirectionEstimator.Config(restCentering = RestCenteringParams())
+
+/** O centro só da calibração, para comparar. */
+internal val FIXED_CONFIG = CalibratedDirectionEstimator.Config()
 
 /** Pior que o medido: |v| mediano 0,5. */
 internal val WORSE_PROFILE = RestNoise(bias = 0.50, sigma = 0.16)
@@ -339,3 +343,100 @@ internal fun answerAfterRest(
         if (done) return millis.takeIf { it >= 0 && (bell || session.state.speaking == answer) }
     }
 }
+
+/** Um trecho do olhar vertical: [millis] em [vertical] (frações do extremo); `null` = sem rosto na imagem. */
+internal class Look(val vertical: Double?, val millis: Long)
+
+/** O que o olhar disparou num roteiro de [Look]: instante (ms) de cada fala, com o texto, e de cada campainha. */
+internal class ScriptResult(val speeches: List<Pair<Long, String>>, val bells: List<Long>)
+
+/**
+ * Passa um roteiro pelo estimador e por **uma** sessão em [screen], aberta em [openAt] ms. Quem sai da tela é posto de volta,
+ * como em [countFalse]; a fala dura 0,8 s ("Sim").
+ */
+internal fun runScript(
+    seed: Int, noise: RestNoise, script: List<Look>, screen: AppScreen, config: CalibratedDirectionEstimator.Config,
+    dwellMillis: Long = 1_000, openAt: Long = 0,
+): ScriptResult {
+    val ends = LongArray(script.size)
+    script.forEachIndexed { i, look -> ends[i] = look.millis + if (i == 0) 0 else ends[i - 1] }
+    var part = 0
+    val series = RestSeries(seed * 31L + 501, noise) { ms ->
+        while (part < ends.size - 1 && ms >= ends[part]) part++
+        GazeTarget(null, script[part].vertical)
+    }
+    val estimator = CalibratedDirectionEstimator(restCalibration, SignalVariant.BLENDSHAPES, config)
+    val session = sessionAt(screen, AppSettings(dwellMillis = dwellMillis))
+    val speeches = ArrayList<Pair<Long, String>>()
+    val bells = ArrayList<Long>()
+    var speechEnds = Long.MAX_VALUE
+    while (true) {
+        val frame = series.next()
+        val ms = (frame.tsNanos - T0) / 1_000_000L
+        if (ms >= ends.last()) return ScriptResult(speeches, bells)
+        val sample = estimator.update(if (script[part].vertical == null) FaceFeatures.noFace(frame.tsNanos) else frame)
+        if (ms < openAt) continue
+        if (ms >= speechEnds) {
+            session.onSpeech(SpeechUpdate.Finished(checkNotNull(session.state.speaking)))
+            speechEnds = Long.MAX_VALUE
+        }
+        val effects = session.onGaze(sample)
+        if (AppEffect.RingBell in effects) bells += ms
+        if (effects.any { it is AppEffect.Speak }) {
+            speeches += ms to checkNotNull(session.state.speaking)
+            speechEnds = ms + 800
+        }
+        if (session.state.screen != screen && session.state.bellHold == null && sample.direction != Direction.UP) session.open(screen)
+    }
+}
+
+/** "Sim" repetido [times] vezes: a pessoa olha para [reach] por permanência + 0,8 s e descansa [restMillis]. Parte certa por posição. */
+internal fun repeatedYes(
+    seed: Int, noise: RestNoise, dwellMillis: Long, restMillis: Long, config: CalibratedDirectionEstimator.Config,
+    times: Int = 20, reach: Double = 1.0,
+): BooleanArray {
+    val look = dwellMillis + 800
+    val script = listOf(Look(noise.bias, 10_000)) + List(times) { listOf(Look(reach, look), Look(noise.bias, restMillis)) }.flatten()
+    val r = runScript(seed, noise, script, AppScreen.QUICK_PANEL, config, dwellMillis, openAt = 6_000)
+    return BooleanArray(times) { i ->
+        val from = 10_000 + i * (look + restMillis)
+        r.speeches.any { (ms, text) -> text == "Sim" && ms in from..from + look + 300 }
+    }
+}
+
+/** Um minuto parado em [from] e depois [millis] em [to] (leitura de um lado, mudança brusca), e 3 s de volta. */
+internal fun change(from: Double, to: Double, millis: Long) = listOf(Look(from, 60_000), Look(to, millis), Look(from, 3_000))
+
+/** Rosto que some por um minuto com o descanso em [rest] e volta com ele do outro lado; [back] ms depois, olhar para [reach]. */
+internal fun absence(rest: Double, back: Long, reach: Double) =
+    listOf(Look(rest, 60_000), Look(null, 60_000), Look(-rest, back), Look(reach, 3_000))
+
+/** As simulações são independentes: uma por núcleo. */
+internal fun <T> each(n: Int, run: (Int) -> T): List<T> = IntStream.range(0, n).parallel().mapToObj { run(it) }.toList()
+
+/** [answerAfterRest] para o lado do desvio ([skewed]) ou para o oposto; metade com desvio para cima. A campainha é sempre CIMA. */
+internal fun answerOnSide(
+    seed: Int, noise: RestNoise, skewed: Boolean, reach: Double, biasStays: Boolean, config: CalibratedDirectionEstimator.Config, bell: Boolean,
+): Long? {
+    val side = if (bell || seed % 2 == 0) Direction.UP else Direction.DOWN
+    val up = (side == Direction.UP) == skewed
+    return answerAfterRest(seed, noise.copy(bias = if (up) noise.bias else -noise.bias), side, reach, biasStays, config, bell)
+}
+
+/** Depois de [absence], a resposta para o lado do descanso antigo ([old]) ou do novo saiu? */
+internal fun afterAbsence(seed: Int, back: Long, old: Boolean, config: CalibratedDirectionEstimator.Config): Boolean {
+    val rest = if (seed % 2 == 0) 0.41 else -0.41
+    val reach = if ((rest > 0) == old) 1.0 else -1.0
+    val r = runScript(seed, RestNoise(0.0, 0.08), absence(rest, back, reach), AppScreen.QUICK_PANEL, config, openAt = 120_000)
+    return r.speeches.any { (ms, text) -> ms >= 120_000 + back && text == if (reach > 0) "Sim" else "Não" }
+}
+
+/** O descanso muda de repente, ou a pessoa lê um lado da tela: nada disso é escolha. */
+internal val SURPRISES = listOf(
+    "descansa em −0,41, lê em +0,4 por 1,5 s" to change(-0.41, 0.4, 1_500),
+    "descansa em −0,41, lê em +0,4 por 3 s" to change(-0.41, 0.4, 3_000),
+    "descansa no centro, lê em +0,4 por 3 s" to change(0.0, 0.4, 3_000),
+    "o descanso muda de −0,41 para +0,41" to change(-0.41, 0.41, 20_000),
+    "o descanso muda de +0,41 para −0,41" to change(0.41, -0.41, 20_000),
+    "o descanso muda de −0,3 para +0,3" to change(-0.3, 0.3, 20_000),
+)
