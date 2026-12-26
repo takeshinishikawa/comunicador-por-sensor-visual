@@ -226,6 +226,29 @@ class AppControllerTest {
     }
 
     @Test
+    fun aCameraThatComesBackMuteAfterFailingIsTurnedOnAgain() {
+        val plans = listOf(
+            listOf(FakeCamera.Opening.FAILS, FakeCamera.Opening.MUTE),
+            listOf(FakeCamera.Opening.FAILS, FakeCamera.Opening.FAILS, FakeCamera.Opening.MUTE),
+            listOf(FakeCamera.Opening.GOOD, FakeCamera.Opening.FAILS, FakeCamera.Opening.MUTE, FakeCamera.Opening.MUTE),
+        )
+        plans.forEach { plan ->
+            appTest {
+                camera.openings += plan
+                open()
+                if (plan.first() == FakeCamera.Opening.GOOD) {
+                    app.onVisible(false)
+                    pass(300)
+                    app.onVisible(true)
+                }
+                val took = passUntil(60_000) { camera.opened == plan.size + 1 && state.gaze == off(GazeUnavailableReason.NOT_CALIBRATED) }
+                assertTrue(took < 36_000, "$plan: ${camera.opened} coletas em $took ms, ${state.gaze}")
+                assertEquals(1, camera.mostAlive)
+            }
+        }
+    }
+
+    @Test
     fun aBusyCameraAndOneThatGoesMuteAreShownAndRecover() = appTest {
         open()
         calibrate()

@@ -47,7 +47,11 @@ class TrackingController(
     private var attemptAt = 0L
     private var lastFrameAt: Long? = null
     private var lastFaceAt: Long? = null
+    /** Falhou e ainda não voltou a mandar quadro. */
     private var failed = false
+
+    /** Entre uma falha e a próxima tentativa: não há câmera ligada para vigiar. */
+    private var waiting = false
     private var stallMillis = FIRST_STALL_MILLIS
 
     fun onForeground(visible: Boolean) {
@@ -76,9 +80,9 @@ class TrackingController(
         }
     }
 
-    /** Religa uma câmera que ficou muda sem dizer que falhou. Chame a cada ~100–250 ms. */
+    /** Religa uma câmera que ficou muda sem dizer que falhou, inclusive a que religou depois de uma falha. Chame a cada ~100–250 ms. */
     fun onTick() {
-        if (job == null || failed) return
+        if (job == null || waiting) return
         val now = clock.nowNanos()
         if (millis(maxOf(lastFrameAt ?: attemptAt, attemptAt), now) < stallMillis) return
         stallMillis = (stallMillis * 2).coerceAtMost(MAX_WAIT_MILLIS)
@@ -111,6 +115,7 @@ class TrackingController(
         var wait = FIRST_RETRY_MILLIS
         while (true) {
             attemptAt = clock.nowNanos()
+            waiting = false
             var code = EventCode.CAMERA_ERROR
             var delivered = false
             try {
@@ -123,6 +128,7 @@ class TrackingController(
                 if (e is FeatureSourceException) code = e.code
             }
             failed = true
+            waiting = true
             log.event(code)
             if (delivered) wait = FIRST_RETRY_MILLIS
             delay(wait)
