@@ -21,6 +21,9 @@ se vê num arquivo só.
 | `LongBlinkDetector` | `update` → `SwitchEvent(LONG_BLINK)` **ao reabrir** o olho |
 | `GridCalibrationCollector` → `GridRegression.fitBoth` → `CalibrationModel` | medianas por alvo → `predict` → `ScreenPoint` em cm (não limitado à tela) ou `null`; `DriftCorrection` só translada |
 | `GridScore`, `GridCriteria` | acerto por célula e critérios da Fase 0 da grade |
+| `HeadMotion` → `HeadEffect`, `Homography`, `LookTrial` → `LookResult` | teste do olhar (só Lab): quadros do celular andando ensinam quanto a cabeça mexe na íris; 6 modelos sobre as mesmas amostras; só agregados |
+| `EightWay`, `EightWayTrial` | 8 direções além da borda, só do Lab; canto = soma dos lados, `ClosedEyes` diz se o alvo seria lido fechado |
+| `LookCriteria` | vereditos do teste do olhar; valores escritos antes do teste, **não mudam depois do resultado** |
 | `GuidedOrientationProtocol` (retrato × paisagem), `GridTestProtocol` (grade) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`GridTestOutput` |
 | `MovementPlan` → `GuidedOrientationProtocol(movement = …)` | teste de movimento no mesmo roteiro: uma calibração, a medida parada e uma por movimento; um `OrientationResult.movement` por etapa (4 leituras, deslocamento do centro medido × previsto) |
 | `DirectionAccuracyTrial`, `LongBlinkTrial` | contam acertos, erros e falsos dentro dos testes |
@@ -57,6 +60,8 @@ se vê num arquivo só.
 - **Recomeços:** calibração que falha tem teto (guiado 3×, grade 1×); giro e pausa, não. Pausa numa etapa de movimento repete
   o pedido e a etapa inteira, com a mesma calibração. Giro na calibração ou no teste
   (inclusive 90° ↔ 270°) refaz a calibração da parte; na grade com o teste feito, só a deriva.
+- **O efeito da cabeça é só inclinação:** o centro dos quadros em que foi aprendido não entra na correção (recentraria de carona). Sem
+  6° de variação de `H − K` nos dois eixos não há inclinação, e a mudança 1 fica "não medida".
 - Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.
 - **Nada daqui grava.** Amostras e pose por quadro ficam só em RAM, até virar mediana; saem só agregados. Quem grava calibração
   é o lab.

@@ -334,8 +334,8 @@ internal class RidgeFit private constructor(
             }
         }
 
-        /** Resolve `A x = b` (A simétrica positiva definida p×p, linha a linha) para [b1] e [b2], no lugar. */
-        private fun choleskySolve(a: DoubleArray, p: Int, b1: DoubleArray, b2: DoubleArray): Boolean {
+        /** Resolve `A x = b` (A simétrica positiva definida p×p, linha a linha) para [b1] e [b2], no lugar; a diagonal de [a] fica com os pivôs. */
+        internal fun choleskySolve(a: DoubleArray, p: Int, b1: DoubleArray, b2: DoubleArray): Boolean {
             for (j in 0 until p) {
                 var d = a[j * p + j]
                 for (m in 0 until j) d -= a[j * p + m] * a[j * p + m]

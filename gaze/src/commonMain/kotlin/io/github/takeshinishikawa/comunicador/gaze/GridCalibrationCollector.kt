@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.gaze
 
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.QualityFlags
+import kotlin.math.abs
 
 /**
  * Ponto de calibração da grade em **frações da tela** (0…1, a partir do canto superior esquerdo, como
@@ -75,9 +76,22 @@ object GridSignals {
 
 /**
  * Resultado de um ponto: medianas dos sinais ([GridSignals]) das amostras aceitas e quantas foram ([samples]).
- * Mediana de blendshape `NaN` se eles não cobriram a maioria das amostras do ponto.
+ * Mediana de blendshape `NaN` se eles não cobriram a maioria das amostras do ponto; o mesmo vale para [pose] (`null`),
+ * [openness] e [blink]. Só em RAM: nada disto é gravado.
  */
-class GridPointSample(val target: GridTarget, medians: FloatArray, val samples: Int) {
+class GridPointSample(
+    val target: GridTarget,
+    medians: FloatArray,
+    val samples: Int,
+    /** Pose da cabeça nos mesmos quadros (medianas). */
+    val pose: NeutralPose? = null,
+    /** Abertura e `eyeBlink` medianos, médias dos dois olhos. */
+    val openness: Float = Float.NaN,
+    val blink: Float = Float.NaN,
+    /** Desvio absoluto mediano da íris entre os quadros do ponto: o tremor, em unidades do sinal. */
+    val irisMadH: Float = Float.NaN,
+    val irisMadV: Float = Float.NaN,
+) {
     private val values = medians.copyOf(GridSignals.COUNT)
 
     /** Mediana do sinal [index] ([GridSignals]). */
@@ -86,6 +100,14 @@ class GridPointSample(val target: GridTarget, medians: FloatArray, val samples: 
     /** `true` se todos os sinais da [variant] estão disponíveis. */
     fun hasVariant(variant: SignalVariant): Boolean = GridSignals.indicesFor(variant).none { values[it].isNaN() }
 
+    /** O mesmo ponto com a íris trocada ([HeadEffect]). */
+    internal fun withIris(h: Float, v: Float): GridPointSample {
+        val medians = values.copyOf()
+        medians[GridSignals.H_IRIS] = h
+        medians[GridSignals.V_IRIS] = v
+        return GridPointSample(target, medians, samples, pose, openness, blink, irisMadH, irisMadV)
+    }
+
     override fun toString(): String = "GridPointSample($target, ${values.contentToString()}, n=$samples)"
 }
 
@@ -93,7 +115,7 @@ class GridPointSample(val target: GridTarget, medians: FloatArray, val samples: 
  * Coleta da calibração da grade (TK-061): um alvo de cada vez, na ordem de [targets] ([GridLayouts.fivePoints] ou
  * [GridLayouts.ninePoints]; 1 ponto serve à correção de deriva, TK-063). Em cada alvo descarta os primeiros
  * [Config.settleMillis] (o olho ainda está chegando), rejeita quadros por qualidade e, ao fim do alvo, guarda a
- * **mediana** de cada sinal. Alvo com menos de [Config.minSamples] amostras aceitas é refeito, até
+ * **mediana** de cada sinal (e da pose e da pálpebra, nos mesmos quadros). Alvo com menos de [Config.minSamples] amostras aceitas é refeito, até
  * [Config.maxAttemptsPerPoint] vezes; depois a coleta falha ([State.FAILED]) ou, com [Config.skipFailedPoints] (teste da
  * grade, TK-064), pula o alvo ([skipped]) e segue.
  *
@@ -203,6 +225,8 @@ class GridCalibrationCollector(
     private val blinks = FloatArray(config.capacity)
     private var nOpen = 0
     private var nBlink = 0
+    private val poses = Array(POSE_VALUES) { FloatArray(config.capacity) }
+    private var nPose = 0
     private var stepStartNanos = Long.MIN_VALUE
     private val done = ArrayList<GridPointSample>(targets.size)
 
@@ -240,13 +264,19 @@ class GridCalibrationCollector(
             if (!v.isNaN() && counts[i] < config.capacity) buffers[i][counts[i]++] = v
         }
         lastFrameAccepted = true
-        if (pointIndex == neutralIndex) {
-            val open = DirectionSignals.mean(f.openLeft, f.openRight)
-            if (!open.isNaN() && nOpen < config.capacity) opens[nOpen++] = open
-            if (f.hasBlendshapes) {
-                val blink = DirectionSignals.mean(f.eyeBlinkLeft, f.eyeBlinkRight)
-                if (!blink.isNaN() && nBlink < config.capacity) blinks[nBlink++] = blink
-            }
+        val open = DirectionSignals.mean(f.openLeft, f.openRight)
+        if (!open.isNaN() && nOpen < config.capacity) opens[nOpen++] = open
+        if (f.hasBlendshapes) {
+            val blink = DirectionSignals.mean(f.eyeBlinkLeft, f.eyeBlinkRight)
+            if (!blink.isNaN() && nBlink < config.capacity) blinks[nBlink++] = blink
+        }
+        if ((f.headYaw + f.headPitch + f.headZ + f.faceX + f.faceY).isFinite() && nPose < config.capacity) {
+            poses[0][nPose] = f.headYaw
+            poses[1][nPose] = f.headPitch
+            poses[2][nPose] = f.headZ
+            poses[3][nPose] = f.faceX
+            poses[4][nPose] = f.faceY
+            nPose++
         }
     }
 
@@ -268,14 +298,21 @@ class GridCalibrationCollector(
         val medians = FloatArray(GridSignals.COUNT)
         for (i in 0 until GridSignals.COUNT) {
             val k = counts[i]
-            val enough = if (i == GridSignals.H_IRIS || i == GridSignals.V_IRIS) k > 0 else k >= config.minSamples && k * 2 >= n
-            medians[i] = if (enough) median(buffers[i], k) else Float.NaN
+            val enough = if (i == GridSignals.H_IRIS || i == GridSignals.V_IRIS) k > 0 else covers(k, n)
+            medians[i] = if (enough) medianOf(buffers[i], k) else Float.NaN
         }
-        done += GridPointSample(targets[pointIndex], medians, n)
+        done += GridPointSample(
+            targets[pointIndex], medians, n,
+            pose = if (covers(nPose, n)) poseMedian() else null,
+            openness = if (covers(nOpen, n)) medianOf(opens, nOpen) else Float.NaN,
+            blink = if (covers(nBlink, n)) medianOf(blinks, nBlink) else Float.NaN,
+            irisMadH = mad(GridSignals.H_IRIS, medians),
+            irisMadV = mad(GridSignals.V_IRIS, medians),
+        )
         consecutiveSkips = 0
         if (pointIndex == neutralIndex) {
-            if (nOpen >= config.minSamples) neutralOpenness = median(opens, nOpen)
-            if (nBlink >= config.minSamples) neutralBlink = median(blinks, nBlink)
+            if (nOpen >= config.minSamples) neutralOpenness = medianOf(opens, nOpen)
+            if (nBlink >= config.minSamples) neutralBlink = medianOf(blinks, nBlink)
         }
         nextPoint()
     }
@@ -296,13 +333,32 @@ class GridCalibrationCollector(
         counts.fill(0)
         nOpen = 0
         nBlink = 0
+        nPose = 0
         progress = 0f
         stepStartNanos = Long.MIN_VALUE
     }
 
-    private fun median(values: FloatArray, n: Int): Float {
-        val sorted = values.copyOf(n)
-        sorted.sort()
-        return if (n % 2 == 1) sorted[n / 2] else (sorted[n / 2 - 1] + sorted[n / 2]) / 2f
+    /** Sinal opcional visto em [k] dos [n] quadros do ponto: basta para uma mediana. */
+    private fun covers(k: Int, n: Int): Boolean = k >= config.minSamples && k * 2 >= n
+
+    private fun poseMedian(): NeutralPose? = NeutralPose(
+        headYaw = medianOf(poses[0], nPose), headPitch = medianOf(poses[1], nPose), headZ = medianOf(poses[2], nPose),
+        faceX = medianOf(poses[3], nPose), faceY = medianOf(poses[4], nPose),
+    ).takeIf { it.isUsable }
+
+    private fun mad(signal: Int, medians: FloatArray): Float {
+        val k = counts[signal]
+        return medianOf(FloatArray(k) { abs(buffers[signal][it] - medians[signal]) }, k)
     }
+
+    private companion object {
+        const val POSE_VALUES = 5
+    }
+}
+
+/** Mediana dos [n] primeiros valores (n ≥ 1). */
+internal fun medianOf(values: FloatArray, n: Int = values.size): Float {
+    val sorted = values.copyOf(n)
+    sorted.sort()
+    return if (n % 2 == 1) sorted[n / 2] else (sorted[n / 2 - 1] + sorted[n / 2]) / 2f
 }
