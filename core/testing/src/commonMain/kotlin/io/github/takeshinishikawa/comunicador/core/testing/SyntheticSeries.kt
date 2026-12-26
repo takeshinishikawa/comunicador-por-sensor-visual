@@ -19,6 +19,24 @@ data class TargetStep(val gazeX: Float, val gazeY: Float, val durationMillis: Lo
 }
 
 /**
+ * Fechamento de propósito dos olhos (ou descanso), a partir de [startMillis] e por [durationMillis], rampas incluídas
+ * ([SyntheticParams.blinkRampMillis]). Fechado, a abertura vai a [open], o `eyeBlink*` a [blink] e o olhar vertical lido a
+ * [gazeY]: com a pálpebra baixa a íris estimada desce, e um fechamento pode ser parcial. `NaN` = esse sinal não acompanha:
+ * fica no que a pálpebra daria para o olhar lido (só um sinal denuncia o fechamento).
+ */
+data class ClosureStep(
+    val startMillis: Long,
+    val durationMillis: Long,
+    val open: Float = 0.02f,
+    val blink: Float = 0.9f,
+    val gazeY: Float = Float.NaN,
+) {
+    init {
+        require(startMillis >= 0 && durationMillis > 0) { "fechamento inválido" }
+    }
+}
+
+/**
  * Parâmetros do gerador (ADR-008). Na F0 serão calibrados pelas estatísticas agregadas do laboratório (TK-033/036).
  *
  * Semântica das taxas: eventos por minuto de **tempo disponível** (fora do próprio evento e com rosto), processo de
@@ -65,6 +83,8 @@ data class SyntheticParams(
     val lidDownBlink: Float = Float.NaN,
     val lidNeutralY: Float = 0f,
     val lidDownFullY: Float = 0.15f,
+    /** Fechamentos com hora marcada; vazio = nenhum. Não mudam os sorteios: o resto da série é o mesmo com e sem eles. */
+    val closures: List<ClosureStep> = emptyList(),
     val headZ: Float = 45f,
     val faceX: Float = 0f,
     val faceY: Float = 0f,
@@ -99,7 +119,8 @@ data class SyntheticParams(
  *   aparelho (TK-036/037).
  * - **Íris mantida durante a piscada:** com o olho fechado, a íris (e os blendshapes de olhar) continuam seguindo o
  *   alvo com ruído normal, como se o rastreio não piorasse. No rastreador real a íris some ou salta com o olho
- *   fechado; filtros que dependem de descartar esses quadros não são exercitados aqui.
+ *   fechado; filtros que dependem de descartar esses quadros não são exercitados aqui. Opcional:
+ *   [SyntheticParams.closures], fechamento com a íris descendo, parcial ou visto por um sinal só.
  * Mudar qualquer uma delas muda as séries (suba [GENERATOR_VERSION]).
  */
 object SyntheticSeries {
@@ -183,11 +204,19 @@ object SyntheticSeries {
             val minutes = tMillis / 60_000.0
             val gx = (if (step >= 0) p.targets[step].gazeX.toDouble() else 0.0) +
                 p.driftPerMinuteX * minutes + (if (inSaccade) saccadeX else 0.0) + p.irisSigmaX * rng.nextGaussian()
-            val gy = (if (step >= 0) p.targets[step].gazeY.toDouble() else 0.0) +
+            var gy = (if (step >= 0) p.targets[step].gazeY.toDouble() else 0.0) +
                 p.driftPerMinuteY * minutes + (if (inSaccade) saccadeY else 0.0) + p.irisSigmaY * rng.nextGaussian()
             val yaw = p.headSigmaYaw * rng.nextGaussian()
             val pitch = p.headSigmaPitch * rng.nextGaussian()
             val roll = p.headSigmaRoll * rng.nextGaussian()
+            val closure = p.closures.firstOrNull { tMillis >= it.startMillis && tMillis < it.startMillis + it.durationMillis }
+            var closureFrac = 0.0
+            if (closure != null) {
+                val into = tMillis - closure.startMillis
+                val ramp = p.blinkRampMillis
+                closureFrac = if (ramp == 0L) 1.0 else minOf(1.0, into.toDouble() / ramp, (closure.durationMillis - into).toDouble() / (2 * ramp))
+                if (!closure.gazeY.isNaN()) gy += (closure.gazeY - gy) * closureFrac
+            }
             var restOpen = p.baseOpen.toDouble()
             var restBlink = OPEN_BLINK_SCORE
             if (lidDrop) {
@@ -195,8 +224,8 @@ object SyntheticSeries {
                 restOpen *= 1.0 - (1.0 - p.lidDownOpenFactor) * d
                 if (!p.lidDownBlink.isNaN()) restBlink += (p.lidDownBlink - OPEN_BLINK_SCORE) * d
             }
-            val open: Double
-            val blinkScore: Double
+            var open: Double
+            var blinkScore: Double
             if (!blinking) {
                 open = restOpen
                 blinkScore = restBlink
@@ -206,6 +235,10 @@ object SyntheticSeries {
             } else {
                 open = restOpen + (CLOSED_OPEN - restOpen) * closedFrac
                 blinkScore = restBlink + (BLINK_SCORE - restBlink) * closedFrac
+            }
+            if (closure != null) {
+                if (!closure.open.isNaN()) open += (closure.open - open) * closureFrac
+                if (!closure.blink.isNaN()) blinkScore += (closure.blink - blinkScore) * closureFrac
             }
             yield(frame(p, ts, gx, gy, open, blinkScore, yaw, pitch, roll))
         }

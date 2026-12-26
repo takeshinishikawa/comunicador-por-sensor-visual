@@ -49,6 +49,9 @@ class FakeCamera(private val clock: Clock) : CameraPort {
     /** Queixo ~6° mais baixo, com os números do A56 (25/12): pose, +1,35 no vertical dos blendshapes e +0,31 no da íris. */
     var chinDown = false
 
+    /** Olhos fechados: abertura e `eyeBlink` lidos. A pálpebra não muda com o olhar aberto: 0,30 e 0,05 em qualquer direção. */
+    var shut: Pair<Float, Float>? = null
+
     /** A íris não acompanha o olhar para este lado; os blendshapes, sim. */
     var irisMisses: Direction? = null
 
@@ -100,10 +103,10 @@ class FakeCamera(private val clock: Clock) : CameraPort {
         val down = 0.1f + if (at == Direction.DOWN) 0.4f else 0f
         return FaceFeatures(
             tsNanos = ts, facePresent = true, irisLeftX = x, irisLeftY = y, irisRightX = x, irisRightY = y,
-            openLeft = 0.3f, openRight = 0.3f, hasBlendshapes = true,
+            openLeft = shut?.first ?: 0.3f, openRight = shut?.first ?: 0.3f, hasBlendshapes = true,
             eyeLookInLeft = 0f, eyeLookOutLeft = 0f, eyeLookUpLeft = up, eyeLookDownLeft = down,
             eyeLookInRight = 0f, eyeLookOutRight = 0f, eyeLookUpRight = up, eyeLookDownRight = down,
-            eyeBlinkLeft = 0.05f, eyeBlinkRight = 0.05f, headYaw = if (chinDown) 2.3f else 0f,
+            eyeBlinkLeft = shut?.second ?: 0.05f, eyeBlinkRight = shut?.second ?: 0.05f, headYaw = if (chinDown) 2.3f else 0f,
             headPitch = if (chinDown) -5.7f else 0f, headRoll = 0f, headZ = if (chinDown) 43.9f else 45f,
             faceX = if (chinDown) 0.01f else 0f, faceY = if (chinDown) -0.02f else 0f, irisDiameterPx = 12f, faceLuma = Float.NaN, qualityFlags = QualityFlags.NONE,
         )

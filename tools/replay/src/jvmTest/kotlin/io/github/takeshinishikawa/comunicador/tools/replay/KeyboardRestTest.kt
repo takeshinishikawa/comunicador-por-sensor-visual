@@ -70,7 +70,7 @@ class KeyboardRestTest {
             else -> GazeTarget(0.0, 0.0)
         }
         // Cada passo: 1 s no meio e 1,6 s no lado.
-        val track = directions(9, IRIS_PROFILES[0].copy(bias = 0.0), 1) { ms -> aim(looks.getOrNull((ms / 2_600).toInt()).takeIf { ms % 2_600 >= 1_000 }) }
+        val track = directions(9, IRIS_PROFILES[0].copy(bias = 0.0), 1, target = { ms -> aim(looks.getOrNull((ms / 2_600).toInt()).takeIf { ms % 2_600 >= 1_000 }) })
         val session = TalkSession(restTree, AppSettings(), KeyTree())
         session.onGazeAvailability(GazeAvailability.Available)
         session.onAction(UiAction.OpenKeyboard, 0L)

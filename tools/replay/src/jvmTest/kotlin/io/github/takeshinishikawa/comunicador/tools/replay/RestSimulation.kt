@@ -68,7 +68,7 @@ internal val IRIS_PROFILES = listOf(
 
 /** Uma leitura do olhar: a variante e os parâmetros dela. */
 internal class GazeReading(val variant: SignalVariant, val config: CalibratedDirectionEstimator.Config) {
-    fun estimator() = CalibratedDirectionEstimator(restCalibration, variant, config)
+    fun estimator(calibration: DirectionCalibration = restCalibration) = CalibratedDirectionEstimator(calibration, variant, config)
 }
 
 /** O centro só da calibração, o **padrão do app**: a própria [AppDirectionReading]. */
@@ -94,6 +94,24 @@ private const val NEUTRAL_Y = -0.08 // retrato: olhar o centro já dá "para bai
 private const val SPAN = 0.15 // íris do centro ao extremo calibrado
 private const val T0 = 1_000_000_000L
 
+/**
+ * Pálpebra de uma pessoa: abertura e `eyeBlink` no centro e olhando para o BAIXO calibrado, e o tremor dos dois sinais (relativo na
+ * abertura). **Suposição**: nenhum destes números foi medido no A56.
+ */
+internal data class Lid(
+    val open: Double, val blink: Double, val downOpen: Double, val downBlink: Double,
+    val sigmaOpen: Double = 0.06, val sigmaBlink: Double = 0.03,
+) {
+    val calibration: DirectionCalibration by lazy {
+        restCalibration.copy(
+            neutralOpenness = open.toFloat(), neutralBlink = blink.toFloat(), downOpenness = downOpen.toFloat(), downBlink = downBlink.toFloat(),
+        )
+    }
+}
+
+/** Fechamento no instante: [frac] 0 = aberto, 1 = fechado nos níveis dados, com o vertical lido em [vertical]. */
+internal class Shut(val frac: Double, val open: Double, val blink: Double, val vertical: Double)
+
 /** Calibração pelo coletor real, com o roteiro padrão. */
 internal val restCalibration: DirectionCalibration by lazy {
     val y = NEUTRAL_Y.toFloat()
@@ -118,13 +136,18 @@ internal class GazeTarget(val horizontal: Double?, val vertical: Double?)
 
 /**
  * Gera os quadros: 24 a 30 fps (sorteado por série, com tremor de intervalo), 15 piscadas por minuto de 100 a 400 ms com
- * pálpebra em rampa que puxa o vertical para baixo. [target] diz para onde a pessoa olha no instante (ms).
+ * pálpebra em rampa que puxa o vertical para baixo. [target] diz para onde a pessoa olha no instante (ms). Com [lid], a pálpebra
+ * desce com o olhar e treme; sem ela, fica parada na altura do centro (a série de sempre). [shut] fecha os olhos.
  */
 internal class RestSeries(
     seed: Long, private val noise: RestNoise, private val blinksPerMinute: Int = 15,
+    private val lid: Lid? = null, private val shut: (Long) -> Shut? = { null },
     private val target: (Long) -> GazeTarget? = { null },
 ) {
     private val rng = SplitMix64(seed * 7919 + 13)
+    private val lidRng = SplitMix64(seed * 104_729 + 7)
+    private var openTremor = lidRng.nextGaussian()
+    private var blinkTremor = lidRng.nextGaussian()
     private val frameNanos = 1_000_000_000.0 / (24 + rng.nextDouble() * 6)
     private var drift = rng.nextGaussian()
     private var tremor = rng.nextGaussian()
@@ -150,11 +173,29 @@ internal class RestSeries(
             blinkEnd = ts + ((100 + rng.nextDouble() * 300) * 1e6).toLong()
         }
         val closed = if (ts < blinkEnd) minOf(1.0, (ts - blinkStart + dt) / 60e6, (blinkEnd - ts) / 120e6) else 0.0
+        val looking = v
         v -= 0.6 * closed
+        val held = shut((ts - T0) / 1_000_000L)
+        if (held != null) v += (held.vertical + wander - v) * held.frac
         val y = NEUTRAL_Y + SPAN * v
         val x = SPAN * h
-        val open = (0.30 * (1 - closed) + 0.02 * closed).toFloat()
-        val blink = (0.05 * (1 - closed) + 0.9 * closed).toFloat()
+        var restOpen = 0.30
+        var restBlink = 0.05
+        if (lid != null) {
+            openTremor = ar1(openTremor, s, noise.tremorTauSeconds, lidRng)
+            blinkTremor = ar1(blinkTremor, s, noise.tremorTauSeconds, lidRng)
+            val down = (-looking).coerceIn(0.0, 1.3)
+            restOpen = lid.open + (lid.downOpen - lid.open) * down
+            restBlink = lid.blink + (lid.downBlink - lid.blink) * down
+            if (held != null) {
+                restOpen += (held.open - restOpen) * held.frac
+                restBlink += (held.blink - restBlink) * held.frac
+            }
+            restOpen *= 1 + lid.sigmaOpen * openTremor
+            restBlink = (restBlink + lid.sigmaBlink * blinkTremor).coerceIn(0.0, 1.0)
+        }
+        val open = (restOpen * (1 - closed) + 0.02 * closed).toFloat()
+        val blink = (restBlink * (1 - closed) + 0.9 * closed).toFloat()
         fun shape(value: Double) = (2 * value).coerceIn(0.0, 1.0).toFloat()
         return template.copy(
             tsNanos = ts,
@@ -165,9 +206,9 @@ internal class RestSeries(
         )
     }
 
-    private fun ar1(value: Double, seconds: Double, tau: Double): Double {
+    private fun ar1(value: Double, seconds: Double, tau: Double, random: SplitMix64 = rng): Double {
         val keep = 1 / (1 + seconds / tau)
-        return keep * value + sqrt(1 - keep * keep) * rng.nextGaussian()
+        return keep * value + sqrt(1 - keep * keep) * random.nextGaussian()
     }
 }
 
@@ -194,10 +235,10 @@ internal fun standingCaregiver(seed: Int, noise: RestNoise, minutes: Int, maxGla
     val starts = LongArray(minutes * 6) { it * 10_000L + rng.nextInt(5_000) }
     val ends = LongArray(starts.size) { starts[it] + 300 + rng.nextInt(maxGlanceMillis - 300) }
     val up = GazeTarget(0.0, 0.95)
-    return directions(seed, noise, minutes, config) { ms ->
+    return directions(seed, noise, minutes, config, { ms ->
         val i = (ms / 10_000).toInt()
         if (i < starts.size && ms in starts[i]..ends[i]) up else null
-    }
+    })
 }
 
 /** Repouso em que a pessoa baixa o queixo e volta, a cada 30 s: o centro vertical anda [shift] e volta, 60 vezes por hora. */
@@ -214,9 +255,10 @@ internal fun directions(
     seed: Int, noise: RestNoise, minutes: Int,
     config: GazeReading = FIXED_CONFIG,
     target: (Long) -> GazeTarget? = { null },
+    lid: Lid? = null,
 ): DirectionTrack {
-    val series = RestSeries(seed.toLong(), noise, target = target)
-    val estimator = config.estimator()
+    val series = RestSeries(seed.toLong(), noise, lid = lid, target = target)
+    val estimator = config.estimator(lid?.calibration ?: restCalibration)
     val end = T0 + minutes * 60_000_000_000L
     val samples = ArrayList<GazeSample>(minutes * 1_800)
     val vertical = ArrayList<Float>(minutes * 1_800)

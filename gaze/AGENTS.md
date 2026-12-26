@@ -13,10 +13,11 @@ se vê num arquivo só.
 | `DirectionSignals`, `EyeClosure` | sinais brutos sem calibração (`NaN` = indisponível) e critério de olho fechado |
 | `DirectionCalibrationCollector` → `DirectionCalibration` | coleta guiada (centro, cima, baixo, esquerda, direita); só agregados. `weakSides()` = lados que quem coleta refaz (`redo`) |
 | `CalibrationGuide`, `DirectionCalibrationCodec` | o roteiro por voz da calibração do **app** (≤ 20 s, toda espera com limite, lado fraco refeito uma vez, decidido por `Config.variant`: a leitura que quem usa vai usar) e a ida e volta para `StoredCalibration`, só agregados |
-| `AppDirectionReading` | como o **app** lê o olhar, num lugar só: `IRIS_ONLY`, limiares, sem compensação de pose; o motivo medido está no KDoc. O lab não usa |
+| `AppDirectionReading` | como o **app** lê o olhar, num lugar só: `IRIS_ONLY`, limiares, olho fechado na dúvida, sem compensação de pose; o motivo medido está no KDoc. O lab não usa |
 | `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) e compensação de pose opcionais, desligados por padrão |
 | `PoseCompensationParams`, `NeutralPose` | compensação de pose (`Config.poseCompensation`): desconta do neutro a mudança de ângulo, posição do rosto e distância desde a calibração; `forScreen` dá o centro da tela em relação à câmera; `lastPoseShift*` = o que foi descontado |
 | `RestCenteringParams` | descanso torto descontado do vertical (`Config.restCentering`, `null` = desligado; só o interruptor de teste do app liga). **Só enfraquece o sinal**, nunca fortalece; esquece depois de 10 s sem ver os olhos; `lastVerticalFromCalibration` = o valor sem isso |
+| `ClosedEyesParams` (`Config.closedEyes`, só o app liga) | olho fechado **na dúvida**: um sinal (abertura **ou** `eyeBlink`) além do BAIXO calibrado basta, **só com a leitura em BAIXO**; fora dele, os dois sinais, como antes (senão a campainha se perde). Depois de fechamento longo ou que oscila, BAIXO pede prova de olho aberto. Desligado, a saída é a de antes |
 | `LongBlinkDetector` | `update` → `SwitchEvent(LONG_BLINK)` **ao reabrir** o olho |
 | `GridCalibrationCollector` → `GridRegression.fitBoth` → `CalibrationModel` | medianas por alvo → `predict` → `ScreenPoint` em cm (não limitado à tela) ou `null`; `DriftCorrection` só translada |
 | `GridScore`, `GridCriteria` | acerto por célula e critérios da Fase 0 da grade |
@@ -38,7 +39,9 @@ se vê num arquivo só.
 - **Descontar o descanso não facilita lado nenhum:** do lado do desvio, a exigência de força da sessão vale o mesmo sinal calibrado
   de antes, ou mais se o descanso for muito torto; o lado oposto não muda. O tremor não entra: ler um lado parecia tremor.
   Os parâmetros saíram de repouso simulado (`tools/replay/AGENTS.md`); mudou um, refaça as tabelas de lá.
-- **Olho fechado congela** o estado do estimador (saída `UNKNOWN`) por até 300 ms; acima disso, ou sem rosto ou sinal, zera.
+- **Pálpebra baixa faz a íris lida descer:** olho fechado sem ser visto como fechado vira BAIXO forte ("Não" falso no A56, 26/12). Por isso
+  o app usa `closedEyes`: mudar os limites dele pede as tabelas de `tools/replay/AGENTS.md` ("Olhos fechados").
+- **Olho fechado congela** o estado do estimador (saída `UNKNOWN`) por até 300 ms (500 ms no app); acima disso, ou sem rosto ou sinal, zera.
 - **A calibração guarda 5 números da pose do neutro** (`neutralPose`: yaw, pitch, z, `faceX`, `faceY`), nada mais do rosto.
   Sem eles, ou com a compensação desligada, a saída é idêntica à de antes. Os testes guiado e da grade rodam sem ela e sem o centro refeito.
 - **Teste de movimento não compara com o neutro:** o alvo começa com o olhar *parado* (`StillGaze`), igual nas 4 leituras; quem

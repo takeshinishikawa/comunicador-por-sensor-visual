@@ -210,12 +210,13 @@ class AppController(
         val effects = feed { onGaze(sample) }.orEmpty()
         if (!counts) return
         val seen = sample.direction != Direction.UNKNOWN
-        meter.onFrame(
+        val counted = meter.onFrame(
             features.tsNanos,
             horizontal = if (seen) estimator.lastNormalizedHorizontal else Float.NaN,
             vertical = if (seen) estimator.lastVerticalFromCalibration else Float.NaN,
             verticalUsed = if (seen) estimator.lastNormalizedVertical else Float.NaN,
         )
+        meter.onLid(features, counted, closed = estimator.lastEyesClosed)
         if (effects.isNotEmpty()) {
             val spoke = effects.any { it is AppEffect.Speak }
             meter.onGazeCommand(
@@ -285,6 +286,7 @@ class AppController(
 
     private fun use(calibration: DirectionCalibration?) {
         ready = true
+        meter.onCalibration(calibration)
         estimator = calibration?.let { AppDirectionReading.estimator(it, restCorrection = correction.value) }
         // Outra calibração, outra leitura: o que o olhar já tinha juntado não vale mais.
         feed { onGazeAvailability(GazeAvailability.Starting) }
