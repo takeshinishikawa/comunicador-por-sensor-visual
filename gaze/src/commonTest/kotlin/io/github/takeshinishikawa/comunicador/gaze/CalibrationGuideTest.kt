@@ -142,6 +142,52 @@ class CalibrationGuideTest {
     }
 
     @Test
+    fun givingUpWhileOnlyDownIsRedoneKeepsWhatWasAlreadyCollected() {
+        val troubles = listOf<Pair<String, Room.() -> Unit>>(
+            "rosto sumiu" to { face = false },
+            "câmera parou" to { frames = false },
+            "roteiro estourou" to { speech = { null } },
+        )
+        troubles.forEach { (name, trouble) ->
+            val limit = if (name == "roteiro estourou") 23_000L else 90_000L
+            val room = Room(CalibrationGuide.Config(totalLimitMillis = limit))
+            room.reach[Direction.DOWN] = 0f
+            room.guide.start(room.now)
+            room.run(60_000) { "De novo. Olhe para baixo." in room.said }
+            assertTrue(room.results.isEmpty())
+            room.trouble()
+            room.run(60_000) { room.waiting }
+            val ui = assertNotNull(room.guide.ui, name)
+            assertFalse(ui.failed, name)
+            assertEquals(setOf(Direction.DOWN), ui.weakSides, name)
+            assertEquals(setOf(Direction.DOWN), room.results.single().weakSides(), name)
+            assertEquals(CalibrationGuide.Beep.FINISHED, room.beeps.last(), name)
+        }
+    }
+
+    @Test
+    fun givingUpWhileAnotherSideIsRedoneOrOnANewRunIsStillAFailure() {
+        val room = Room()
+        room.reach[Direction.LEFT] = 0f
+        room.guide.start(room.now)
+        room.run(60_000) { "De novo. Olhe para a esquerda." in room.said }
+        room.face = false
+        room.run(60_000) { room.waiting }
+        assertTrue(assertNotNull(room.guide.ui).failed)
+        assertTrue(room.results.isEmpty())
+
+        val again = Room()
+        again.reach[Direction.DOWN] = 0f
+        again.calibrate()
+        again.guide.fail("Falta permitir a câmera.", again.now) // motivo de fora: não é o fim de uma coleta
+        assertTrue(assertNotNull(again.guide.ui).failed)
+        again.face = false
+        again.calibrate()
+        assertTrue(assertNotNull(again.guide.ui).failed)
+        assertEquals(1, again.results.size)
+    }
+
+    @Test
     fun anotherWeakSideIsAFailureThatKeepsNothingAndCanBeFixedAlone() {
         val room = Room()
         room.reach[Direction.RIGHT] = 0f
@@ -313,6 +359,28 @@ class CalibrationGuideTest {
             assertEquals(26, stored.values.size)
             assertEquals(c, DirectionCalibrationCodec.decode(stored))
         }
+    }
+
+    /** O que já está gravado nos aparelhos: se este teste mudar, [DirectionCalibrationCodec.SCHEMA] tem de subir. */
+    @Test
+    fun codecOrderIsTheOneAlreadyOnDisk() {
+        val horizontal = AxisCalibration(1f, 2f, 3f, 4f)
+        val blendVertical = AxisCalibration(9f, 10f, 11f, 12f)
+        val calibration = DirectionCalibration(
+            blendshapes = VariantCalibration(horizontal, blendVertical),
+            irisOnly = VariantCalibration(horizontal, AxisCalibration(5f, 6f, 7f, 8f)),
+            neutralOpenness = 18f,
+            neutralBlink = 19f,
+            downOpenness = 20f,
+            downBlink = 21f,
+            horizontalBlendshapes = AxisCalibration(13f, 14f, 15f, 16f),
+            neutralPose = NeutralPose(headYaw = 22f, headPitch = 23f, headZ = 24f, faceX = 25f, faceY = 26f),
+        )
+        val onDisk = StoredCalibration(1, List(26) { i -> if (i == 16) 0f else i + 1f })
+        assertEquals(onDisk, DirectionCalibrationCodec.encode(calibration))
+        assertEquals(calibration, DirectionCalibrationCodec.decode(onDisk))
+        val byBlendshapes = DirectionCalibrationCodec.decode(onDisk.copy(values = onDisk.values.toMutableList().also { it[16] = 1f }))
+        assertEquals(HorizontalSource.BLENDSHAPES, byBlendshapes?.blendshapes?.horizontalSource)
     }
 
     @Test
