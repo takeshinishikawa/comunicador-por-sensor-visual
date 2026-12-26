@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.data
 
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
+import io.github.takeshinishikawa.comunicador.core.model.LearnedWords
 import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 
 // Formatos de texto gravados: a versão vem primeiro e `#` marca o fim (sem ele, o texto foi cortado). Mudou o
@@ -69,6 +70,41 @@ internal object CalibrationCodec {
             null
         }
     }
+}
+
+/** `1;palavra=3,outra=1;^>palavra=3,palavra>outra=1#` */
+internal object LearnedWordsCodec {
+    private const val VERSION = "1"
+
+    /** Palavra que quebraria o formato fica de fora; o teclado só escreve letras e hífen. */
+    fun encode(learned: LearnedWords): String {
+        val words = learned.words.filterKeys(::isWord).map { (word, uses) -> "$word=$uses" }
+        val pairs = learned.pairs.filterKeys { it == LearnedWords.START || isWord(it) }.flatMap { (previous, next) ->
+            next.filterKeys(::isWord).map { (word, uses) -> "$previous>$word=$uses" }
+        }
+        return "$VERSION;${words.joinToString(",")};${pairs.joinToString(",")}$END"
+    }
+
+    /** Tudo ou nada; `null` se ilegível. */
+    fun decode(text: String): LearnedWords? {
+        val parts = text.completeOrNull()?.split(';') ?: return null
+        if (parts.size != 3 || parts[0] != VERSION) return null
+        val words = LinkedHashMap<String, Int>()
+        val pairs = LinkedHashMap<String, LinkedHashMap<String, Int>>()
+        for (item in parts[1].items()) words[item.substringBefore('=')] = item.substringAfter('=').toIntOrNull() ?: return null
+        for (item in parts[2].items()) {
+            val uses = item.substringAfter('=').toIntOrNull() ?: return null
+            pairs.getOrPut(item.substringBefore('>')) { LinkedHashMap() }[item.substringAfter('>').substringBefore('=')] = uses
+        }
+        return try {
+            LearnedWords(words, pairs)
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private fun String.items(): List<String> = if (isEmpty()) emptyList() else split(',')
+    private fun isWord(word: String): Boolean = word.isNotEmpty() && word.all { it.isLetter() || it == '-' }
 }
 
 private const val END = "#"
