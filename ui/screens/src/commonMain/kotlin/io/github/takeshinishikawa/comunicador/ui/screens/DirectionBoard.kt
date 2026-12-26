@@ -24,6 +24,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.FitText
 import io.github.takeshinishikawa.comunicador.ui.designsystem.OUTLINE
 import io.github.takeshinishikawa.comunicador.ui.designsystem.RegionCard
+import io.github.takeshinishikawa.comunicador.ui.designsystem.TailText
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 
 /**
@@ -31,6 +32,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
  * Lado sem região continua ocupando o lugar dele: a direita nunca vira meio.
  *
  * @param askCenter mostra "Olhe para o meio" (o olhar ainda não vale).
+ * @param draft o que está escrito, no meio: olhar para ele não escolhe nada. Não nulo = teclado, com a forma dele ([KEYBOARD_PORTRAIT]).
  */
 @Composable
 internal fun DirectionBoard(
@@ -40,7 +42,9 @@ internal fun DirectionBoard(
     landscape: Boolean,
     onAction: (UiAction) -> Unit,
     modifier: Modifier = Modifier,
+    draft: String? = null,
 ) {
+    val keyboard = draft != null
     val card: @Composable (Direction, Modifier) -> Unit = { direction, cardModifier ->
         val slot = slots.firstOrNull { it.direction == direction }
         if (slot == null) {
@@ -55,9 +59,23 @@ internal fun DirectionBoard(
                 onSelect = { onAction(slot.action) },
                 onItem = { onAction(UiAction.SelectItem(it)) },
                 modifier = cardModifier,
-                wide = landscape && (direction == Direction.UP || direction == Direction.DOWN),
+                wide = if (keyboard) landscape || direction.isVertical else landscape && direction.isVertical,
+                dense = keyboard,
             )
         }
+    }
+    if (draft != null) {
+        val shape = if (landscape) KEYBOARD_LANDSCAPE else KEYBOARD_PORTRAIT
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            card(Direction.UP, Modifier.fillMaxWidth().weight(shape.up))
+            Row(Modifier.fillMaxWidth().weight(shape.row), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                card(Direction.LEFT, Modifier.weight(shape.left).fillMaxHeight())
+                Center(askCenter, landscape, Modifier.weight(shape.middle).fillMaxHeight(), draft)
+                card(Direction.RIGHT, Modifier.weight(shape.right).fillMaxHeight())
+            }
+            card(Direction.DOWN, Modifier.fillMaxWidth().weight(shape.down))
+        }
+        return
     }
     val hasUp = slots.any { it.direction == Direction.UP }
     val down = slots.firstOrNull { it.direction == Direction.DOWN }
@@ -84,24 +102,40 @@ internal fun DirectionBoard(
     }
 }
 
-/** Ponto de referência parado no centro. O pedido fica acima dele, para o ponto não mudar de lugar. */
+/**
+ * Proporções do teclado, as mesmas em todos os níveis dele: nada muda de lugar entre uma letra e outra. Contas para a tela de 6"
+ * (328 × 488 dp em pé, 560 × 248 deitada, sem os vãos), com treze letras em ESQUERDA e em CIMA e duas linhas de nomes em BAIXO.
+ */
+private class KeyboardShape(val up: Float, val row: Float, val down: Float, val left: Float, val middle: Float, val right: Float)
+
+private val KEYBOARD_PORTRAIT = KeyboardShape(up = 100f, row = 272f, down = 116f, left = 130f, middle = 88f, right = 110f)
+private val KEYBOARD_LANDSCAPE = KeyboardShape(up = 60f, row = 128f, down = 60f, left = 232f, middle = 130f, right = 198f)
+
+private val Direction.isVertical get() = this == Direction.UP || this == Direction.DOWN
+
+/** Ponto de referência parado no centro. O pedido fica acima dele, ou abaixo se há [draft] em cima: o ponto não muda de lugar. */
 @Composable
-private fun Center(ask: Boolean, landscape: Boolean, modifier: Modifier) {
+private fun Center(ask: Boolean, landscape: Boolean, modifier: Modifier, draft: String? = null) {
     Box(modifier.testTag(CENTER_TAG), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(20.dp)) {
             val stroke = 2.dp.toPx()
             drawCircle(Color(OUTLINE), radius = (size.minDimension - stroke) / 2, style = Stroke(stroke))
             if (ask) drawCircle(Color(OUTLINE), radius = size.minDimension / 4)
         }
-        if (ask) {
+        if (ask || draft != null) {
+            val half = Modifier.fillMaxWidth()
+            val request = @Composable { place: Modifier ->
+                if (ask) FitText("Olhe para o meio", Tone.SCREEN, place, maxSp = if (landscape) 18 else 16) else Spacer(place)
+            }
             Column(Modifier.fillMaxSize()) {
-                FitText("Olhe para o meio", Tone.SCREEN, Modifier.fillMaxWidth().weight(1f), maxSp = if (landscape) 18 else 16)
+                if (draft == null) request(half.weight(1f)) else TailText(draft, Tone.SCREEN, half.weight(1f).testTag(DRAFT_TAG))
                 Spacer(Modifier.height(24.dp))
-                Spacer(Modifier.weight(1f))
+                if (draft == null) Spacer(Modifier.weight(1f)) else request(half.weight(1f))
             }
         }
     }
 }
 
 internal const val CENTER_TAG = "centro"
+internal const val DRAFT_TAG = "rascunho"
 private val SMALL_HEIGHT = 56.dp

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,6 +63,9 @@ fun ComunicadorScreen(
     }
     val toggleNotice = { noticeOpen = !noticeOpen }
 
+    // O teclado precisa da altura toda e já mostra o texto na faixa de cima: ali o destaque não aumenta faixa nenhuma.
+    val typing = state.screen == AppScreen.KEYBOARD && !noticeOpen
+
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
         val landscape = maxWidth > maxHeight
         val content: @Composable (Modifier) -> Unit = { modifier ->
@@ -75,13 +79,13 @@ fun ComunicadorScreen(
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().height(if (state.highlightText == null) 48.dp else 72.dp),
+                        modifier = Modifier.fillMaxWidth().height(if (state.highlightText == null || typing) 48.dp else 72.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         NoticeStrip(toggleNotice)
                         Status(state, act, Modifier.weight(1f).fillMaxHeight())
-                        Highlight(state.highlightText, Modifier.weight(1.4f).fillMaxHeight())
-                        PathAndStop(state, act, pathModifier = Modifier.weight(0.6f).fillMaxHeight())
+                        if (!typing) Highlight(state.highlightText, Modifier.weight(1.4f).fillMaxHeight())
+                        PathAndStop(state, act, pathModifier = Modifier.weight(if (typing) 1.4f else 0.6f).fillMaxHeight())
                     }
                     content(Modifier.fillMaxWidth().weight(1f))
                 }
@@ -100,11 +104,11 @@ fun ComunicadorScreen(
                 val calm = state.gaze == GazeAvailability.Available && state.bellHold == null
                 val highlighted = state.highlightText != null
                 Column(
-                    modifier = Modifier.fillMaxWidth().height(if (highlighted) 120.dp else 52.dp),
+                    modifier = Modifier.fillMaxWidth().height(if (highlighted && !typing) 120.dp else 52.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (!highlighted || !calm) Status(state, act, Modifier.fillMaxWidth().height(52.dp))
-                    if (highlighted) Highlight(state.highlightText, Modifier.fillMaxWidth().weight(1f))
+                    if (highlighted && (calm || !typing)) Highlight(state.highlightText, Modifier.fillMaxWidth().weight(1f))
                 }
                 content(Modifier.fillMaxWidth().weight(1f))
                 Row(Modifier.fillMaxWidth().height(68.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -134,6 +138,7 @@ private fun Content(
             landscape = landscape,
             onAction = onAction,
             modifier = modifier,
+            draft = state.draft?.text,
         )
     }
 }
@@ -177,13 +182,22 @@ private fun Highlight(text: String?, modifier: Modifier) {
     )
 }
 
-/** Caminho aberto e, durante a fala, "Parar". */
+/** Caminho aberto, ou o texto escrito no teclado, e, durante a fala, "Parar". */
 @Composable
 private fun PathAndStop(state: AppUiState, onAction: (UiAction) -> Unit, pathModifier: Modifier) {
     if (state.screen == AppScreen.PHRASES && state.breadcrumb.isNotEmpty()) {
         val path = state.breadcrumb.joinToString(" › ")
         FitText(path, Tone.SCREEN, pathModifier.semantics(mergeDescendants = true) { contentDescription = "Você está em: $path" }, maxSp = 18)
         if (needsBackButton(state)) BarButton("Voltar", { onAction(UiAction.Back) }, Modifier.width(80.dp).fillMaxHeight())
+    }
+    if (state.screen == AppScreen.KEYBOARD) {
+        // Inteiro, para quem conversa ler; em paisagem é também o lugar do texto em destaque.
+        val text = state.highlightText ?: state.draft?.text.orEmpty()
+        if (text.isEmpty()) {
+            Spacer(pathModifier)
+        } else {
+            FitText(text, Tone.SCREEN, pathModifier.semantics(mergeDescendants = true) { contentDescription = "Texto escrito: $text" }, maxSp = 24)
+        }
     }
     val speaking = state.speaking
     if (speaking != null) {

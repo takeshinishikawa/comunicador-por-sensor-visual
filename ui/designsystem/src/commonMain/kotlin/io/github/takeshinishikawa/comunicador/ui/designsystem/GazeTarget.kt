@@ -34,6 +34,9 @@ import io.github.takeshinishikawa.comunicador.core.model.Direction
 /** Menor lado de qualquer coisa tocável. */
 val MIN_TOUCH: Dp = 48.dp
 
+/** Menos só para letra de teclado, como nos teclados de celular: treze num lado não cabem com [MIN_TOUCH] numa tela de 6". */
+val MIN_KEY: Dp = 36.dp
+
 /**
  * Alvo do olhar e do toque: preenche de baixo para cima conforme [fraction], com uma linha clara na frente do
  * preenchimento, para o andamento não depender só de cor. O preenchimento passa por [SteadyFill].

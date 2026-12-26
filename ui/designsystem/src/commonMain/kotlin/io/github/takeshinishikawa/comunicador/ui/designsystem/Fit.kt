@@ -20,6 +20,7 @@ data class GridFit(val columns: Int, val sizeSp: Float, val fits: Boolean)
  * Maior letra, igual para todos, e o número de colunas em que todos os [labels] cabem em [width] × [height] px.
  *
  * @param minCell menor lado de cada célula (alvo de toque).
+ * @param columns máximo de colunas.
  * @param measure altura do texto em px nesse tamanho e largura, ou `null` se alguma palavra teria de ser partida.
  */
 fun fitGrid(
@@ -30,9 +31,10 @@ fun fitGrid(
     padding: Int,
     minCell: Int,
     sizes: List<Float>,
+    columns: Int = MAX_COLUMNS,
     measure: (label: String, sizeSp: Float, width: Int) -> Int?,
 ): GridFit {
-    val maxColumns = minOf(labels.size, MAX_COLUMNS)
+    val maxColumns = minOf(labels.size, columns)
     for (size in sizes) {
         for (columns in 1..maxColumns) {
             val rows = (labels.size + columns - 1) / columns
@@ -49,4 +51,37 @@ fun fitGrid(
     return GridFit(1, sizes.last(), fits = false)
 }
 
+/**
+ * [text] com as palavras de mais de [longest] letras partidas com hífen e quebra de linha, de preferência entre vogal e
+ * consoante, onde quase toda sílaba do português acaba. Só para a palavra sugerida que não cabe inteira num lado estreito.
+ */
+fun breakLongWords(text: String, longest: Int): String = text.split(' ').joinToString(" ") { word ->
+    buildString {
+        var rest = word
+        while (rest.length > longest) {
+            val at = (longest - 1 downTo longest / 2).firstOrNull { rest[it - 1].isVowel() && !rest[it].isVowel() } ?: (longest - 1)
+            append(rest, 0, at).append("-\n")
+            rest = rest.substring(at)
+        }
+        append(rest)
+    }
+}
+
+private fun Char.isVowel() = lowercaseChar() in "aeiouáâãàéêíóôõú"
+
+/** O fim de [text] que [fits], por palavras inteiras, com "…" na frente se algo ficou de fora. Nem a última cabe: o fim dela. */
+fun tailThatFits(text: String, fits: (String) -> Boolean): String {
+    if (fits(text)) return text
+    var start = text.length
+    while (start > 0) {
+        val previous = text.lastIndexOf(' ', start - 2) + 1
+        if (!fits(CUT + text.substring(previous))) break
+        start = previous
+    }
+    if (start < text.length) return CUT + text.substring(start)
+    val last = text.substring(text.trimEnd().lastIndexOf(' ') + 1)
+    return (1 until last.length).firstNotNullOfOrNull { cut -> (CUT + last.substring(cut)).takeIf(fits) } ?: CUT
+}
+
+private const val CUT = "…"
 private const val MAX_COLUMNS = 4
