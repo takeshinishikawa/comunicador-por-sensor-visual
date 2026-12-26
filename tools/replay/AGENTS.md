@@ -105,9 +105,13 @@ não depende de `:communication`: mudou a árvore lá, mude em `KeyTree`). Por h
 | desvio que muda | A | 0,0 | 0,1 | 0,0 | 1,2 | 7,0 |
 | desvio que muda | B | 0,0 | 2,2 | 0,0 | 8,6 | 59,2 |
 | desvio que muda | C | 0,0 | 0,8 | 0,0 | 4,0 | 23,4 |
+| horizontal σ 0,29 | A | 0,2 | 0,0 | 0,0 | 0,0 | 0,2 |
+| horizontal σ 0,29 | B | 0,0 | 2,3 | 0,0 | 2,0 | 31,5 |
+| horizontal σ 0,29 | C | 0,1 | 0,2 | 0,0 | 0,0 | 2,4 |
 
 - **Não fala nem aceita palavra:** Falar pede ESQUERDA e a sugestão pede DIREITA, e o ruído medido é quase só vertical. Nas frases, B fala 12
-  a 22 vezes por hora. **Suposição** de peso: horizontal estável (σ 0,08), como no A56.
+  a 22 vezes por hora. **Suposição** de peso: horizontal estável (σ 0,08), como no A56;
+  com σ 0,29 sai até 0,2 palavra por hora, e nenhuma fala.
 - As letras soltas vêm de três CIMAS seguidos (N–Z, `r s t`, `s`) sem BAIXO no meio. A campainha é a das outras telas: o gesto é o mesmo.
 
 ## Repouso ruidoso (só em `jvmTest`)

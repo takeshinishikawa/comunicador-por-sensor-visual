@@ -65,6 +65,7 @@ class KeyboardRestTest {
             "tremor rápido" to { it.copy(tremorTauSeconds = 0.1, driftShare = 0.2) },
             "lento" to { it.copy(tremorTauSeconds = 1.0, driftShare = 0.8, driftTauSeconds = 10.0) },
             "desvio que muda" to { it },
+            "horizontal σ 0,29" to { it.copy(sigmaHorizontal = 0.29) },
         )
         for ((name, change) in models) for (p in 0..2) {
             val c = hours(24, first, change(IRIS_PROFILES[p]), wandering = name == "desvio que muda")
@@ -160,7 +161,7 @@ internal data class KeyTree(
         )
 
         private fun keys(letters: String): Menu = when (letters.length) {
-            2 -> menu(Key(letters[0]), null, Key(letters[1]))
+            2 -> menu(Key(letters[0]), Key(letters[1]), null)
             else -> menu(Key(letters[0]), Key(letters[1]), Key(letters[2]))
         }
 
