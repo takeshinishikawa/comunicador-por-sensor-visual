@@ -18,8 +18,12 @@ import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
  * Na raiz não há para onde voltar. CIMA recebe o último grupo e sobra vazia com 2 itens: é a direção mais ruidosa em
  * repouso e a do gesto da campainha.
  */
-class DirectionNavigator private constructor(private val mode: DirectionMode, private val levels: List<Level>) {
-    constructor(tree: PhraseTree, mode: DirectionMode) : this(mode, listOf(Level("", tree.root.children)))
+class DirectionNavigator private constructor(
+    private val mode: DirectionMode, private val keyboard: Boolean, private val levels: List<Level>,
+) {
+    /** @param keyboard `false` = os itens que abrem o teclado não aparecem. */
+    constructor(tree: PhraseTree, mode: DirectionMode, keyboard: Boolean = false) :
+        this(mode, keyboard, listOf(Level("", tree.root.children.filter { keyboard || !it.opensKeyboard })))
 
     private data class Level(val title: String, val items: List<PhraseNode>)
 
@@ -53,13 +57,13 @@ class DirectionNavigator private constructor(private val mode: DirectionMode, pr
         return when {
             group.items.isEmpty() -> Outcome.Moved(back())
             group.items.size == 1 && !group.back -> open(group.items.single())
-            else -> Outcome.Moved(DirectionNavigator(mode, levels + Level(title(group), group.items)))
+            else -> Outcome.Moved(DirectionNavigator(mode, keyboard, levels + Level(title(group), group.items)))
         }
     }
 
     /** Abre [node] (grupo) ou o escolhe (frase), a partir do nível atual. */
     fun open(node: PhraseNode): Outcome =
-        if (node.isLeaf) Outcome.Chosen(node) else Outcome.Moved(DirectionNavigator(mode, levels + Level(node.label, node.children)))
+        if (node.isLeaf) Outcome.Chosen(node) else Outcome.Moved(DirectionNavigator(mode, keyboard, levels + Level(node.label, node.children.filter { keyboard || !it.opensKeyboard })))
 
     /**
      * Como [open], para um item tocado na tela: abre a partir do nível mais fundo que o contém. Toque duplo, ou toque no
@@ -67,13 +71,13 @@ class DirectionNavigator private constructor(private val mode: DirectionMode, pr
      */
     fun openTouched(node: PhraseNode): Outcome {
         val depth = levels.indexOfLast { level -> level.items.any { it.id == node.id } }.coerceAtLeast(0)
-        return DirectionNavigator(mode, levels.take(depth + 1)).open(node)
+        return DirectionNavigator(mode, keyboard, levels.take(depth + 1)).open(node)
     }
 
     /** Um nível acima; na raiz, ela mesma. */
-    fun back(): DirectionNavigator = if (isRoot) this else DirectionNavigator(mode, levels.dropLast(1))
+    fun back(): DirectionNavigator = if (isRoot) this else DirectionNavigator(mode, keyboard, levels.dropLast(1))
 
-    fun root(): DirectionNavigator = if (isRoot) this else DirectionNavigator(mode, levels.take(1))
+    fun root(): DirectionNavigator = if (isRoot) this else DirectionNavigator(mode, keyboard, levels.take(1))
 
     private fun split(items: List<PhraseNode>): List<Group> {
         val twoWay = mode == DirectionMode.TWO_VERTICAL || mode == DirectionMode.TWO_HORIZONTAL
