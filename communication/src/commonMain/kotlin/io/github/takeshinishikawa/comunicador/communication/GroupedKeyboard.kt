@@ -13,7 +13,8 @@ import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
  * - ESQUERDA, letras A–M; CIMA, letras N–Z ([Letters]);
  * - DIREITA, a 1ª sugestão ou, se nenhuma palavra casa, a própria palavra digitada. Nunca CIMA: é a direção mais ruidosa em
  *   repouso e a da campainha, e uma escolha falsa ali só abre um grupo;
- * - BAIXO, "Falar e mais": Falar, Outras palavras e Apagar. Dentro de qualquer nível, BAIXO volta.
+ * - BAIXO, "Falar e mais": Falar, Outras palavras e Apagar. Dentro de qualquer nível, BAIXO volta. Com o texto já falado
+ *   ([spoken]), Voltar às frases toma o lugar de Outras palavras, que volta com a próxima letra ou palavra, ou ao Apagar.
  *
  * Aceitar uma palavra já a separa da próxima: não há tecla de espaço. As letras saem sem acento; a sugestão e o Falar o põem.
  *
@@ -111,7 +112,7 @@ class GroupedKeyboard private constructor(
         itemId.startsWith(WORD) -> itemId.removePrefix(WORD).takeIf { it in suggestions || it == literal }?.let { write(written.word(it)) }
         itemId == BACK.id -> if (isRoot) null else KeyStep(back())
         itemId == OTHER.id -> if (hasOthers) KeyStep(at(Level.Words)) else null
-        itemId == LEAVE.id -> if (text.isEmpty()) KeyStep(root(), KeyCommand.Leave) else null
+        itemId == LEAVE.id -> if (leaves) KeyStep(root(), KeyCommand.Leave) else null
         itemId == CLEAR_ALL.id -> if (level == Level.ConfirmClear) write(Written()) else null
         itemId == KEEP.id -> if (level == Level.ConfirmClear) KeyStep(root()) else null
         text.isEmpty() -> null
@@ -152,7 +153,7 @@ class GroupedKeyboard private constructor(
             Region(
                 Direction.DOWN,
                 "Falar e mais",
-                listOfNotNull(
+                if (spoken) listOf(SPEAK, LEAVE, DELETE) else listOfNotNull(
                     if (text.isEmpty()) LEAVE else SPEAK,
                     OTHER.takeIf { hasOthers },
                     suggestions.getOrNull(1)?.let(::wordItem),
@@ -170,7 +171,11 @@ class GroupedKeyboard private constructor(
         return parts.mapIndexed { i, part -> letters(sides[i], part) }
     }
 
-    private fun menu(): List<Slot> = listOfNotNull(
+    private fun menu(): List<Slot> = if (spoken) listOf(
+        single(Direction.LEFT, SPEAK),
+        single(Direction.UP, LEAVE),
+        single(Direction.RIGHT, DELETE),
+    ) else listOfNotNull(
         single(Direction.LEFT, if (text.isEmpty()) LEAVE else SPEAK),
         if (hasOthers) {
             Slot(Region(Direction.UP, OTHER.label, listOf(OTHER) + suggestions.drop(1).take(2).map(::wordItem)), Level.Words)
@@ -198,7 +203,8 @@ class GroupedKeyboard private constructor(
     )
 
     private val hasMore: Boolean get() = suggestions.size > 3 || text.isNotEmpty()
-    private val hasOthers: Boolean get() = suggestions.size > 1 || hasMore
+    private val hasOthers: Boolean get() = !spoken && (suggestions.size > 1 || hasMore)
+    private val leaves: Boolean get() = text.isEmpty() || spoken
 
     private fun letters(direction: Direction, part: Letters): Slot = when (part) {
         is Letters.Key -> single(direction, letterItem(part.letter))

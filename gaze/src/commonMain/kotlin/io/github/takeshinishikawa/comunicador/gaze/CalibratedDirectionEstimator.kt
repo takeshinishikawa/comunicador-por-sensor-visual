@@ -45,7 +45,7 @@ import kotlin.math.abs
  *   ([RestCenteringParams.forgetMillis]) e [reset] o apagam.
  *
  * - **Olho fechado na dúvida, opcional (TK-224), desligado por padrão:** [Config.closedEyes] troca o critério de cima pelo de
- *   [ClosedEyes], em que um sinal só basta e um fechamento longo pede prova de olho aberto.
+ *   [ClosedEyes]: com a leitura para BAIXO, um sinal só basta e um fechamento longo pede prova de olho aberto.
  *
  * Fora deste recorte: modos 2/3 e só vertical.
  * Uma thread por vez; sem alocação além do [GazeSample] devolvido.
@@ -212,7 +212,8 @@ class CalibratedDirectionEstimator(
         lastNormalizedHorizontal = hRaw
         lastNormalizedVertical = rest?.correct(vRaw) ?: vRaw
         lastVerticalFromCalibration = vRaw
-        val closed = closedEyes?.update(f, looksDown = !(vRaw > -config.enter)) ?: plainClosed
+        val closed = closedEyes?.update(f, looksDown = !(vRaw > -config.enter), mayBeDown = !(vRaw > -config.exit))
+            ?: plainClosed
         lastEyesClosed = closed
         if (closed) {
             freeze()

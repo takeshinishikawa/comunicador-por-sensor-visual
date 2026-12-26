@@ -138,6 +138,12 @@ class LayoutTest : UiHostTest() {
         "letras em grupos" to keyboard("Qu", side(Direction.LEFT, "a"), side(Direction.UP, *letters('b'..'h')), side(Direction.RIGHT, *letters('i'..'m')), back),
         "duas letras" to keyboard("Qu", side(Direction.LEFT, "p"), side(Direction.RIGHT, "q"), back),
         "falar e mais" to keyboard("Oi", side(Direction.LEFT, "Falar"), side(Direction.UP, "Outras palavras", longWord, "banho"), side(Direction.RIGHT, "Apagar"), back),
+        "teclado depois da fala" to keyboard(
+            "Quero ir ao banheiro", side(Direction.LEFT, *letters('a'..'m')), side(Direction.UP, *letters('n'..'z')), side(Direction.RIGHT, "eu"),
+            side(Direction.DOWN, "Falar", "Voltar às frases", "Apagar").copy(title = "Falar e mais"),
+        ),
+        "falar e mais depois da fala" to
+            keyboard("Oi", side(Direction.LEFT, "Falar"), side(Direction.UP, "Voltar às frases"), side(Direction.RIGHT, "Apagar"), back),
         "outras palavras" to keyboard("Oi", side(Direction.LEFT, longWord), side(Direction.UP, longWord, "Limpar", "instituciona"), side(Direction.RIGHT, longWord), back),
         "limpar" to keyboard("Oi", side(Direction.LEFT, "Limpar tudo"), side(Direction.RIGHT, "Não limpar"), back),
         "sem rosto" to home("Quero", "ir", "que", "falar").copy(gaze = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)),

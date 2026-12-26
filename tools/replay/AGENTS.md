@@ -89,71 +89,93 @@ Descanso no centro; "do lado" = resposta para onde o centro andou. O mesmo vale 
 
 ## Olhos fechados (só em `jvmTest`)
 `ClosedEyesTest` trava na CI que fechar os olhos não escolhe nada (série de `:core:testing` com a íris descendo) e `ClosedEyesTableTest`
-imprime as tabelas (`printThresholds`, `printFractions`, `printRest`; `--tests '*ClosedEyesTableTest*'` no comando abaixo). **Tudo da pálpebra é suposição:** abertura e `eyeBlink`
+imprime as tabelas (`printThresholds`, `printFractions`, `printElsewhere`, `printSlow`, `printRest`; `REPOUSO_AMOSTRA` = respostas por número; `--tests '*ClosedEyesTableTest*'` no comando abaixo). **Tudo da pálpebra é suposição:** abertura e `eyeBlink`
 no centro e em BAIXO, tremor (6% e 0,03) e quanto a íris desce ao fechar. As tabelas das outras seções são de antes desta regra; o
-efeito dela no repouso está na última tabela. Sementes 50.000 em diante, tremor A da íris, 400 respostas por linha, 15 piscadas por minuto.
+efeito dela no repouso está na última tabela. Sementes 50.000 em diante, tremor A da íris, 4.000 respostas por número, 15 piscadas por minuto.
 
-Regra = abertura abaixo de x × BAIXO **ou** `eyeBlink` acima de BAIXO + y × (1 − BAIXO). "Antes" = os quatro sinais além do neutro. Permanência
-1.000 ms; "Não" em até 2 s, campainha na pausa em até 5 s; "cansada" = pálpebra 20% mais baixa que na calibração:
+Regra = abertura abaixo de x × BAIXO **ou** `eyeBlink` acima de BAIXO + y × (1 − BAIXO), **só com a leitura vertical em BAIXO** (−0,3 ou além);
+fora disso, o critério de antes. "Antes" = os quatro sinais além do neutro, em qualquer direção. Permanência 1.000 ms; "Não" em até 2 s, campainha
+na pausa em até 5 s; as colunas "mais baixa" são a pálpebra que já não sobe como na calibração, sem calibrar de novo:
 
-| Pálpebra (centro → BAIXO) | Regra | "Não" | mediana / p95 ms | Campainha | mediana / p95 ms | Cansada: "Não" / campainha |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| comum (0,30 → 0,18) | antes | 98% | 1.180 / 1.759 | 100% | 2.908 / 3.437 | 98% / 100% |
-| | 0,6 / 0,3 | 96% | 1.179 / 1.539 | 100% | 2.924 / 3.425 | 94% / 100% |
-| | **0,7 / 0,25** | 96% | 1.179 / 1.539 | 100% | 2.930 / 3.446 | 67% / 100% |
-| | 0,75 / 0,2 | 95% | 1.180 / 1.575 | 100% | 2.948 / 3.466 | 35% / 99% |
-| | 0,85 / 0,15 | 82% | 1.193 / 1.626 | 100% | 2.956 / 3.473 | 1% / 99% |
-| caída (0,16 → 0,10) | antes | 98% | 1.180 / 1.759 | 100% | 2.908 / 3.393 | 98% / 100% |
-| | **0,7 / 0,25** | 96% | 1.180 / 1.549 | 100% | 2.924 / 3.425 | 70% / 99% |
-| desce muito (0,30 → 0,10) | antes | 41% | 1.645 / 4.576 | 100% | 2.908 / 3.437 | 41% / 100% |
-| | **0,7 / 0,25** | 71% | 1.188 / 1.640 | 100% | 2.902 / 3.311 | 39% / 100% |
-| quase não desce (0,30 → 0,28) | antes | 99% | 1.180 / 1.674 | 100% | 2.908 / 3.437 | 99% / 100% |
-| | **0,7 / 0,25** | 95% | 1.179 / 1.550 | 99% | 2.965 / 3.543 | 84% / 94% |
-| | 0,75 / 0,2 | 95% | 1.179 / 1.550 | 99% | 2.965 / 3.547 | 37% / 78% |
+| Pálpebra (centro → BAIXO) | Regra | "Não" | mediana / p95 ms | "Não", 20% mais baixa | "Não", 30% mais baixa | Campainha: normal / 20% / 30% | mediana / p95 ms |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| comum (0,30 → 0,18) | antes | 99% | 1.179 / 1.705 | 99% | 99% | 100% / 100% / 100% | 2.907 / 3.405 |
+|  | 0,6 / 0,3 | 97% | 1.178 / 1.525 | 95% | 69% | 100% / 100% / 100% | 2.907 / 3.316 |
+|  | **0,7 / 0,25** | 97% | 1.178 / 1.534 | 69% | 8% | 100% / 100% / 100% | 2.907 / 3.316 |
+|  | 0,75 / 0,2 | 96% | 1.179 / 1.547 | 37% | 1% | 100% / 100% / 100% | 2.907 / 3.316 |
+|  | 0,85 / 0,15 | 81% | 1.190 / 1.602 | 1% | 0% | 100% / 100% / 100% | 2.907 / 3.316 |
+| caída (0,16 → 0,10) | antes | 99% | 1.179 / 1.703 | 99% | 99% | 100% / 100% / 100% | 2.904 / 3.371 |
+|  | 0,6 / 0,3 | 97% | 1.178 / 1.521 | 96% | 71% | 100% / 100% / 100% | 2.904 / 3.305 |
+|  | **0,7 / 0,25** | 96% | 1.178 / 1.534 | 72% | 7% | 100% / 100% / 100% | 2.904 / 3.305 |
+|  | 0,75 / 0,2 | 95% | 1.180 / 1.549 | 37% | 0% | 100% / 100% / 100% | 2.904 / 3.305 |
+|  | 0,85 / 0,15 | 79% | 1.192 / 1.604 | 1% | 0% | 100% / 100% / 100% | 2.904 / 3.305 |
+| desce muito (0,30 → 0,10) | antes | 42% | 1.654 / 4.679 | 42% | 42% | 100% / 100% / 100% | 2.907 / 3.405 |
+|  | 0,6 / 0,3 | 85% | 1.184 / 1.559 | 67% | 43% | 100% / 100% / 100% | 2.907 / 3.316 |
+|  | **0,7 / 0,25** | 72% | 1.191 / 1.594 | 40% | 15% | 100% / 100% / 100% | 2.907 / 3.316 |
+|  | 0,75 / 0,2 | 60% | 1.196 / 1.596 | 26% | 8% | 100% / 100% / 100% | 2.907 / 3.316 |
+|  | 0,85 / 0,15 | 39% | 1.219 / 1.604 | 8% | 1% | 100% / 100% / 100% | 2.907 / 3.316 |
+| quase não desce (0,30 → 0,28) | antes | 100% | 1.178 / 1.584 | 100% | 100% | 100% / 100% / 100% | 2.907 / 3.405 |
+|  | 0,6 / 0,3 | 96% | 1.178 / 1.525 | 96% | 84% | 100% / 100% / 100% | 2.907 / 3.316 |
+|  | **0,7 / 0,25** | 96% | 1.178 / 1.534 | 86% | 2% | 100% / 100% / 100% | 2.907 / 3.316 |
+|  | 0,75 / 0,2 | 96% | 1.178 / 1.540 | 43% | 0% | 100% / 100% / 100% | 2.907 / 3.316 |
+|  | 0,85 / 0,15 | 94% | 1.181 / 1.551 | 0% | 0% | 100% / 100% / 100% | 2.907 / 3.316 |
 
-A regra escolhida nas outras permanências, antes → depois ("Não" em permanência + 1 s; campainha em permanência + 4 s):
+**A campainha não muda** (as mesmas sementes, 100% em toda permanência, também com 30% a menos; `theBellComesAsBeforeWithAnyLidEvenATiredOne` trava).
+Com o sinal único valendo em qualquer direção, como na 1ª versão, em quem quase não baixa a pálpebra ela caía para 97,5%, 92,8% e 8,4%.
 
-| Permanência | "Não": comum | caída | desce muito | quase não desce | Campainha, pior pálpebra |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 400 ms | 99% → 98% | 99% → 98% | 56% → 82% | 99% → 97% | 100% → 100% |
-| 700 ms | 99% → 97% | 99% → 97% | 48% → 78% | 99% → 96% | 100% → 100% |
-| 1.000 ms | 98% → 96% | 98% → 96% | 41% → 71% | 99% → 95% | 100% → 99% |
-| 4.000 ms | 90% → 89% | 90% → 88% | 10% → 43% | 96% → 88% | 100% → 99% |
+"Não" nas outras permanências, antes → depois (em permanência + 1 s), pálpebra como na calibração:
 
-Fechamentos de 3 s, com a pálpebra parada a uma fração da altura do BAIXO (1 = igual a olhar para baixo, 0 = fechado), que escolheram algo com
-400 ms de permanência; 200 por célula, a pior das quatro pálpebras:
+| Permanência | comum | caída | desce muito | quase não desce |
+| ---: | ---: | ---: | ---: | ---: |
+| 400 ms | 100% → 98% | 100% → 98% | 58% → 82% | 100% → 98% |
+| 700 ms | 99% → 97% | 99% → 97% | 49% → 77% | 100% → 97% |
+| 1.000 ms | 99% → 97% | 99% → 96% | 42% → 72% | 100% → 96% |
+| 4.000 ms | 92% → 90% | 93% → 89% | 10% → 44% | 97% → 89% |
+
+Fechamentos de 3 s com a íris descendo e a pálpebra parada a uma fração da altura do BAIXO (1 = igual a olhar para baixo, 0 = fechado), que
+escolheram algo com 400 ms de permanência; 1.000 por célula, a pior das quatro pálpebras:
 
 | Regra | Sinais | 0,9 | 0,8 | 0,7 | 0,6 | 0,5 | 0,4 | 0 |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| antes | os dois | 100% | 100% | 100% | 100% | 100% | 100% | 0% |
+| antes | os dois | 100% | 100% | 100% | 100% | 100% | 99% | 0% |
 | antes | um só | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
-| 0,6 / 0,3 | os dois / um só | 100% | 100% | 76% / 100% | 13% / 91% | 0% / 10% | 0% | 0% |
-| **0,7 / 0,25** | os dois / um só | 100% | 97% / 100% | 25% / 82% | 0% / 3% | 0% | 0% | 0% |
-| 0,75 / 0,2 | os dois / um só | 100% | 52% / 96% | 1% / 24% | 0% | 0% | 0% | 0% |
+| 0,6 / 0,3 | os dois | 100% | 100% | 75% | 14% | 0% | 0% | 0% |
+| 0,6 / 0,3 | um só | 100% | 100% | 100% | 91% | 10% | 0% | 0% |
+| **0,7 / 0,25** | os dois | 100% | 95% | 24% | 0% | 0% | 0% | 0% |
+| **0,7 / 0,25** | um só | 100% | 100% | 78% | 5% | 0% | 0% | 0% |
+| 0,75 / 0,2 | os dois | 100% | 54% | 2% | 0% | 0% | 0% | 0% |
+| 0,75 / 0,2 | um só | 100% | 94% | 25% | 0% | 0% | 0% | 0% |
 
-- **Por que 0,7 / 0,25:** 0,75 barra um pouco antes, mas com a pálpebra cansada (comum, caída, quase não desce) o "Não" cai de 67–84% para 35–37%, e de 94%
-  para 78% na campainha (quem quase não baixa a pálpebra). 0,6 deixa passar até 10% na metade da altura.
-- **Limite:** barrado sempre até a metade da altura do BAIXO, quase sempre até 0,6. Acima de 0,8 passa como olhar para baixo: os sinais são os mesmos.
-- **Perde:** "Não" 2 a 4 pontos (8 com 4 s de permanência e pálpebra que quase não desce), por piscadas seguidas; e quem está cansado,
-  bem mais: o remédio é calibrar de novo. **Ganha** quem baixa muito a pálpebra: a regra antiga já o lia como fechado.
+- **Limite:** barrado até a metade da altura do BAIXO (0,1% num caso) e quase sempre até 0,6. Acima de 0,8 passa como olhar para baixo: os sinais são
+  os mesmos.
+- **Fora de BAIXO, um sinal só não fecha** (`printElsewhere`): se, ao fechar, a íris lida fosse parar no lado ou em cima, com o vertical perto do
+  meio, o fechamento visto por um sinal escolheria, como antes: 100%. Visto pelos dois, só acima de 0,3 da altura do BAIXO (4% ali; 99% em 0,4).
+  No A56 ela desceu.
+- **Fechamento completo muito lento** (`printSlow`), descendo e reabrindo em 800 ms cada, sem ficar fechado: em quem **desce muito** a pálpebra
+  escolhe em 9,5% com 400 ms de permanência, 0,2% com 700 e 0 com 1.000 (4.000 cada; a regra antiga, 0). O BAIXO da descida e o da volta se somam
+  como numa piscada. Com 500 ms, 0,2%; com 1.200 ms, 2,2% (1,9% ficando 300 ms fechado). Nas outras pálpebras, 0. Dívida conhecida.
+- **Por que 0,7 / 0,25:** entre 0,6 e 0,8 da altura do BAIXO, 0,6 / 0,3 deixa passar bem mais fechamento, e 0,75 / 0,2 cala o "Não" de quem está com a
+  pálpebra 20% mais baixa. Com 30% a menos, 0,7 / 0,25 também quase cala.
+- **Perde:** "Não" 2 a 4 pontos (até 8 com 4 s de permanência e pálpebra que quase não desce), por piscadas seguidas; e a pálpebra mais baixa que na
+  calibração perde bem mais: o remédio é calibrar de novo. **Ganha** quem baixa muito a pálpebra: a regra antiga já o lia como fechado.
 
 Repouso com a pálpebra comum, antes → depois, 24 h por linha, por hora:
 
 | Ruído | Parte | Permanência | Fala nas frases | Escolha nas frases | Fala no painel | Campainha |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
 | base | A | 700 e 1.000 | 0,0 → 0,0 | 0,0 → 0,0 | 0,0 → 0,0 | 0,0 → 0,0 |
-| base | B | 700 | 17,8 → 17,4 | 20,8 → 20,4 | 41,4 → 40,0 | 3,0 → 2,8 |
-| base | B | 1.000 | 11,8 → 11,5 | 14,1 → 13,7 | 26,8 → 25,5 | 2,5 → 2,4 |
-| base | C | 700 | 0,8 → 0,8 | 1,8 → 1,8 | 3,9 → 3,5 | 0,0 → 0,0 |
-| base | C | 1.000 | 0,3 → 0,4 | 0,9 → 0,9 | 1,8 → 1,6 | 0,0 → 0,0 |
-| desvio que muda | A | 700 | 2,2 → 1,8 | 3,5 → 3,3 | 6,9 → 5,5 | 1,4 → 1,3 |
-| desvio que muda | A | 1.000 | 1,6 → 1,3 | 2,9 → 2,6 | 5,8 → 4,6 | 1,3 → 1,2 |
-| desvio que muda | B | 700 | 28,7 → 27,9 | 32,9 → 31,9 | 62,8 → 59,9 | 10,4 → 10,1 |
-| desvio que muda | B | 1.000 | 22,0 → 21,3 | 25,1 → 24,4 | 48,4 → 46,1 | 9,5 → 9,3 |
-| desvio que muda | C | 700 | 9,7 → 8,8 | 11,9 → 11,0 | 23,5 → 20,7 | 4,9 → 4,8 |
-| desvio que muda | C | 1.000 | 7,9 → 7,4 | 10,1 → 9,5 | 19,6 → 17,3 | 4,6 → 4,5 |
+| base | B | 700 | 17,8 → 17,5 | 20,8 → 20,4 | 41,4 → 40,0 | 3,0 → 2,8 |
+| base | B | 1.000 | 11,8 → 11,7 | 14,1 → 13,6 | 26,8 → 25,6 | 2,5 → 2,5 |
+| base | C | 700 | 0,8 → 0,8 | 1,8 → 1,8 | 3,9 → 3,4 | 0,0 → 0,0 |
+| base | C | 1.000 | 0,3 → 0,3 | 0,9 → 0,8 | 1,8 → 1,5 | 0,0 → 0,0 |
+| desvio que muda | A | 700 | 2,2 → 1,9 | 3,5 → 3,2 | 6,9 → 5,5 | 1,4 → 1,3 |
+| desvio que muda | A | 1.000 | 1,6 → 1,3 | 2,9 → 2,6 | 5,8 → 4,5 | 1,3 → 1,2 |
+| desvio que muda | B | 700 | 28,7 → 27,5 | 32,9 → 31,8 | 62,8 → 59,9 | 10,4 → 10,0 |
+| desvio que muda | B | 1.000 | 22,0 → 21,3 | 25,1 → 24,1 | 48,4 → 46,1 | 9,5 → 9,3 |
+| desvio que muda | C | 700 | 9,7 → 8,8 | 11,9 → 11,1 | 23,5 → 20,7 | 4,9 → 4,7 |
+| desvio que muda | C | 1.000 | 7,9 → 7,4 | 10,1 → 9,5 | 19,6 → 17,3 | 4,6 → 4,4 |
 
-Com 700 ms em vez de 1.000 (versão nova), fala no painel sobe de 25,5 para 40,0 por hora em B e de 1,6 para 3,5 em C; em A fica em zero sem
+Com 700 ms em vez de 1.000 (versão nova), fala no painel sobe de 25,6 para 40,0 por hora em B e de 1,5 para 3,4 em C; em A fica em zero sem
 o desvio que muda.
 
 ## Repouso com o teclado aberto (só em `jvmTest`)
@@ -161,26 +183,28 @@ o desvio que muda.
 não depende de `:communication`: mudou a árvore lá, mude em `KeyTree`). Por hora, 24 h por linha, sementes 50.000 em diante, permanência
 1.000 ms. É medida, não ajuste. Tabela: `--tests '*KeyboardRestTest*'` no comando abaixo.
 
-| Ruído | Parte | Palavra aceita | Letra | Fala | Campainha | Seleção |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| base | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
-| base | B | 0,0 | 2,3 | 0,0 | 2,1 | 30,5 |
-| base | C | 0,0 | 0,1 | 0,0 | 0,0 | 1,9 |
-| tremor rápido | A / C | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
-| tremor rápido | B | 0,0 | 0,4 | 0,0 | 0,0 | 4,3 |
-| lento | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
-| lento | B | 0,0 | 0,8 | 0,0 | 5,4 | 31,5 |
-| lento | C | 0,0 | 0,2 | 0,0 | 0,8 | 6,0 |
-| desvio que muda | A | 0,0 | 0,1 | 0,0 | 1,2 | 7,0 |
-| desvio que muda | B | 0,0 | 2,2 | 0,0 | 8,6 | 59,2 |
-| desvio que muda | C | 0,0 | 0,8 | 0,0 | 4,0 | 23,4 |
-| horizontal σ 0,29 | A | 0,2 | 0,0 | 0,0 | 0,0 | 0,2 |
-| horizontal σ 0,29 | B | 0,0 | 2,3 | 0,0 | 2,0 | 31,5 |
-| horizontal σ 0,29 | C | 0,1 | 0,2 | 0,0 | 0,0 | 2,4 |
+| Ruído | Parte | Palavra aceita | Letra | Fala | Campainha | Seleção | Sai, já falado |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| base | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
+| base | B | 0,0 | 2,3 | 0,0 | 2,1 | 30,5 | 0,0 |
+| base | C | 0,0 | 0,1 | 0,0 | 0,0 | 1,9 | 0,0 |
+| tremor rápido | A / C | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
+| tremor rápido | B | 0,0 | 0,4 | 0,0 | 0,0 | 4,3 | 0,0 |
+| lento | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
+| lento | B | 0,0 | 0,8 | 0,0 | 5,4 | 31,5 | 0,0 |
+| lento | C | 0,0 | 0,2 | 0,0 | 0,8 | 6,0 | 0,0 |
+| desvio que muda | A | 0,0 | 0,1 | 0,0 | 1,2 | 7,0 | 0,0 |
+| desvio que muda | B | 0,0 | 2,2 | 0,0 | 8,6 | 59,2 | 0,1 |
+| desvio que muda | C | 0,0 | 0,8 | 0,0 | 4,0 | 23,4 | 0,0 |
+| horizontal σ 0,29 | A | 0,2 | 0,0 | 0,0 | 0,0 | 0,2 | 0,0 |
+| horizontal σ 0,29 | B | 0,0 | 2,3 | 0,0 | 2,0 | 31,5 | 0,0 |
+| horizontal σ 0,29 | C | 0,1 | 0,2 | 0,0 | 0,0 | 2,4 | 0,0 |
 
 - **Não fala nem aceita palavra:** Falar pede ESQUERDA e a sugestão pede DIREITA, e o ruído medido é quase só vertical. Nas frases, B fala 12
   a 22 vezes por hora. **Suposição** de peso: horizontal estável (σ 0,08), como no A56;
   com σ 0,29 sai até 0,2 palavra por hora, e nenhuma fala.
+- **Sai, já falado:** saídas para as frases por hora com o texto sempre já falado, quando BAIXO e depois CIMA (dois lados do ruído medido) voltam às
+  frases, onde o repouso fala mais (acima). Com permanência de 700 ms: 0,3 em B com desvio que muda, 0,0 nas outras linhas.
 - As letras soltas vêm de três CIMAS seguidos (N–Z, `r s t`, `s`) sem BAIXO no meio. A campainha é a das outras telas: o gesto é o mesmo.
 
 ## Repouso ruidoso (só em `jvmTest`)

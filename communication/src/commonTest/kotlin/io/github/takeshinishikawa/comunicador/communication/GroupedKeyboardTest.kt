@@ -50,9 +50,14 @@ class GroupedKeyboardTest {
         val commands = setOf("@falar", "@outras-palavras", "@apagar", "@limpar", "@limpar-tudo", "@nao-limpar", "@tecla-acima")
         val letters = ('a'..'z').map { "tecla:$it" }.toSet()
         val writing = empty.accept(empty.labels(RIGHT).single()).type("me")
-        listOf(writing, writing.tap("@falar").markSpoken(), unloaded.type("me")).forEach { keyboard ->
+        listOf(writing, unloaded.type("me")).forEach { keyboard ->
             // "Outras palavras" é grupo: chegar aos itens dele é chegar nele.
             assertEquals(emptySet(), letters + commands - "@outras-palavras" - reachable(keyboard).keys)
+        }
+        val afterSpeaking = setOf("@falar", "@sair-do-teclado", "@apagar", "@tecla-acima")
+        listOf(writing, unloaded.type("me")).map { it.tap("@falar").markSpoken() }.forEach { spoken ->
+            assertEquals(emptySet(), letters + afterSpeaking - reachable(spoken).keys)
+            assertDownLeadsHome(spoken)
         }
         assertEquals(emptySet(), letters + "@sair-do-teclado" - reachable(empty).keys)
         assertEquals(emptySet(), letters + "@sair-do-teclado" - reachable(unloaded).keys)
@@ -88,7 +93,7 @@ class GroupedKeyboardTest {
                 if (next.command == null && next.keyboard.text == keyboard.text) visit(next.keyboard, seen)
             }
         }
-        listOf(empty, unloaded, empty.type("me"), empty.type("xqz")).forEach { visit(it, hashSetOf()) }
+        listOf(empty, unloaded, empty.type("me"), empty.type("xqz"), empty.type("me").tap("@falar").markSpoken()).forEach { visit(it, hashSetOf()) }
     }
 
     @Test
@@ -161,6 +166,46 @@ class GroupedKeyboardTest {
         assertNull(menu.choose(RIGHT))
         assertEquals(KeyCommand.Leave, assertNotNull(menu.choose(LEFT)).command)
         assertTrue(assertNotNull(menu.choose(LEFT)).keyboard.isRoot)
+    }
+
+    /** Falado, tudo a 2 seleções da tela inicial: sair, repetir e apagar. Sair não mexe no texto. */
+    @Test
+    fun afterSpeakingLeavingRepeatingAndDeletingAreTwoLooksAway() {
+        val said = empty.type("quero").accept("quero").tap("@falar")
+        assertNull(said.touch("@sair-do-teclado"), "a fala ainda não acabou")
+        val done = said.markSpoken()
+        assertEquals(listOf("Falar", "Voltar às frases", "Apagar"), done.labels(DOWN))
+        val menu = done.look(DOWN)
+        assertEquals(listOf("Falar", "Voltar às frases", "Apagar"), listOf(LEFT, UP, RIGHT).map { menu.labels(it).single() })
+        val left = assertNotNull(menu.choose(UP))
+        assertEquals(KeyCommand.Leave, left.command)
+        assertEquals(Triple("Quero", true, true), left.keyboard.let { Triple(it.text, it.spoken, it.isRoot) })
+        assertEquals(KeyCommand.Speak("Quero"), assertNotNull(menu.choose(LEFT)).command)
+        assertEquals("" to true, menu.look(RIGHT).let { it.text to it.isRoot })
+        assertNull(done.touch("@outras-palavras"))
+    }
+
+    /** Voltou a editar, ou começou outro texto: "Outras palavras" está de volta e não se sai mais por ali. */
+    @Test
+    fun writingOrDeletingAfterSpeakingBringsTheOtherWordsBack() {
+        val done = empty.type("quero").accept("quero").type("me").tap("@falar").markSpoken()
+        listOf(done.type("m"), done.look(RIGHT), done.look(DOWN, RIGHT)).forEach { writing ->
+            assertEquals("Outras palavras", writing.look(DOWN).labels(UP).first())
+            assertNull(writing.touch("@sair-do-teclado"))
+        }
+    }
+
+    /** A fala acaba com alguém já dentro de um nível, aberto por toque: nenhum prende. */
+    @Test
+    fun theSpeechMayEndInsideAnyLevel() {
+        val said = empty.type("me").tap("@falar")
+        for (path in listOf(listOf(DOWN), listOf(DOWN, UP), listOf(DOWN, UP, UP), listOf(DOWN, UP, UP, UP), listOf(LEFT))) {
+            val inside = said.look(*path.toTypedArray()).markSpoken()
+            inside.regions.forEach { assertNotNull(inside.choose(it.direction), "$path ${it.direction}") }
+            val home = generateSequence(inside) { it.back() }.take(path.size + 1).last()
+            assertTrue(home.isRoot)
+            assertEquals(KeyCommand.Leave, assertNotNull(home.look(DOWN).choose(UP)).command)
+        }
     }
 
     @Test

@@ -49,13 +49,19 @@ internal fun answer(
     }
 }
 
-/** 4 s no centro, os olhos fecham em 100 ms, ficam [millis] nos níveis dados e reabrem em 200 ms. Algo saiu até 2 s depois? */
-internal fun closing(seed: Int, lid: Lid, noise: RestNoise, open: Double, blink: Double, vertical: Double, millis: Long, dwell: Long, reading: GazeReading): Boolean {
+/**
+ * 4 s no centro e um fechamento de [millis], contando descer em [down] e reabrir em [up], até os níveis dados, com a íris lida em
+ * ([horizontal], [vertical]). Algo saiu até 2 s depois?
+ */
+internal fun closing(
+    seed: Int, lid: Lid, noise: RestNoise, open: Double, blink: Double, vertical: Double, millis: Long, dwell: Long, reading: GazeReading,
+    horizontal: Double = 0.0, down: Long = 100, up: Long = 200,
+): Boolean {
     val from = 4_000L
     val to = from + millis
     val series = RestSeries(seed * 31L + 7, noise, blinksPerMinute = 0, lid = lid, shut = { ms ->
-        if (ms !in from..to) null else Shut(minOf(1.0, (ms - from) / 100.0, (to - ms) / 200.0), open, blink, vertical)
-    }) { GazeTarget(0.0, 0.0) }
+        if (ms !in from..to) null else Shut(minOf(1.0, (ms - from) / down.toDouble(), (to - ms) / up.toDouble()), open, blink, vertical)
+    }) { GazeTarget(if (it in from..to) horizontal else 0.0, 0.0) }
     val estimator = reading.estimator(lid.calibration)
     val session = sessionAt(AppScreen.QUICK_PANEL, AppSettings(dwellMillis = dwell))
     while (true) {
@@ -74,25 +80,27 @@ class ClosedEyesTableTest {
     private val rules = listOf<Pair<String, ClosedEyesParams?>>("antes" to null) +
         listOf(0.6f to 0.3f, 0.7f to 0.25f, 0.75f to 0.2f, 0.8f to 0.2f, 0.85f to 0.15f, 0.9f to 0.1f)
             .map { (o, b) -> "$o / $b" to ClosedEyesParams(downOpennessRatio = o, downBlinkMargin = b) }
-    private val n = 400
+    private val n = System.getenv("REPOUSO_AMOSTRA")?.toInt() ?: 4_000
 
     private fun cell(all: List<Long?>, within: Long): String {
         val ok = all.filterNotNull().sorted()
-        return "%.0f%%|%s|%s".format(100.0 * ok.count { it <= within } / all.size, ok.getOrNull(ok.size / 2), ok.getOrNull(ok.size * 95 / 100))
+        return "%.1f%%|%s|%s".format(100.0 * ok.count { it <= within } / all.size, ok.getOrNull(ok.size / 2), ok.getOrNull(ok.size * 95 / 100))
     }
 
     @Test
     fun printThresholds() {
         if (!on) return
-        println("|regra|pálpebra|permanência|Não em perm.+1 s|mediana|p95|campainha em 5 s|mediana|p95|cansada 0,8: Não|campainha|")
+        println("|regra|pálpebra|permanência|Não em perm.+1 s|mediana|p95|campainha em 5 s|mediana|p95|20% mais baixa: Não|mediana|p95|campainha|mediana|p95|30%: Não|mediana|p95|campainha|mediana|p95|")
         for ((name, lid) in LIDS) for (dwell in listOf(400L, 700L, 1_000L, 4_000L)) for ((rule, params) in rules) {
             val r = closedReading(params)
             val noise = IRIS_PROFILES[0].copy(bias = 0.0)
-            val no = each(n) { answer(first + it, lid, noise, Direction.DOWN, dwell, r) }
-            val bell = each(n) { answer(first + it, lid, noise, Direction.UP, dwell, r, bell = true, limit = 9_000) }
-            val tiredNo = each(n) { answer(first + it, lid, noise, Direction.DOWN, dwell, r, tired = 0.8) }
-            val tiredBell = each(n) { answer(first + it, lid, noise, Direction.UP, dwell, r, bell = true, limit = 9_000, tired = 0.8) }
-            println("|$rule|$name|$dwell|${cell(no, dwell + 1_000)}|${cell(bell, dwell + 4_000)}|${cell(tiredNo, dwell + 1_000)}|${cell(tiredBell, dwell + 4_000)}|")
+            val cells = listOf(1.0, 0.8, 0.7).flatMap { height ->
+                listOf(
+                    cell(each(n) { answer(first + it, lid, noise, Direction.DOWN, dwell, r, tired = height) }, dwell + 1_000),
+                    cell(each(n) { answer(first + it, lid, noise, Direction.UP, dwell, r, bell = true, limit = 9_000, tired = height) }, dwell + 4_000),
+                )
+            }
+            println("|$rule|$name|$dwell|${cells.joinToString("|")}|")
         }
     }
 
@@ -101,14 +109,9 @@ class ClosedEyesTableTest {
     fun printFractions() {
         if (!on) return
         println("|regra|pálpebra|sinais|" + FRACTIONS.joinToString("|") + "| fechamentos de 3 s que escolheram, permanência 400")
-        for ((name, lid) in LIDS) for (signals in listOf("os dois", "abertura", "eyeBlink")) for ((rule, params) in rules) {
+        for ((name, lid) in LIDS) for (signals in SIGNALS) for ((rule, params) in rules) {
             val r = closedReading(params)
-            val cells = FRACTIONS.map { frac ->
-                val open = if (signals == "eyeBlink") lid.downOpen else 0.02 + (lid.downOpen - 0.02) * frac
-                val blink = if (signals == "abertura") lid.downBlink else 0.9 + (lid.downBlink - 0.9) * frac
-                val hits = each(200) { closing(first + it, lid, IRIS_PROFILES[0].copy(bias = 0.0), open, blink, -1.1, 3_000, 400, r) }
-                "%.0f%%".format(hits.count { it } / 2.0)
-            }
+            val cells = FRACTIONS.map { "%.1f%%".format(share(lid, signals, it, r)) }
             println("|$rule|$name|$signals|${cells.joinToString("|")}|")
         }
     }
@@ -133,7 +136,50 @@ class ClosedEyesTableTest {
         }
     }
 
+    /** Fechamentos de 3 s com a íris lida para outro lado, no pior dos quatro formatos de pálpebra: o que a regra não vê fora de BAIXO. */
+    @Test
+    fun printElsewhere() {
+        if (!on) return
+        println("|regra|íris para|sinais|" + ELSEWHERE.joinToString("|") + "| fechamentos de 3 s que escolheram, permanência 400, pior pálpebra")
+        for ((to, x, y) in listOf(Triple("lado", 1.0, 0.0), Triple("cima", 0.0, 1.1), Triple("pouco para baixo", 0.0, -0.6))) for (signals in SIGNALS) {
+            for ((rule, r) in listOf("antes" to closedReading(null), "app" to FIXED_CONFIG)) {
+                val cells = ELSEWHERE.map { frac -> LIDS.maxOf { (_, lid) -> share(lid, signals, frac, r, y, x) } }
+                println("|$rule|$to|$signals|${cells.joinToString("|") { "%.1f%%".format(it) }}|")
+            }
+        }
+    }
+
+    /** Fechamento completo muito lento, sem ficar fechado: a pálpebra passa devagar pela altura do BAIXO na descida e na volta. */
+    @Test
+    fun printSlow() {
+        if (!on) return
+        println("|regra|pálpebra|rampa|fechado|" + SLOW_DWELLS.joinToString("|") + "| que escolheram, por permanência")
+        for ((name, lid) in LIDS) for (ramp in listOf(500L, 800L, 1_200L)) for (held in listOf(0L, 300L)) {
+            for ((rule, r) in listOf("antes" to closedReading(null), "app" to FIXED_CONFIG)) {
+                val cells = SLOW_DWELLS.map { dwell ->
+                    val hits = each(n) {
+                        closing(first + it, lid, IRIS_PROFILES[0].copy(bias = 0.0), 0.02, 0.9, -1.1, 2 * ramp + held, dwell, r, down = ramp, up = ramp)
+                    }
+                    "%.2f%%".format(100.0 * hits.count { it } / n)
+                }
+                println("|$rule|$name|$ramp|$held|${cells.joinToString("|")}|")
+            }
+        }
+    }
+
+    private fun share(lid: Lid, signals: String, frac: Double, r: GazeReading, vertical: Double = -1.1, horizontal: Double = 0.0): Double {
+        val open = if (signals == "eyeBlink") lid.downOpen else 0.02 + (lid.downOpen - 0.02) * frac
+        val blink = if (signals == "abertura") lid.downBlink else 0.9 + (lid.downBlink - 0.9) * frac
+        return 100.0 * each(CLOSINGS) {
+            closing(first + it, lid, IRIS_PROFILES[0].copy(bias = 0.0), open, blink, vertical, 3_000, 400, r, horizontal = horizontal)
+        }.count { it } / CLOSINGS
+    }
+
     private companion object {
+        const val CLOSINGS = 1_000
+        val SIGNALS = listOf("os dois", "abertura", "eyeBlink")
+        val ELSEWHERE = listOf(0.7, 0.5, 0.4, 0.3, 0.2, 0.0)
+        val SLOW_DWELLS = listOf(400L, 700L, 1_000L)
         val FRACTIONS = listOf(1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.6, 0.5, 0.4, 0.2, 0.0)
     }
 }
