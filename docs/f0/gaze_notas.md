@@ -133,6 +133,22 @@ Erro por alvo contra onde o olho de fato olhou, mediana das previsões, 12 centr
 - Todos os modelos (5 e 9 pontos × duas variantes; deriva sem correção, com cada fixação e com a média) saem das mesmas
   amostras: uma execução em vez de várias.
 
+## Teste do olhar (TK-227, `LookTrialSimulationTest`, linhas `OLHAR`)
+- **O que compara:** hoje (íris, 9 pontos), mudança 1 (efeito da cabeça aprendido por pessoa), mudança 3 (recentrar com uma
+  fixação), as duas, e homografia sem e com a 1. Tudo no fim, sobre as mesmas medianas. Critérios em `LookCriteria`, escritos antes.
+- **Um número por eixo**, a inclinação da íris por `H − K`: na simulação da coordenação, uma regressão livre em 5 números da pose não
+  ajudou (3,8 → 3,9 cm; um número só, 3,8 → 1,7) e corrigir pela distância ganhou menos de 0,1 cm.
+- **O celular anda sem girar:** girado junto com o rosto, `H − K` não muda. As metades do diagnóstico alternam blocos de 0,5 s porque o
+  roteiro anda primeiro num eixo e depois no outro.
+- **Recentrar:** cada alvo corrige os outros (todos os pares), só com mudança percebida (3° ou 4 cm).
+- **No `EyeScene`** (40 pessoas, celular 8 cm ao lado; sanidade, não evidência), erro parado / depois de mexer, em cm: hoje 0,69 / 4,98;
+  mudança 1 0,73 / 0,77; mudança 3 0,69 / 0,94; as duas 0,73 / 0,99; homografia 0,71 / 5,19; homografia com a 1 0,74 / 0,78.
+- **Movimento pequeno:** no mesmo modelo (100 pessoas, sementes i·7919, conta avulsa), o de hoje fica abaixo de 4,6 cm, e a mudança 1 sem julgamento,
+  em 37% das pessoas com o celular 8 cm ao lado, 13% com 12 cm e 3% com 15 cm.
+- **Piora parada:** a pose tem ruído, e a correção o passa à leitura; 13 das mesmas 100 pessoas passam do limite de 0,1 cm
+  só por isso.
+- **8 direções × olho fechado:** o `ClosedEyes` recebe um quadro com as medianas do alvo; o primeiro quadro só depende dos limites.
+
 ## Teste guiado (`GuidedOrientationProtocolTest`)
 Roteiro perfeito com fala instantânea: ~80 s de esperas e 67 falas (o teste trava em < 85 s). Histórico e estimativa com fala
 em [`lab_notas.md`](lab_notas.md).

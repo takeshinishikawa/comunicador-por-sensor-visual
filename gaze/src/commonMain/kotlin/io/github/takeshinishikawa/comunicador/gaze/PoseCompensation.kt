@@ -210,9 +210,6 @@ internal class PoseCompensation(
             val camera = -face * TAN_PER_FACE_UNIT
             return atan(camera + centerCm / z) - atan(camera)
         }
-
-        /** `H − K`: ângulo da cabeça em relação à direção da câmera. */
-        private fun headFromCamera(headDegrees: Float, face: Float): Float = headDegrees * RADIANS - atan(-face * TAN_PER_FACE_UNIT)
     }
 
     companion object {
@@ -224,6 +221,12 @@ internal class PoseCompensation(
          * que o MediaPipe supõe na matriz de pose: assim posição e distância erram juntas se a câmera real for outra.
          */
         private val TAN_PER_FACE_UNIT = 2f * tan(63f / 2f * RADIANS)
+
+        /**
+         * `H − K` em radianos: ângulo da cabeça em relação à direção da câmera vista do olho, num eixo ([headDegrees] = yaw com
+         * [face] = `faceX`, ou pitch com `faceY`). [HeadEffect] usa a mesma conta.
+         */
+        fun headFromCamera(headDegrees: Float, face: Float): Float = headDegrees * RADIANS - atan(-face * TAN_PER_FACE_UNIT)
 
         /** Média com sinal (positivo − negativo) das amplitudes dos lados utilizáveis; `0` se nenhum. */
         private fun meanSpan(a: AxisCalibration, minSpan: Float): Float {
