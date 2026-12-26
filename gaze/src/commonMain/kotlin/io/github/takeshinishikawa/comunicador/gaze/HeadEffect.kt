@@ -67,6 +67,8 @@ class HeadMotion(
         /** Variação mínima de `H − K` (p10 a p90), nos **dois** eixos, e quadros mínimos. */
         val minSpanDegrees: Float = 6f,
         val minFrames: Int = 60,
+        /** Tempo aceito mínimo ([acceptedMillis]); quem conduz a etapa diz quanto exige. */
+        val minMillis: Long = 0L,
         /** ~34 s a 30 quadros por segundo. */
         val capacity: Int = 1_024,
     ) {
@@ -97,8 +99,12 @@ class HeadMotion(
     val horizontalSpanDegrees: Float get() = span(headH) { true }
     val verticalSpanDegrees: Float get() = span(headV) { true }
 
-    val hasEnough: Boolean
-        get() = accepted >= config.minFrames && horizontalSpanDegrees >= config.minSpanDegrees && verticalSpanDegrees >= config.minSpanDegrees
+    val minMillis: Long get() = config.minMillis
+
+    /** Variou o bastante nos dois eixos, sem olhar por quanto tempo. */
+    val hasSpan: Boolean get() = horizontalSpanDegrees >= config.minSpanDegrees && verticalSpanDegrees >= config.minSpanDegrees
+
+    val hasEnough: Boolean get() = accepted >= config.minFrames && acceptedMillis >= config.minMillis && hasSpan
 
     /** Um quadro; `true` = aceito. */
     fun onFrame(f: FaceFeatures): Boolean {

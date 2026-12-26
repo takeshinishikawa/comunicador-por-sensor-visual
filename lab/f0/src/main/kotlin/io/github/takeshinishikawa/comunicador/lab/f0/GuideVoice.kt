@@ -62,7 +62,7 @@ internal enum class GuideRate(val label: String, val value: Float) {
 }
 
 /**
- * Voz e bipes dos testes guiados (retrato × paisagem e grade): cadeia do L07b (voz do sistema pt-BR **offline** → voz
+ * Voz e bipes dos testes guiados (retrato × paisagem, movimento e olhar): cadeia do L07b (voz do sistema pt-BR **offline** → voz
  * embutida → texto + bipe) e [ToneGenerator] (sem permissão). Quem usa chama [prepare] e [playTones] num efeito e
  * [close] ao sair. Só a velocidade da guia fica guardada.
  */

@@ -72,13 +72,15 @@ data class HeadChange(val horizontalDegrees: Float, val verticalDegrees: Float, 
 }
 
 /**
- * O que a etapa do celular andando mostrou. [measured] `false` = a mudança 1 fica "não medida": faltou movimento, ou a pose de
- * algum dos 9 pontos.
+ * O que a etapa do celular andando mostrou. [measured] `false` = a mudança 1 fica "não medida": faltou tempo aceito ou
+ * movimento, ou a pose de algum dos 9 pontos.
  */
 data class HeadEffectReport(
     val measured: Boolean,
     val frames: Int,
     val acceptedMillis: Long,
+    /** Tempo aceito que a etapa exigia ([HeadMotion.Config.minMillis]). */
+    val requiredMillis: Long,
     val horizontalSpanDegrees: Float,
     val verticalSpanDegrees: Float,
     /**
@@ -296,6 +298,7 @@ object LookTrial {
                 measured = effect != null,
                 frames = motion?.accepted ?: 0,
                 acceptedMillis = motion?.acceptedMillis ?: 0L,
+                requiredMillis = motion?.minMillis ?: 0L,
                 horizontalSpanDegrees = motion?.horizontalSpanDegrees ?: 0f,
                 verticalSpanDegrees = motion?.verticalSpanDegrees ?: 0f,
                 // Perto do centro, 1 rad de olhar anda ~distância cm na tela.
