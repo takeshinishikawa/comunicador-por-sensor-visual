@@ -86,6 +86,17 @@ class EffortTest {
         assertTrue(with <= 8.05, "$with")
     }
 
+    /** Falado um texto, o que muda para escrever a 1ª palavra do seguinte, sem limpar antes. */
+    @Test
+    fun afterSpeakingTheFirstWordCostsAlmostTheSameAsOnAnEmptyKeyboard() {
+        val spoken = withSuggestions.type("eu").accept("eu").tap(GroupedKeyboard.SPEAK.id).markSpoken()
+        val pairs = sentences.map { cost(withSuggestions, it.first()) to cost(spoken, it.first()) }
+        val empty = pairs.map { it.first }.average()
+        val after = pairs.map { it.second }.average()
+        println("Seleções na 1ª palavra (${pairs.size} frases): ${empty.shown()} com o teclado vazio, ${after.shown()} depois de falar; mudou em ${pairs.count { it.first != it.second }}, no máximo +${pairs.maxOf { it.second - it.first }}")
+        assertTrue(after - empty <= 0.3, "$empty -> $after")
+    }
+
     @Test
     fun longFrequentWordsSaveAtLeastTwoSelections() {
         val long = frequent.filter { it.length >= 6 }

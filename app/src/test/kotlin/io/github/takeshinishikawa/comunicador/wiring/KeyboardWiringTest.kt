@@ -3,8 +3,11 @@ package io.github.takeshinishikawa.comunicador.wiring
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.model.LearnedWords
+import io.github.takeshinishikawa.comunicador.core.model.PhraseNode
+import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
 import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakeLearnedWordsRepository
+import io.github.takeshinishikawa.comunicador.core.testing.FakePhraseRepository
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import kotlinx.coroutines.CoroutineDispatcher
@@ -82,6 +85,55 @@ class KeyboardWiringTest {
             speak() // repetir não conta
             assertEquals(mapOf(first to 1), words.stored.words)
             assertTrue(uncaught.isEmpty() && events.isEmpty(), "$events $uncaught")
+        }
+    }
+
+    /** Só com os olhos, com o teclado, a sessão e o estimador de verdade: falar, sair, voltar, falar de novo, sair e escolher uma frase. */
+    @Test
+    fun afterSpeakingTheGazeAloneGoesBackToThePhrasesAndTheDraftStays() {
+        val tree = PhraseTree(
+            PhraseNode(
+                "raiz", "Raiz",
+                children = listOf(
+                    PhraseNode("agua", "Água", "Quero água"), PhraseNode("escrever", "Escrever", opensKeyboard = true), PhraseNode("frio", "Frio", "Estou com frio"),
+                ),
+            ),
+        )
+        for (heard in listOf(true, false)) appTest(phrases = FakePhraseRepository(tree)) {
+            fun choose(at: Direction) {
+                look(Direction.CENTER, 1_000)
+                look(at, 1_600)
+                camera.look = { Direction.CENTER }
+            }
+            open()
+            calibrate()
+            pass(300)
+            voice.heard = heard
+            choose(Direction.RIGHT) // Escrever
+            assertEquals(AppScreen.KEYBOARD, state.screen)
+            choose(Direction.RIGHT) // a 1ª sugestão
+            val written = state.draft?.text.orEmpty()
+            assertTrue(written.isNotEmpty())
+            repeat(2) { time ->
+                choose(Direction.DOWN)
+                choose(Direction.LEFT) // Falar
+                look(Direction.CENTER, 6_000)
+                assertEquals(List(time + 1) { written }, voice.texts.filter { it == written })
+                choose(Direction.DOWN)
+                choose(Direction.UP) // Voltar às frases
+                assertEquals(AppScreen.PHRASES, state.screen, "voz = $heard, vez $time")
+                choose(Direction.RIGHT)
+                assertEquals(written to true, state.draft?.let { it.text to it.spoken })
+            }
+            choose(Direction.DOWN)
+            choose(Direction.RIGHT) // Apagar
+            assertEquals("", state.draft?.text)
+            choose(Direction.DOWN)
+            choose(Direction.LEFT) // vazio, sair continua à esquerda
+            choose(Direction.LEFT)
+            assertEquals("Quero água", voice.texts.last())
+            assertEquals(0, bell.rings)
+            assertTrue(uncaught.isEmpty() && events.all { !heard && it == EventCode.SPEECH_FAILED }, "$events $uncaught")
         }
     }
 

@@ -79,6 +79,54 @@ class KeyboardSessionTest {
         }
     }
 
+    /** Acabe a fala como acabar, sair pelo olhar custa 2 escolhas, e o rascunho está lá na volta (achado do aparelho, 26/12/2026). */
+    @Test
+    fun howeverTheSpeechEndsTwoLooksLeadBackToThePhrases() {
+        val ends = mapOf<String, (SessionDriver) -> Unit>(
+            "terminou" to { it.finishSpeech() },
+            "falhou" to { it.session.onSpeech(SpeechUpdate.Failed("ab")) },
+            "parada" to { it.touch(UiAction.StopSpeech) },
+            "sem notícia" to { it.ticks(60_000) },
+        )
+        for ((how, end) in ends) {
+            val d = writing()
+            d.choose(DOWN)
+            d.choose(LEFT)
+            assertEquals("ab", d.state.speaking, how)
+            end(d)
+            d.choose(DOWN)
+            assertEquals(listOf(SELECTED), d.choose(UP), how)
+            assertEquals(AppScreen.PHRASES, d.state.screen, how)
+            assertNull(d.state.highlightText, how)
+            d.choose(RIGHT) // Escrever
+            assertEquals(Draft("ab", spoken = true), d.state.draft, how)
+            d.choose(DOWN)
+            assertEquals(listOf<AppEffect>(AppEffect.Speak("ab")), d.choose(LEFT), "$how: falar de novo")
+            d.finishSpeech()
+            d.choose(DOWN)
+            d.choose(RIGHT)
+            assertEquals(Draft("a", spoken = false), d.state.draft, "$how: apagar")
+        }
+    }
+
+    /** "Voltar às frases" fica em CIMA: quem segura para chamar não perde o teclado depois da pausa. */
+    @Test
+    fun leavingOnTheWayToTheBellIsUndone() {
+        val d = writing()
+        d.touch(UiAction.SelectItem(FakeKeyboard.ITEM_SPEAK))
+        d.finishSpeech()
+        d.choose(DOWN)
+        d.choose(UP)
+        assertEquals(AppScreen.PHRASES, d.state.screen)
+        val effects = d.look(UP, 2_100)
+        assertEquals(1, effects.count { it == AppEffect.RingBell })
+        assertEquals(AppScreen.QUICK_PANEL, d.state.screen)
+        d.touch(UiAction.Pause)
+        d.touch(UiAction.Resume)
+        assertEquals(AppScreen.KEYBOARD, d.state.screen)
+        assertEquals(Draft("ab", spoken = true), d.state.draft)
+    }
+
     @Test
     fun theItemHidesWithoutAKeyboardAndInTwoDirections() {
         val cases = listOf(

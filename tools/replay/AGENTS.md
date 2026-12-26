@@ -161,26 +161,28 @@ o desvio que muda.
 não depende de `:communication`: mudou a árvore lá, mude em `KeyTree`). Por hora, 24 h por linha, sementes 50.000 em diante, permanência
 1.000 ms. É medida, não ajuste. Tabela: `--tests '*KeyboardRestTest*'` no comando abaixo.
 
-| Ruído | Parte | Palavra aceita | Letra | Fala | Campainha | Seleção |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| base | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
-| base | B | 0,0 | 2,3 | 0,0 | 2,1 | 30,5 |
-| base | C | 0,0 | 0,1 | 0,0 | 0,0 | 1,9 |
-| tremor rápido | A / C | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
-| tremor rápido | B | 0,0 | 0,4 | 0,0 | 0,0 | 4,3 |
-| lento | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
-| lento | B | 0,0 | 0,8 | 0,0 | 5,4 | 31,5 |
-| lento | C | 0,0 | 0,2 | 0,0 | 0,8 | 6,0 |
-| desvio que muda | A | 0,0 | 0,1 | 0,0 | 1,2 | 7,0 |
-| desvio que muda | B | 0,0 | 2,2 | 0,0 | 8,6 | 59,2 |
-| desvio que muda | C | 0,0 | 0,8 | 0,0 | 4,0 | 23,4 |
-| horizontal σ 0,29 | A | 0,2 | 0,0 | 0,0 | 0,0 | 0,2 |
-| horizontal σ 0,29 | B | 0,0 | 2,3 | 0,0 | 2,0 | 31,5 |
-| horizontal σ 0,29 | C | 0,1 | 0,2 | 0,0 | 0,0 | 2,4 |
+| Ruído | Parte | Palavra aceita | Letra | Fala | Campainha | Seleção | Sai, já falado |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| base | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
+| base | B | 0,0 | 2,3 | 0,0 | 2,1 | 30,5 | 0,0 |
+| base | C | 0,0 | 0,1 | 0,0 | 0,0 | 1,9 | 0,0 |
+| tremor rápido | A / C | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
+| tremor rápido | B | 0,0 | 0,4 | 0,0 | 0,0 | 4,3 | 0,0 |
+| lento | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
+| lento | B | 0,0 | 0,8 | 0,0 | 5,4 | 31,5 | 0,0 |
+| lento | C | 0,0 | 0,2 | 0,0 | 0,8 | 6,0 | 0,0 |
+| desvio que muda | A | 0,0 | 0,1 | 0,0 | 1,2 | 7,0 | 0,0 |
+| desvio que muda | B | 0,0 | 2,2 | 0,0 | 8,6 | 59,2 | 0,1 |
+| desvio que muda | C | 0,0 | 0,8 | 0,0 | 4,0 | 23,4 | 0,0 |
+| horizontal σ 0,29 | A | 0,2 | 0,0 | 0,0 | 0,0 | 0,2 | 0,0 |
+| horizontal σ 0,29 | B | 0,0 | 2,3 | 0,0 | 2,0 | 31,5 | 0,0 |
+| horizontal σ 0,29 | C | 0,1 | 0,2 | 0,0 | 0,0 | 2,4 | 0,0 |
 
 - **Não fala nem aceita palavra:** Falar pede ESQUERDA e a sugestão pede DIREITA, e o ruído medido é quase só vertical. Nas frases, B fala 12
   a 22 vezes por hora. **Suposição** de peso: horizontal estável (σ 0,08), como no A56;
   com σ 0,29 sai até 0,2 palavra por hora, e nenhuma fala.
+- **Sai, já falado:** saídas para as frases por hora com o texto sempre já falado, quando BAIXO e depois CIMA (dois lados do ruído medido) voltam às
+  frases, onde o repouso fala mais (acima). Com permanência de 700 ms: 0,3 em B com desvio que muda, 0,0 nas outras linhas.
 - As letras soltas vêm de três CIMAS seguidos (N–Z, `r s t`, `s`) sem BAIXO no meio. A campainha é a das outras telas: o gesto é o mesmo.
 
 ## Repouso ruidoso (só em `jvmTest`)
