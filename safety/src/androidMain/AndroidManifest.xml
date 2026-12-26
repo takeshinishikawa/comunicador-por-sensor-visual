@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Só para a campainha continuar tocando com o app fora da tela. Permissões normais, sem pedido à pessoa. Sem
+         POST_NOTIFICATIONS: a notificação é uma segunda saída, "Silenciar" fica sempre na tela do app. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <application>
+        <service
+            android:name="io.github.takeshinishikawa.comunicador.safety.BellService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+    </application>
+</manifest>

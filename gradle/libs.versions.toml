@@ -17,6 +17,8 @@ androidx-core = "1.19.0"
 kotlinx-io = "0.9.3"
 kotlinx-datetime = "0.9.0"
 kotlinx-coroutines = "1.11.0"
+# DataStore (só :data): última estável em 2026-12 (21/10/2026).
+androidx-datastore = "1.3.0"
 # CameraX (só :vision): última estável em 2026-12 (1.7.0, 18/11/2026).
 androidx-camera = "1.7.0"
 # MediaPipe Tasks Vision (Face Landmarker, só :vision). Apache-2.0. Última da linha 0.10: a 1.x (1.4.0, atual) declara
@@ -42,6 +44,7 @@ androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "androidx-camera" }
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "androidx-camera" }
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "androidx-camera" }
+androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "androidx-datastore" }
 mediapipe-tasks-vision = { module = "com.google.mediapipe:tasks-vision", version.ref = "mediapipe-tasks" }
 onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 

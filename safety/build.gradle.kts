@@ -27,4 +27,9 @@ kotlin {
 // namespace/compileSdk/minSdk/jvmTarget vêm da convenção em build.gradle.kts da raiz.
 if (gradle.extra["comunicador.hasAndroidSdk"] == true) {
     apply(plugin = libs.plugins.android.kotlin.multiplatform.library.get().pluginId)
+    // O serviço num Android simulado (Robolectric); só roda na CI.
+    kotlin.sourceSets.getByName("androidHostTest").dependencies {
+        implementation(libs.kotlin.test.junit)
+        implementation(libs.robolectric)
+    }
 }
