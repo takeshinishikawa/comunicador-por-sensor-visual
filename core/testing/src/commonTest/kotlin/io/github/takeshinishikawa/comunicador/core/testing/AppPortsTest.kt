@@ -66,9 +66,9 @@ class AppPortsTest {
         port.save(words)
         assertEquals(words, port.load())
         assertEquals(1, fake.saves)
-        fake.unreadable = true
-        assertEquals(LearnedWords(), port.load())
-        fake.unreadable = false
+        fake.failReads = true
+        assertNull(port.load())
+        fake.failReads = false
         port.clear()
         assertEquals(LearnedWords(), port.load())
     }

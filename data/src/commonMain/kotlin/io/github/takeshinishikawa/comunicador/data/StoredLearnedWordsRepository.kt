@@ -11,8 +11,9 @@ class StoredLearnedWordsRepository(private val store: KeyValueStore) : LearnedWo
     private val mutex = Mutex()
     private var memory: LearnedWords? = null
 
-    override suspend fun load(): LearnedWords = mutex.withLock {
-        memory ?: (orNull { store.read(KEY) }?.let(LearnedWordsCodec::decode) ?: LearnedWords()).also { memory = it }
+    override suspend fun load(): LearnedWords? = mutex.withLock {
+        // Só a falha do disco é null, e não fica em memória; nada gravado ("") e texto corrompido são vazio.
+        memory ?: orNull { store.read(KEY).orEmpty() }?.let { LearnedWordsCodec.decode(it) ?: LearnedWords() }?.also { memory = it }
     }
 
     override suspend fun save(words: LearnedWords): Unit = mutex.withLock {

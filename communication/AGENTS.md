@@ -10,7 +10,7 @@ O teclado pelo olhar e a sugestão de palavras em português do Brasil (TK-164, 
   da classe e de `Letters`. Ids: `tecla:<letra>`, `@palavra:<palavra>` e os comandos do companion.
 - `WordPredictor`: um por processo, uma thread por vez. Quem liga (`:app`):
   1. `load(Dispatchers.Default)` ao abrir; até lá o teclado digita e oferece a palavra digitada;
-  2. `restore(repositório.load())`; soma ao que já foi aprendido, em qualquer ordem com o passo 1;
+  2. `restore(...)` do que `repositório.load()` devolver (`null` = não deu para ler: não grave, tente de novo na próxima fala); soma ao que já foi aprendido, em qualquer ordem com o passo 1;
   3. a cada `AppEffect.LearnPhrase`, `repositório.save(learn(texto))`; em `AppEffect.ForgetWords`, `forget()` e `clear()`;
   4. depois de cada um, a sessão troca o teclado por `keyboard.refreshed()`: os que já existem não mudam sozinhos.
 

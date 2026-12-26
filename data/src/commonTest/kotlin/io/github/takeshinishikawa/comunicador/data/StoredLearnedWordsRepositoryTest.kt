@@ -26,7 +26,7 @@ class StoredLearnedWordsRepositoryTest {
     fun countsAndTheirOrderSurviveReopening() = runTest {
         val store = MemoryStore()
         StoredLearnedWordsRepository(store).save(words)
-        val read = StoredLearnedWordsRepository(store).load()
+        val read = assertNotNull(StoredLearnedWordsRepository(store).load())
         assertEquals(words, read)
         assertEquals(words.words.keys.toList(), read.words.keys.toList()) // o desempate do "menos usado" depende dela
         assertEquals("1;você=3,ar-condicionado=1;^>você=2,você>ar-condicionado=1,você>você=1#", store.texts[key])
@@ -54,7 +54,16 @@ class StoredLearnedWordsRepositoryTest {
             assertEquals(LearnedWords(), StoredLearnedWordsRepository(MemoryStore(key to text)).load())
         }
         assertNotNull(LearnedWordsCodec.decode(good))
-        assertEquals(LearnedWords(), StoredLearnedWordsRepository(MemoryStore(key to good).apply { failReads = true }).load())
+    }
+
+    @Test
+    fun aReadThatFailsNowIsNotEmptyAndTheNextOneFindsTheWords() = runTest {
+        val store = MemoryStore(key to LearnedWordsCodec.encode(words)).apply { failReads = true }
+        val repository = StoredLearnedWordsRepository(store)
+        assertNull(repository.load(), "vazio aqui faria quem chama gravar por cima")
+        store.failReads = false
+        assertEquals(words, repository.load())
+        assertEquals(LearnedWords(), StoredLearnedWordsRepository(MemoryStore()).load(), "sem nada gravado é vazio, e pode gravar")
     }
 
     @Test

@@ -12,7 +12,7 @@ Frases padrão, ajustes, calibração e palavras aprendidas: `PhraseRepository`,
   espera. A **ordem da raiz** importa (Dor, Respirar, Algo errado, Chamar ajuda e Escrever a 2 seleções): leia o KDoc antes de mexer.
 - `KeyValueStore`: textos por chave; é o único contato com o disco, e pode lançar. Quem trata são os repositórios.
 - `StoredSettingsRepository(store, scope)`: lê ao ser criado; `awaitLoaded()` volta quando a leitura terminou, bem ou mal.
-- `StoredLearnedWordsRepository(store)` (contagens, nunca a frase), `StoredCalibrationRepository(store)` e `StoredBellSession(store)` (`BellSessionStore`).
+- `StoredLearnedWordsRepository(store)` (contagens, nunca a frase; `load` `null` = disco falhou agora, não grave por cima), `StoredCalibrationRepository(store)` e `StoredBellSession(store)` (`BellSessionStore`).
 
 **androidMain:** `openKeyValueStore(context)`, sobre o DataStore (`files/datastore/comunicador.preferences_pb`). Arquivo
 corrompido recomeça vazio.

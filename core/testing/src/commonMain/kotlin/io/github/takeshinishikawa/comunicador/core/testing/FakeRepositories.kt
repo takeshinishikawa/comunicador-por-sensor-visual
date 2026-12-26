@@ -64,14 +64,14 @@ class FakeCalibrationRepository : CalibrationRepository {
     override suspend fun clearAll(): Unit = stored.clear()
 }
 
-/** [LearnedWordsRepository] em memória. Com [unreadable], `load` devolve vazio, como a implementação com texto corrompido. */
+/** [LearnedWordsRepository] em memória. Com [failReads], `load` devolve `null`, como a implementação com o disco falhando. */
 class FakeLearnedWordsRepository(var stored: LearnedWords = LearnedWords()) : LearnedWordsRepository {
-    var unreadable: Boolean = false
+    var failReads: Boolean = false
 
     /** Quantas vezes gravou. */
     var saves: Int = 0
 
-    override suspend fun load(): LearnedWords = if (unreadable) LearnedWords() else stored
+    override suspend fun load(): LearnedWords? = if (failReads) null else stored
 
     override suspend fun save(words: LearnedWords) {
         saves++
