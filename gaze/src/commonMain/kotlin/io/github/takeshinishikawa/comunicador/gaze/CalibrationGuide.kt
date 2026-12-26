@@ -1,0 +1,356 @@
+package io.github.takeshinishikawa.comunicador.gaze
+
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
+import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
+import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
+
+/**
+ * Roteiro por voz da calibração do app: fala para onde olhar, espera a fala acabar, colhe com
+ * [DirectionCalibrationCollector], dá um bipe e segue. Sem tela, áudio nem corrotina: quem usa entrega quadros e tempo,
+ * fala o que [Output] pedir e mostra [ui].
+ *
+ * - **Sem voz funciona igual:** a instrução está em [ui]; se ninguém ouviu, há [Config.readMillis] para ler.
+ * - **Toda espera tem limite:** fala que não termina, rosto ou quadros que não vêm, e o roteiro inteiro. Quando estoura,
+ *   termina numa falha com motivo, que some sozinha: ninguém fica preso nesta tela.
+ * - **Lado fraco** é refeito sozinho uma vez. Se sobrar só o de baixo, a calibração já vale ([Output.calibrated]) e a tela
+ *   oferece refazer por [Config.choiceMillis]; outro lado fraco é falha, e o que valia antes continua valendo. Estourar um
+ *   limite enquanto só o de baixo é refeito dá no mesmo que ele sair fraco de novo: a coleta já completa não se perde.
+ * - **Duas bases de tempo:** `nowNanos` é o `Clock`; a coleta anda pelo `tsNanos` dos quadros.
+ *
+ * Uma thread por vez. Quem usa chama [start] de novo (ou [rotated]) quando a tela gira.
+ */
+class CalibrationGuide(private val output: Output, private val config: Config = Config()) {
+    /** O que o roteiro manda fazer. Nenhuma chamada pode reentrar no roteiro antes de voltar. */
+    interface Output {
+        /** Fala [text] e, no fim (ou na falha), chama [speechEnded] com o mesmo [id]. */
+        fun say(id: Int, text: String)
+
+        /** Para a fala do roteiro. */
+        fun stopVoice()
+        fun beep(beep: Beep)
+
+        /** Calibração pronta para usar e guardar. */
+        fun calibrated(calibration: DirectionCalibration)
+    }
+
+    enum class Beep { TARGET_DONE, FINISHED, FAILED }
+
+    data class Config(
+        val collector: DirectionCalibrationCollector.Config = DirectionCalibrationCollector.Config(pacedByCaller = true),
+        /** Do fim da fala ao começo da coleta. */
+        val afterSpeechMillis: Long = 200L,
+        /** Mínimo com a instrução na tela quando nenhuma voz falou. */
+        val readMillis: Long = 1_800L,
+        /** Fala que não termina: desiste dela. Depois da primeira, as próximas só têm [hungSpeechLimitMillis]. */
+        val speechLimitMillis: Long = 10_000L,
+        val hungSpeechLimitMillis: Long = 3_000L,
+        /** Sem quadro por este tempo no meio de um alvo, o alvo recomeça. */
+        val frameGapMillis: Long = 1_000L,
+        /** Espera por rosto ou quadros: avisa depois de [faceHintMillis] e falha em [faceLimitMillis]. */
+        val faceHintMillis: Long = 1_500L,
+        val faceLimitMillis: Long = 15_000L,
+        val totalLimitMillis: Long = 90_000L,
+        /** Quanto ficam na tela a oferta de refazer e a falha. */
+        val choiceMillis: Long = 12_000L,
+        val failureMillis: Long = 30_000L,
+    ) {
+        init {
+            require(collector.pacedByCaller) { "a coleta precisa esperar a fala" }
+        }
+    }
+
+    private enum class Phase { IDLE, SPEAKING, BEFORE_TARGET, WAITING_FACE, COLLECTING, CHOOSING, FAILED }
+
+    private var phase = Phase.IDLE
+    private var collector = DirectionCalibrationCollector(config.collector)
+    private val redone = HashSet<Direction>()
+    private var startedAt = 0L
+    private var phaseAt = 0L
+    private var beginAt = 0L
+    private var lastFrameAt = NEVER
+    private var lastFaceAt = NEVER
+    private var hinted = false
+    private var voiceHung = false
+    private var speechId = 0
+
+    /** O que mostrar; `null` = nada em curso. */
+    var ui: CalibrationUi? = null
+        private set
+
+    val isActive: Boolean get() = phase != Phase.IDLE
+
+    /** Começa do zero, mesmo com outra coleta em curso. */
+    fun start(nowNanos: Long) = begin(nowNanos, "Vamos calibrar.")
+
+    /** A tela girou: a coleta recomeça na posição nova; um resultado à espera de decisão é da posição antiga e fecha. */
+    fun rotated(nowNanos: Long) {
+        when (phase) {
+            Phase.IDLE -> Unit
+            Phase.CHOOSING, Phase.FAILED -> cancel()
+            else -> begin(nowNanos, "O celular girou.")
+        }
+    }
+
+    /** Refaz um lado e mantém o resto. Sem coleta terminada para aproveitar, ou para o centro, começa do zero. */
+    fun redo(side: Direction, nowNanos: Long) {
+        val waitingDecision = phase == Phase.CHOOSING || phase == Phase.FAILED
+        if (!waitingDecision || collector.state != DirectionCalibrationCollector.State.DONE || side == Direction.CENTER) {
+            start(nowNanos)
+            return
+        }
+        startedAt = nowNanos
+        collector.redo(side)
+        prompt(nowNanos, "De novo.")
+    }
+
+    /** Sai na hora. O que [Output.calibrated] já entregou continua valendo. */
+    fun cancel() {
+        if (phase == Phase.IDLE) return
+        close()
+        output.stopVoice()
+    }
+
+    /** Termina já em falha, com o motivo que quem usa conhece (ex.: sem permissão da câmera). */
+    fun fail(message: String, nowNanos: Long) = fail(message, emptySet(), nowNanos)
+
+    /** A fala [id] acabou; [audible] = alguma voz falou. Notícia de fala antiga é ignorada. */
+    fun speechEnded(id: Int, audible: Boolean, nowNanos: Long) {
+        if (id != speechId || phase != Phase.SPEAKING) return
+        val read = if (audible) nowNanos else maxOf(nowNanos, phaseAt + config.readMillis * NANOS_PER_MILLI)
+        beginAt = read + config.afterSpeechMillis * NANOS_PER_MILLI
+        phase = Phase.BEFORE_TARGET
+    }
+
+    fun onFrame(f: FaceFeatures, nowNanos: Long) {
+        if (phase == Phase.IDLE) return
+        lastFrameAt = nowNanos
+        if (f.facePresent) lastFaceAt = nowNanos
+        if (phase == Phase.COLLECTING) collect(f, nowNanos) else onTick(nowNanos)
+    }
+
+    /** O tempo andou, com ou sem quadros: chame a cada ~100–250 ms. */
+    fun onTick(nowNanos: Long) {
+        val inPhase = (nowNanos - phaseAt) / NANOS_PER_MILLI
+        when (phase) {
+            Phase.IDLE -> return
+            Phase.CHOOSING -> if (inPhase >= config.choiceMillis) close()
+            Phase.FAILED -> if (inPhase >= config.failureMillis) close()
+            else -> if ((nowNanos - startedAt) / NANOS_PER_MILLI >= config.totalLimitMillis) {
+                giveUp("Demorou demais. Confira a luz e a posição do celular.", nowNanos)
+                return
+            }
+        }
+        when (phase) {
+            Phase.SPEAKING -> if (inPhase >= if (voiceHung) config.hungSpeechLimitMillis else config.speechLimitMillis) {
+                voiceHung = true
+                output.stopVoice()
+                beginAt = nowNanos
+                phase = Phase.BEFORE_TARGET
+            }
+            Phase.BEFORE_TARGET -> if (nowNanos >= beginAt) {
+                if (seesFace(nowNanos)) beginTarget(nowNanos) else waitForFace(nowNanos)
+            }
+            Phase.WAITING_FACE -> when {
+                seesFace(nowNanos) -> if (hinted) prompt(nowNanos) else beginTarget(nowNanos)
+                inPhase >= config.faceLimitMillis -> giveUp(
+                    if (since(lastFrameAt, nowNanos) < config.frameGapMillis) "Não vi o rosto. Fique de frente para a câmera."
+                    else "A câmera não mandou imagem.",
+                    nowNanos,
+                )
+                !hinted && inPhase >= config.faceHintMillis -> {
+                    hinted = true
+                    tell("Não vejo seu rosto. Fique de frente para a câmera.")
+                }
+            }
+            Phase.COLLECTING -> if (since(lastFrameAt, nowNanos) >= config.frameGapMillis) {
+                collector.restartCurrentTarget()
+                waitForFace(nowNanos)
+            }
+            else -> Unit
+        }
+    }
+
+    private fun begin(nowNanos: Long, opening: String) {
+        collector = DirectionCalibrationCollector(config.collector)
+        redone.clear()
+        voiceHung = false
+        startedAt = nowNanos
+        lastFrameAt = NEVER
+        lastFaceAt = NEVER
+        prompt(nowNanos, opening)
+    }
+
+    private fun prompt(nowNanos: Long, opening: String? = null) {
+        val target = collector.currentTarget
+        val text = listOfNotNull(opening, instruction(target)).joinToString(" ")
+        phase = Phase.SPEAKING
+        phaseAt = nowNanos
+        ui = CalibrationUi(target, instruction(target))
+        output.say(++speechId, text)
+    }
+
+    /** Fala e mostra algo que não é instrução de alvo; o fim desta fala não move o roteiro. */
+    private fun tell(text: String) {
+        ui = CalibrationUi(null, text)
+        output.say(++speechId, text)
+    }
+
+    private fun beginTarget(nowNanos: Long) {
+        collector.beginTarget()
+        phase = Phase.COLLECTING
+        phaseAt = nowNanos
+    }
+
+    private fun waitForFace(nowNanos: Long) {
+        phase = Phase.WAITING_FACE
+        phaseAt = nowNanos
+        hinted = false
+    }
+
+    private fun collect(f: FaceFeatures, nowNanos: Long) {
+        val target = collector.currentTarget
+        collector.onFrame(f)
+        when {
+            collector.state == DirectionCalibrationCollector.State.FAILED ->
+                fail("Não consegui ver bem os olhos. Confira a luz e a posição do celular.", nowNanos)
+            collector.state == DirectionCalibrationCollector.State.DONE -> decide(nowNanos)
+            !collector.awaitingStart -> onTick(nowNanos) // o limite do roteiro inteiro vale também com quadros chegando
+            collector.currentTarget == target -> prompt(nowNanos, "De novo.")
+            else -> {
+                output.beep(Beep.TARGET_DONE)
+                prompt(nowNanos)
+            }
+        }
+    }
+
+    private fun decide(nowNanos: Long) {
+        val calibration = checkNotNull(collector.result)
+        val weak = calibration.weakSides(config.collector.estimator)
+        val again = weak.firstOrNull { it !in redone }
+        when {
+            weak.isEmpty() -> {
+                close()
+                output.beep(Beep.FINISHED)
+                output.calibrated(calibration)
+                output.say(++speechId, "Pronto.")
+            }
+            // Três ou quatro lados fracos não são azar de um alvo: refazer um por um só gastaria o tempo da pessoa.
+            again != null && weak.size <= MAX_AUTO_REDO -> {
+                redone += again
+                output.beep(Beep.TARGET_DONE)
+                collector.redo(again)
+                prompt(nowNanos, "De novo.")
+            }
+            weak == ONLY_DOWN -> acceptWithoutDown(calibration, nowNanos)
+            else -> fail("Alguns lados ficaram fracos. Olhe bem para a borda da tela.", weak, nowNanos)
+        }
+    }
+
+    private fun acceptWithoutDown(calibration: DirectionCalibration, nowNanos: Long) {
+        phase = Phase.CHOOSING
+        phaseAt = nowNanos
+        output.beep(Beep.FINISHED)
+        output.calibrated(calibration)
+        tell("Pronto, mas olhar para baixo ficou fraco.")
+        ui = CalibrationUi(
+            step = null,
+            message = "Já dá para usar, mas olhar para baixo ficou fraco: o que estiver embaixo pode precisar do toque. " +
+                "Refaça esse lado, ou espere e as frases abrem sozinhas.",
+            weakSides = ONLY_DOWN,
+        )
+    }
+
+    /** Um limite estourou no meio desta coleta. Se ela já tinha terminado e só faltava melhorar o lado de baixo, vale. */
+    private fun giveUp(message: String, nowNanos: Long) {
+        val collected = collector.result
+        if (collected != null && collected.weakSides(config.collector.estimator) == ONLY_DOWN) acceptWithoutDown(collected, nowNanos)
+        else fail(message, nowNanos)
+    }
+
+    private fun fail(message: String, weakSides: Set<Direction>, nowNanos: Long) {
+        phase = Phase.FAILED
+        phaseAt = nowNanos
+        output.beep(Beep.FAILED)
+        tell("Não deu certo. $message")
+        ui = CalibrationUi(null, message, failed = true, weakSides = weakSides)
+    }
+
+    private fun close() {
+        phase = Phase.IDLE
+        ui = null
+        speechId++
+    }
+
+    private fun seesFace(nowNanos: Long) = since(lastFaceAt, nowNanos) < FRESH_FACE_MILLIS
+
+    private fun since(instant: Long, nowNanos: Long): Long =
+        if (instant == NEVER) Long.MAX_VALUE else (nowNanos - instant) / NANOS_PER_MILLI
+
+    private companion object {
+        const val NEVER = Long.MIN_VALUE
+        const val NANOS_PER_MILLI = 1_000_000L
+        const val FRESH_FACE_MILLIS = 500L
+        const val MAX_AUTO_REDO = 2
+        val ONLY_DOWN = setOf(Direction.DOWN)
+
+        fun instruction(target: Direction): String = when (target) {
+            Direction.UP -> "Olhe para cima."
+            Direction.DOWN -> "Olhe para baixo."
+            Direction.LEFT -> "Olhe para a esquerda."
+            Direction.RIGHT -> "Olhe para a direita."
+            Direction.CENTER, Direction.UNKNOWN -> "Olhe para o meio."
+        }
+    }
+}
+
+/**
+ * [DirectionCalibration] ↔ [StoredCalibration]: só os agregados (medianas, desvios e a pose do neutro). A ordem dos números
+ * é a do [encode]; mudou a ordem ou o sentido de um deles, suba [SCHEMA].
+ */
+object DirectionCalibrationCodec {
+    const val SCHEMA: Int = 1
+    private const val SIZE = 26
+
+    fun encode(c: DirectionCalibration): StoredCalibration {
+        val usesBlendshapes = c.blendshapes?.horizontalSource == HorizontalSource.BLENDSHAPES
+        val pose = c.neutralPose
+        return StoredCalibration(
+            SCHEMA,
+            axis(c.irisOnly.horizontal) + axis(c.irisOnly.vertical) + axis(c.blendshapes?.vertical) + axis(c.horizontalBlendshapes) +
+                listOf(if (usesBlendshapes) 1f else 0f, c.neutralOpenness, c.neutralBlink, c.downOpenness, c.downBlink) +
+                if (pose == null) List(5) { Float.NaN } else listOf(pose.headYaw, pose.headPitch, pose.headZ, pose.faceX, pose.faceY),
+        )
+    }
+
+    /** `null` se é de outra versão ou se faltam os números sem os quais o olhar sairia torto. */
+    fun decode(stored: StoredCalibration): DirectionCalibration? {
+        val v = stored.values
+        if (stored.schema != SCHEMA || v.size != SIZE) return null
+        val horizontal = axis(v, 0) ?: return null
+        val vertical = axis(v, 4) ?: return null
+        val blendVertical = axis(v, 8)
+        val blendHorizontal = axis(v, 12)
+        val usesBlendshapes = v[16] == 1f
+        if (usesBlendshapes && blendHorizontal == null) return null
+        return DirectionCalibration(
+            blendshapes = blendVertical?.let {
+                if (usesBlendshapes) VariantCalibration(checkNotNull(blendHorizontal), it, HorizontalSource.BLENDSHAPES)
+                else VariantCalibration(horizontal, it)
+            },
+            irisOnly = VariantCalibration(horizontal, vertical),
+            neutralOpenness = v[17],
+            neutralBlink = v[18],
+            downOpenness = v[19],
+            downBlink = v[20],
+            horizontalBlendshapes = blendHorizontal,
+            neutralPose = NeutralPose(v[21], v[22], v[23], v[24], v[25]).takeIf { it.isUsable },
+        )
+    }
+
+    private fun axis(a: AxisCalibration?): List<Float> =
+        if (a == null) List(4) { Float.NaN } else listOf(a.neutral, a.positive, a.negative, a.neutralMad)
+
+    private fun axis(v: List<Float>, from: Int): AxisCalibration? =
+        AxisCalibration(v[from], v[from + 1], v[from + 2], v[from + 3]).takeIf { it.isFinite() }
+}

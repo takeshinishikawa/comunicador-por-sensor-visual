@@ -1,0 +1,111 @@
+package io.github.takeshinishikawa.comunicador.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
+import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
+
+/** Números do teste no aparelho, já em texto. */
+class TestMeasurement(val lines: List<String>, val onReset: () -> Unit)
+
+/** Ritmo: tela do cuidador, só por toque. Cada mudança vale na hora. */
+@Composable
+internal fun PaceContent(
+    settings: AppSettings,
+    version: String,
+    measurement: TestMeasurement?,
+    onAction: (UiAction) -> Unit,
+    modifier: Modifier,
+) {
+    val update = { changed: AppSettings -> onAction(UiAction.UpdateSettings(changed)) }
+    Column(
+        modifier = modifier.verticalScrollWithBar().padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Title("Ritmo")
+        Text("Para quem cuida: escolha por quanto tempo a pessoa precisa olhar para escolher.", style = MaterialTheme.typography.bodyLarge)
+        val button = Modifier.fillMaxWidth().height(64.dp)
+        PACE_PRESETS.forEach { preset ->
+            val chosen = preset.dwellMillis == settings.dwellMillis
+            BarButton(
+                text = "${preset.name}: ${dwellLabel(preset.dwellMillis)}" + if (chosen) " (escolhido)" else "",
+                onClick = { update(settings.copy(dwellMillis = preset.dwellMillis)) },
+                modifier = button.semantics { selected = chosen },
+                tone = if (chosen) Tone.YES else Tone.QUIET,
+            )
+        }
+        Stepper(
+            title = "Tempo olhando para escolher",
+            value = dwellLabel(settings.dwellMillis),
+            less = "Diminuir o tempo",
+            more = "Aumentar o tempo",
+            onStep = { update(settings.copy(dwellMillis = stepDwell(settings.dwellMillis, it))) },
+        )
+        Stepper(
+            title = "Velocidade da voz",
+            value = rateLabel(settings.speechRate),
+            less = "Voz mais devagar",
+            more = "Voz mais rápida",
+            onStep = { update(settings.copy(speechRate = stepRate(settings.speechRate, it))) },
+        )
+        Title("Sim e não")
+        YES_NO_OPTIONS.forEach { option ->
+            val chosen = option.isChosen(settings.yesNo)
+            BarButton(
+                text = option.label + if (chosen) " (escolhido)" else "",
+                onClick = { if (!chosen) update(settings.copy(yesNo = option.mapping)) },
+                modifier = button.semantics { selected = chosen },
+                tone = if (chosen) Tone.YES else Tone.QUIET,
+            )
+        }
+        Text(yesNoLabel(settings.yesNo), style = MaterialTheme.typography.bodyLarge)
+        BarButton("Calibrar o olhar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
+        Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)
+        if (measurement != null) {
+            Title("Medição de teste")
+            measurement.lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            BarButton("Zerar a medição", measurement.onReset, button)
+        }
+    }
+}
+
+@Composable
+private fun Title(text: String) {
+    Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+}
+
+@Composable
+private fun Stepper(title: String, value: String, less: String, more: String, onStep: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Title(title)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BarButton("−", { onStep(-1) }, Modifier.size(72.dp, 64.dp), description = less)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            BarButton("+", { onStep(1) }, Modifier.size(72.dp, 64.dp), description = more)
+        }
+    }
+}

@@ -1,0 +1,231 @@
+package io.github.takeshinishikawa.comunicador.wiring
+
+import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.EventCode
+import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
+import io.github.takeshinishikawa.comunicador.core.model.QualityFlags
+import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
+import io.github.takeshinishikawa.comunicador.core.port.BellPort
+import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
+import io.github.takeshinishikawa.comunicador.core.port.Clock
+import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
+import io.github.takeshinishikawa.comunicador.core.port.SafeLog
+import io.github.takeshinishikawa.comunicador.core.port.SettingsRepository
+import io.github.takeshinishikawa.comunicador.core.testing.FakeBell
+import io.github.takeshinishikawa.comunicador.core.testing.FakePhraseRepository
+import io.github.takeshinishikawa.comunicador.core.testing.FakeSettingsRepository
+import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
+import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+
+/** Câmera de mentira a ~30 fps, em tempo virtual: a pessoa olha para [look]. Conta coletas = Landmarkers vivos. */
+class FakeCamera(private val clock: Clock) : CameraPort {
+    var look: () -> Direction = { Direction.CENTER }
+    var face = true
+    var muted = false
+
+    /** Lançado ao ligar, enquanto não for `null`. */
+    var broken: (() -> Throwable)? = null
+    override var isFailing = false
+    override var frameSize: Pair<Int, Int>? = null
+
+    /** As próximas aberturas, uma a uma; depois delas, a câmera funciona. */
+    val openings = ArrayDeque<Opening>()
+
+    enum class Opening { FAILS, MUTE, GOOD }
+
+    var opened = 0
+    var alive = 0
+    var mostAlive = 0
+
+    override val features: Flow<FaceFeatures> = flow {
+        opened++
+        alive++
+        mostAlive = maxOf(mostAlive, alive)
+        try {
+            val opening = openings.removeFirstOrNull()
+            broken?.let { throw it() }
+            if (opening == Opening.FAILS) throw IllegalStateException()
+            if (opening == Opening.MUTE) awaitCancellation()
+            delay(400)
+            while (true) {
+                delay(33)
+                if (muted) continue
+                emit(frame())
+                frameSize = 640 to 480
+            }
+        } finally {
+            withContext(NonCancellable) { delay(200) } // a câmera de verdade também demora a desligar
+            alive--
+        }
+    }
+
+    private fun frame(): FaceFeatures {
+        val ts = clock.nowNanos()
+        if (!face) return FaceFeatures.noFace(ts)
+        val at = look()
+        val noise = if (ts / 33_000_000L % 2 == 0L) 0.002f else -0.002f
+        val x = noise + when (at) { Direction.LEFT -> -0.15f; Direction.RIGHT -> 0.15f; else -> 0f }
+        val y = noise + when (at) { Direction.UP -> 0.15f; Direction.DOWN -> -0.15f; else -> 0f }
+        val up = 0.1f + noise + if (at == Direction.UP) 0.4f else 0f
+        val down = 0.1f + if (at == Direction.DOWN) 0.4f else 0f
+        return FaceFeatures(
+            tsNanos = ts, facePresent = true, irisLeftX = x, irisLeftY = y, irisRightX = x, irisRightY = y,
+            openLeft = 0.3f, openRight = 0.3f, hasBlendshapes = true,
+            eyeLookInLeft = 0f, eyeLookOutLeft = 0f, eyeLookUpLeft = up, eyeLookDownLeft = down,
+            eyeLookInRight = 0f, eyeLookOutRight = 0f, eyeLookUpRight = up, eyeLookDownRight = down,
+            eyeBlinkLeft = 0.05f, eyeBlinkRight = 0.05f, headYaw = 0f, headPitch = 0f, headRoll = 0f, headZ = 45f,
+            faceX = 0f, faceY = 0f, irisDiameterPx = 12f, faceLuma = Float.NaN, qualityFlags = QualityFlags.NONE,
+        )
+    }
+}
+
+/** Voz de mentira: guarda o que falou e quando. */
+class FakeVoice(private val clock: Clock) : VoiceOutput {
+    class Said(val text: String, val rate: Float, val fromMillis: Long, var toMillis: Long? = null)
+
+    val said = mutableListOf<Said>()
+    val beeps = mutableListOf<Beep>()
+    var attentions = 0
+    var heard = true
+    var hangs = false
+
+    /** Cancelada, volta como se tivesse acabado, em vez de propagar o cancelamento. */
+    var swallowsCancel = false
+    var failure: (() -> Throwable)? = null
+    val texts get() = said.map { it.text }
+
+    override suspend fun say(text: String, rate: Float): Boolean {
+        failure?.let { throw it() }
+        val entry = Said(text, rate, clock.nowNanos() / 1_000_000L)
+        said += entry
+        try {
+            if (hangs) awaitCancellation()
+            delay((250 + 65 * text.length / rate).toLong())
+        } catch (e: CancellationException) {
+            if (!swallowsCancel) throw e
+        } finally {
+            entry.toMillis = clock.nowNanos() / 1_000_000L
+        }
+        return heard
+    }
+
+    override suspend fun attention() {
+        attentions++
+        delay(600)
+    }
+
+    override fun beep(beep: Beep) {
+        failure?.let { throw it() }
+        beeps += beep
+    }
+}
+
+class FakeDisk : CalibrationRepository {
+    val stored = mutableMapOf<CalibrationKey, StoredCalibration>()
+    var failure: (() -> Throwable)? = null
+    var hangs = false
+
+    /** Quanto demora cada leitura. */
+    var delayMillis = 0L
+
+    override suspend fun load(key: CalibrationKey): StoredCalibration? {
+        if (hangs) awaitCancellation()
+        delay(delayMillis)
+        failure?.let { throw it() }
+        return stored[key]
+    }
+
+    override suspend fun save(key: CalibrationKey, value: StoredCalibration) {
+        failure?.let { throw it() }
+        stored[key] = value
+    }
+
+    override suspend fun clearAll() = stored.clear()
+}
+
+/** O app inteiro sem Android: [AppController] com câmera, voz, disco e campainha de mentira. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppRig(
+    private val test: TestScope,
+    val disk: FakeDisk = FakeDisk(),
+    val settings: SettingsRepository = FakeSettingsRepository(),
+    phrases: PhraseRepository = FakePhraseRepository(),
+    val bell: FakeBell = FakeBell(),
+    bellPort: BellPort = bell,
+) {
+    val clock = Clock { (1_000_000L + test.testScheduler.currentTime) * 1_000_000L }
+    val camera = FakeCamera(clock)
+    val voice = FakeVoice(clock)
+    val events = mutableListOf<EventCode>()
+    val uncaught = mutableListOf<Throwable>()
+    private val log = object : SafeLog {
+        override fun event(code: EventCode, v1: Long, v2: Long, v3: Long) { events += code }
+    }
+    val scope = CoroutineScope(
+        SupervisorJob() + StandardTestDispatcher(test.testScheduler) + CoroutineExceptionHandler { _, e -> uncaught += e },
+    )
+    val app = AppController(phrases, settings, disk, bellPort, voice, camera, 16f, clock, scope, log)
+    val state: AppUiState get() = app.state.value
+
+    fun open(permission: Boolean = true) {
+        app.onVisible(true)
+        app.onCameraPermission(permission)
+        pass(1_500)
+    }
+
+    fun pass(millis: Long) {
+        test.advanceTimeBy(millis)
+        test.runCurrent()
+    }
+
+    /** Anda até [until], no máximo [limit] ms; devolve quanto levou. */
+    fun passUntil(limit: Long, until: () -> Boolean): Long {
+        var spent = 0L
+        while (spent < limit && !until()) { pass(20); spent += 20 }
+        return spent
+    }
+
+    fun look(at: Direction, millis: Long) {
+        camera.look = { at }
+        pass(millis)
+    }
+
+    /** Toca em Calibrar e a pessoa segue os alvos. */
+    fun calibrate(): Long {
+        camera.look = { state.calibration?.step ?: Direction.CENTER }
+        app.act(UiAction.StartCalibration)
+        return passUntil(60_000) { state.calibration == null }
+    }
+}
+
+fun appTest(
+    disk: FakeDisk = FakeDisk(),
+    settings: SettingsRepository = FakeSettingsRepository(),
+    bell: FakeBell = FakeBell(),
+    bellPort: BellPort = bell,
+    body: suspend AppRig.() -> Unit,
+) = runTest {
+    val rig = AppRig(this, disk, settings, bell = bell, bellPort = bellPort)
+    try {
+        rig.body()
+    } finally {
+        rig.scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+    }
+}

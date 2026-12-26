@@ -11,6 +11,9 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -82,7 +85,8 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
 
             override fun onStop(utteranceId: String, interrupted: Boolean) = finish(utteranceId, SpeechResult.Stopped)
         })
-        ready.complete(selectOfflineVoice())
+        // O Android avisa na thread principal, e listar as vozes é chamada a outro processo: preso lá, travaria a tela.
+        CoroutineScope(Dispatchers.IO).launch { ready.complete(selectOfflineVoice()) }
     }
 
     // Escolhe e aplica a voz offline. Qualquer erro do motor = sem voz utilizável (a cadeia segue).

@@ -20,15 +20,20 @@
     <!-- Nada sai do aparelho por cópia de segurança nem por transferência: allowBackup sozinho não impede a transferência
          entre aparelhos no Android 12+, por isso as duas listas de exclusão. -->
     <application
+        android:name=".ComunicadorApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/full_backup_content"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- configChanges: girar não recria a Activity, então a câmera e o Landmarker seguem os mesmos. singleTask: nunca duas,
+             senão a de trás, ao parar, desligaria a câmera da outra. -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

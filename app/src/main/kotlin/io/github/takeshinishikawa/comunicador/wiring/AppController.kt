@@ -1,0 +1,392 @@
+package io.github.takeshinishikawa.comunicador.wiring
+
+import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.EventCode
+import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
+import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
+import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.port.BellPort
+import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
+import io.github.takeshinishikawa.comunicador.core.port.Clock
+import io.github.takeshinishikawa.comunicador.core.port.FeatureSource
+import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
+import io.github.takeshinishikawa.comunicador.core.port.SafeLog
+import io.github.takeshinishikawa.comunicador.core.port.SettingsRepository
+import io.github.takeshinishikawa.comunicador.core.ui.AppEffect
+import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
+import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
+import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
+import io.github.takeshinishikawa.comunicador.core.ui.CueKind
+import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
+import io.github.takeshinishikawa.comunicador.gaze.CalibrationGuide
+import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
+import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCodec
+import io.github.takeshinishikawa.comunicador.gaze.PoseCompensationParams
+import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
+import io.github.takeshinishikawa.comunicador.interaction.TalkSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** A câmera vista daqui: os quadros e o que a calibração e a faixa de estado precisam saber dela. */
+interface CameraPort : FeatureSource {
+    /** Largura e altura do quadro, depois do primeiro. */
+    val frameSize: Pair<Int, Int>?
+    val isFailing: Boolean
+}
+
+/**
+ * Liga as peças: quadros, toque, tempo, voz, campainha e disco de um lado; [TalkSession] e as telas do outro. Sem Android,
+ * para o caminho inteiro rodar em teste.
+ *
+ * **Uma thread só, a de [scope]:** toda entrada pública é chamada nela, e é nela que a sessão, o estimador e o roteiro de
+ * calibração andam. [scope] precisa de `SupervisorJob` e de um tratador de exceção: uma peça que falha não leva as outras.
+ * Quem é lento (disco, voz, câmera) suspende.
+ *
+ * **Se algo falhar, o toque e a campainha seguem:** nada aqui espera câmera, voz ou disco para responder ao toque.
+ *
+ * @param screenLongSideCm lado maior da tela, para a compensação de pose; `NaN` = desconhecido.
+ */
+class AppController(
+    phrases: PhraseRepository,
+    private val settings: SettingsRepository,
+    private val calibrations: CalibrationRepository,
+    private val bell: BellPort,
+    voice: VoiceOutput,
+    private val camera: CameraPort,
+    private val screenLongSideCm: Float,
+    private val clock: Clock,
+    private val scope: CoroutineScope,
+    private val log: SafeLog,
+) {
+    private val session = TalkSession(phrases.tree.value, settings.settings.value)
+    private val current = MutableStateFlow(session.state)
+    val state: StateFlow<AppUiState> = current.asStateFlow()
+
+    private val meter = GazeMeter()
+    private val measured = MutableStateFlow(GazeMeasurement())
+
+    /** Atualizada só com a tela Ritmo aberta. */
+    val measurement: StateFlow<GazeMeasurement> = measured.asStateFlow()
+
+    private val desk = VoiceDesk(voice, scope, log) { session.state.settings.speechRate }
+    private val guide = CalibrationGuide(GuideOutput())
+    private val tracking = TrackingController(camera, { camera.isFailing }, clock, scope, log, ::onFrame)
+    private val visible = MutableStateFlow(false)
+
+    /** Mexeram nos ajustes nesta abertura: o que o disco ainda trouxer é mais velho. */
+    private var settingsTouched = false
+    private var shownCalibration: CalibrationUi? = null
+
+    // Calibração da posição atual. `ready` = já se sabe se ela existe.
+    private var rotation = 0
+    private var key: CalibrationKey? = null
+    private var ready = false
+    private var estimator: CalibratedDirectionEstimator? = null
+    private var loading: Job? = null
+    private var ignoreFramesUntil = Long.MIN_VALUE
+
+    /** As desta abertura, para a volta de um giro valer na hora e mesmo com o disco falhando. */
+    private val known = HashMap<CalibrationKey, DirectionCalibration>()
+
+    init {
+        scope.launch { phrases.tree.collect { tree -> feed { onPhrases(tree) } } }
+        scope.launch { settings.settings.collect { saved -> if (!settingsTouched) feed { onSettings(saved) } } }
+        scope.launch { bell.state.collect { now -> feed { onBell(now) } } }
+        scope.launch { tickForever() }
+    }
+
+    // region Entradas
+
+    fun act(action: UiAction) {
+        if (action is UiAction.UpdateSettings) settingsTouched = true
+        val done = feed { onAction(action, clock.nowNanos()) } != null
+        if (!done && action == UiAction.RingBell) bell.ring()
+        if (!done && action == UiAction.SilenceBell) bell.silence()
+    }
+
+    /** O app está à frente. Fora dela a câmera desliga; voz e campainha seguem. */
+    fun onVisible(isVisible: Boolean) {
+        visible.value = isVisible
+        guarded {
+            tracking.onForeground(isVisible)
+            if (isVisible && estimator == null) key?.let(::load)
+            if (!isVisible) guide.cancel()
+            publishCalibration()
+            refreshAvailability()
+        }
+    }
+
+    fun onCameraPermission(granted: Boolean) = guarded {
+        tracking.onPermission(granted)
+        refreshAvailability()
+    }
+
+    /** @param degrees rotação da tela: 0, 90, 180 ou 270. */
+    fun onRotation(degrees: Int) = guarded {
+        if (degrees == rotation) return@guarded
+        rotation = degrees
+        // Os quadros que já estavam a caminho são da posição antiga.
+        ignoreFramesUntil = clock.nowNanos() + ROTATION_SETTLE_MILLIS * NANOS_PER_MILLI
+        refreshKey()
+        guide.rotated(clock.nowNanos())
+        publishCalibration()
+        refreshAvailability()
+    }
+
+    fun resetMeasurement() {
+        meter.reset()
+        measured.value = meter.summary()
+    }
+
+    // endregion
+
+    private suspend fun tickForever() {
+        var ticks = 0
+        while (true) {
+            if (!visible.value && session.state.speaking == null) visible.first { it }
+            delay(TICK_MILLIS)
+            guarded { tracking.onTick() }
+            guarded {
+                refreshKey()
+                refreshAvailability()
+                guide.onTick(clock.nowNanos())
+                publishCalibration()
+            }
+            feed { onTick(clock.nowNanos()) }
+            if (++ticks % MEASURE_TICKS == 0 && session.state.screen == AppScreen.PACE) measured.value = meter.summary()
+        }
+    }
+
+    private fun onFrame(features: FaceFeatures) {
+        val now = clock.nowNanos()
+        if (now < ignoreFramesUntil) return
+        refreshAvailability()
+        if (guide.isActive) {
+            guide.onFrame(features, now)
+            publishCalibration()
+            return
+        }
+        val estimator = estimator ?: return
+        val sample = estimator.update(features)
+        val counts = session.state.gaze == GazeAvailability.Available && session.state.screen in MEASURED_SCREENS
+        val effects = feed { onGaze(sample) }.orEmpty()
+        if (!counts) return
+        val seen = sample.direction != Direction.UNKNOWN
+        meter.onFrame(
+            features.tsNanos,
+            horizontal = if (seen) estimator.lastNormalizedHorizontal else Float.NaN,
+            vertical = if (seen) estimator.lastNormalizedVertical else Float.NaN,
+        )
+        if (effects.isNotEmpty()) {
+            val spoke = effects.any { it is AppEffect.Speak }
+            meter.onGazeCommand(
+                selected = spoke || AppEffect.Cue(CueKind.SELECTED) in effects,
+                spoke = spoke,
+                rang = AppEffect.RingBell in effects,
+            )
+        }
+    }
+
+    // region Calibração e estado do olhar
+
+    private fun refreshKey() {
+        val (width, height) = camera.frameSize ?: return
+        val new = CalibrationKey(rotation, width, height)
+        if (new == key) return
+        key = new
+        loading?.cancel()
+        val calibration = known[new]
+        use(calibration)
+        if (calibration != null) return
+        ready = false
+        load(new)
+    }
+
+    /**
+     * Procura a calibração gravada de [new], mais de uma vez: o disco lento ou com erro responde como se não houvesse, e quem
+     * só usa o olhar não consegue pedir de novo. Da segunda vez em diante a tela já convida a calibrar.
+     */
+    private fun load(new: CalibrationKey) {
+        loading?.cancel()
+        loading = scope.launch {
+            for (wait in LOAD_WAITS_MILLIS) {
+                delay(wait)
+                val stored = read(new)
+                if (key != new || estimator != null) return@launch // girou ou calibrou enquanto o disco respondia
+                if (stored != null) known[new] = stored
+                if (stored != null || !ready) use(stored)
+                refreshAvailability()
+                if (stored != null) return@launch
+            }
+        }
+    }
+
+    private suspend fun read(new: CalibrationKey): DirectionCalibration? =
+        try {
+            withTimeoutOrNull(LOAD_LIMIT_MILLIS) { calibrations.load(new) }?.let(DirectionCalibrationCodec::decode)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            log.event(EventCode.APP_ERROR)
+            null
+        }
+
+    private fun use(calibration: DirectionCalibration?) {
+        ready = true
+        estimator = calibration?.let {
+            CalibratedDirectionEstimator(
+                it,
+                it.primaryVariant,
+                CalibratedDirectionEstimator.Config(
+                    enter = 0.5f,
+                    exit = 0.3f,
+                    poseCompensation = true,
+                    poseParams = PoseCompensationParams.forScreen(screenLongSideCm, rotation),
+                ),
+            )
+        }
+        // Outra calibração, outra leitura: o que o olhar já tinha juntado não vale mais.
+        feed { onGazeAvailability(GazeAvailability.Starting) }
+    }
+
+    private fun refreshAvailability() {
+        val now = when (tracking.status()) {
+            Tracking.OFF, Tracking.STARTING -> GazeAvailability.Starting
+            Tracking.NO_PERMISSION -> NO_PERMISSION
+            Tracking.CAMERA_ERROR -> CAMERA_ERROR
+            Tracking.NO_FRAMES -> NO_FRAMES
+            // Falta calibrar vem antes de rosto ausente: é o que tem conserto por toque.
+            Tracking.NO_FACE -> if (!ready) GazeAvailability.Starting else if (estimator == null) NOT_CALIBRATED else NO_FACE
+            Tracking.READY -> if (!ready) GazeAvailability.Starting else if (estimator == null) NOT_CALIBRATED else GazeAvailability.Available
+        }
+        if (now != session.state.gaze) feed { onGazeAvailability(now) }
+    }
+
+    private fun startCalibration() {
+        val now = clock.nowNanos()
+        when (tracking.status()) {
+            Tracking.NO_PERMISSION -> guide.fail("Falta permitir a câmera.", now)
+            Tracking.CAMERA_ERROR, Tracking.NO_FRAMES -> guide.fail("A câmera não está funcionando.", now)
+            else -> guide.start(now)
+        }
+    }
+
+    private fun publishCalibration() {
+        val ui = guide.ui
+        if (ui == shownCalibration) return
+        shownCalibration = ui
+        feed { onCalibration(ui) }
+    }
+
+    private inner class GuideOutput : CalibrationGuide.Output {
+        override fun say(id: Int, text: String) = desk.guide(text) { heard ->
+            guarded {
+                guide.speechEnded(id, heard, clock.nowNanos())
+                publishCalibration()
+            }
+        }
+
+        override fun stopVoice() = desk.stopGuide()
+
+        override fun beep(beep: CalibrationGuide.Beep) = desk.beep(
+            when (beep) {
+                CalibrationGuide.Beep.TARGET_DONE -> Beep.TARGET_DONE
+                CalibrationGuide.Beep.FINISHED -> Beep.FINISHED
+                CalibrationGuide.Beep.FAILED -> Beep.FAILED
+            },
+        )
+
+        override fun calibrated(calibration: DirectionCalibration) {
+            val key = key ?: return
+            known[key] = calibration
+            use(calibration)
+            scope.launch { calibrations.save(key, DirectionCalibrationCodec.encode(calibration)) }
+        }
+    }
+
+    // endregion
+
+    /** Uma entrada da sessão, com o que ela mandou fazer. `null` = a sessão falhou nesta entrada. */
+    private fun feed(input: TalkSession.() -> List<AppEffect>): List<AppEffect>? {
+        val effects = try {
+            session.input()
+        } catch (e: Exception) {
+            log.event(EventCode.APP_ERROR)
+            return null
+        }
+        current.value = session.state
+        effects.forEach { guarded { run(it) } }
+        return effects
+    }
+
+    private fun run(effect: AppEffect) {
+        when (effect) {
+            is AppEffect.Speak -> desk.phrase(effect.text, effect.alertCaregiver) { heard ->
+                feed { onSpeech(if (heard) SpeechUpdate.Finished(effect.text) else SpeechUpdate.Failed(effect.text)) }
+            }
+            AppEffect.StopSpeech -> desk.stopPhrase()
+            AppEffect.RingBell -> bell.ring()
+            AppEffect.SilenceBell -> bell.silence()
+            is AppEffect.Cue -> when (effect.kind) {
+                CueKind.SELECTED -> desk.beep(Beep.SELECTED)
+                // Com a campainha tocando ninguém ouviria, e a ordem atrapalha quem espera ajuda.
+                CueKind.LOOK_AT_CENTER ->
+                    if (!desk.isSpeakingPhrase && !desk.isGuiding && !bell.state.value.isActive) desk.guide("Olhe para o meio da tela.")
+            }
+            AppEffect.StartCalibration -> {
+                startCalibration()
+                publishCalibration()
+            }
+            AppEffect.CancelCalibration -> {
+                guide.cancel()
+                publishCalibration()
+            }
+            is AppEffect.RedoTarget -> {
+                guide.redo(effect.direction, clock.nowNanos())
+                publishCalibration()
+            }
+            is AppEffect.SaveSettings -> save(effect.settings)
+        }
+    }
+
+    private fun save(new: AppSettings) {
+        scope.launch { settings.update(new) }
+    }
+
+    private inline fun guarded(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            log.event(EventCode.APP_ERROR)
+        }
+    }
+
+    private companion object {
+        const val NANOS_PER_MILLI = 1_000_000L
+        const val TICK_MILLIS = 200L
+        const val MEASURE_TICKS = 5
+        const val LOAD_LIMIT_MILLIS = 3_000L
+        val LOAD_WAITS_MILLIS = longArrayOf(0L, 3_000L, 10_000L, 30_000L)
+        const val ROTATION_SETTLE_MILLIS = 500L
+
+        /** Onde o olhar escolhe algo: na calibração e no Ritmo ele não comanda, e contar diluiria a taxa. */
+        val MEASURED_SCREENS = setOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE)
+
+        val NO_PERMISSION = GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION)
+        val CAMERA_ERROR = GazeAvailability.Unavailable(GazeUnavailableReason.CAMERA_ERROR)
+        val NO_FRAMES = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FRAMES)
+        val NO_FACE = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)
+        val NOT_CALIBRATED = GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED)
+    }
+}

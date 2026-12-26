@@ -3,15 +3,29 @@
 **Tipo:** KMP com Compose Multiplatform, só alvo Android (entra só com SDK) · **Pacote:** `io.github.takeshinishikawa.comunicador.ui.screens`
 
 ## Responsabilidade
-As telas: recebem `AppUiState` (`core.ui`) e devolvem `UiAction`. Hoje só `NoticeScreen`, provisória, com o aviso obrigatório (`NOTICE_TEXT`).
+As telas: recebem `AppUiState` (`core.ui`) e devolvem `UiAction`. Entrada única: `ComunicadorScreen(state, onAction, versionLabel, invite, measurement)`,
+dentro de `ComunicadorTheme`.
+
+| Arquivo | O quê |
+| :--- | :--- |
+| `ComunicadorScreen` | moldura comum: aviso de versão, estado do olhar, destaque, caminho, "Parar", barra com a campainha |
+| `DirectionBoard` + `Slots` | frases, painel rápido e pausa: que ação está em cada lado; o meio fica vazio |
+| `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
+| `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app` |
+| `PaceScreen` + `Pace` | ritmo do cuidador e lugar do sim e não; os três prontos partem do padrão de `AppSettings` |
+
+O único estado guardado aqui é se o aviso inteiro está à mostra.
 
 ## Regras
 - Depende só de `:core` e `:ui:designsystem`. Nada de regra de seleção, voz ou disco aqui: isso é de `:interaction` e `:app`.
 - Código em `commonMain`, sem `android.*`. As telas não se conhecem: quem troca de tela é `AppUiState.screen`.
+- Letra que não cabe diminui ou rola, nunca corta: `LayoutTest` confere em retrato e paisagem de 6", fonte 1,3× e 2×. Tela nova entra nele.
+- Tela que pode não caber usa `verticalScrollWithBar` (a barra diz que há mais embaixo); o aviso não rola.
+- Nada muda de lugar quando o rosto some, a fala começa ou o gesto da campainha aparece: é para lá que a pessoa está olhando.
 - O texto do aviso é obrigatório e fechado: não encurtar.
 
 ## Como escrever um teste de tela
-Em `src/androidHostTest/kotlin`, herdando `UiHostTest` (Robolectric, sem aparelho). Exemplo: `NoticeScreenTest`.
+Em `src/androidHostTest/kotlin`, herdando `UiHostTest` (Robolectric com gráficos nativos: a letra tem tamanho de verdade). Exemplo: `NoticeScreenTest`.
 ```kotlin
 @OptIn(ExperimentalTestApi::class)
 class MinhaTelaTest : UiHostTest() {

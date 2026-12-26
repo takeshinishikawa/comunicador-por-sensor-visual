@@ -3,16 +3,34 @@
 **Tipo:** app Android (entra só com SDK) · **Pacote:** `io.github.takeshinishikawa.comunicador` (é também o `applicationId`)
 
 ## Responsabilidade
-O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. Hoje a `MainActivity` mostra só o aviso e a versão;
-a ligação dos contratos às implementações é o próximo passo (DI manual, só aqui).
+O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI manual, só aqui.
+
+| Onde | O quê |
+| :--- | :--- |
+| `wiring/AppController` | liga quadros, toque, tempo, voz, campainha e disco à `TalkSession`; dono da calibração da posição atual |
+| `wiring/TrackingController` | uma coleta da câmera só com o app à frente e permissão; estados e novas tentativas espaçadas |
+| `wiring/VoiceDesk` | quem fala agora: a frase da pessoa ganha da orientação |
+| `wiring/VoiceChain` | voz do sistema → texto e bipe; refaz o motor que morreu e mantém cada motor na thread dele |
+| `wiring/VisibleScreens` | app à frente = alguma Activity à frente, em qualquer ordem de `onStart`/`onStop` |
+| `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM); convites da abertura e textos da medição |
+| `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo |
+| `AndroidCamera`, `AndroidVoice` | câmera (`:vision`) e voz do sistema (`:voice`) atrás de `CameraPort` e `VoiceOutput` |
+| `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente |
 
 ## Regras
-- Só ligação: regra que dá para testar na JVM mora no módulo dela.
+- **`wiring/` não usa `android.*`**: o caminho inteiro, da câmera à voz, roda em teste comum. O que é do Android fica fora dela, fino.
+- **Toque e campainha não esperam nem dependem de câmera, voz ou disco.** Peça que falha vira estado; exceção solta vira
+  `EventCode.APP_ERROR` e as outras seguem.
+- Uma thread só para `AppController` (a principal, sem `immediate`); o que é lento suspende em outra.
+- A câmera e o Landmarker são do processo e só param sem o app à frente. Girar não recria a Activity (`configChanges`).
+- Sim/não: o padrão está só em `AppSettings.yesNo` (`:core`); para mudá-lo, mude lá. Quem cuida troca na tela Ritmo, e fica gravado.
 - Permissões: as quatro de `scripts/permissions-allowlist.txt`, nunca `INTERNET`. Mudar a lista é decisão do dono.
 - Cópia de segurança e transferência entre aparelhos desligadas: arquivo ou preferência nova continua coberta pelas duas listas em `res/xml`.
 - O ONNX Runtime que vem com `:voice` fica fora do APK (`packaging` no build e conferência na CI) até a voz embutida entrar.
+- O modelo do rosto entra no build por `gradle/face-landmarker.gradle.kts` (SHA-256 conferido); nunca no git.
 - `versionName` = `0.1.<execução da CI>-<commit>`, mostrado na tela para conferir o APK instalado.
 
 ## Como testar
-`./gradlew :app:testDebugUnitTest` (Robolectric; precisa do SDK, a CI roda). `MainActivityTest` abre a Activity real
-(`runAndroidComposeUiTest<MainActivity>`); `ManifestTest` confere permissões e backup no manifesto mesclado.
+`./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
+disco de mentira, com estimador, roteiro e sessão de verdade. `VoiceChainTest`: motor de voz que morre, trava e volta. `MainActivityTest` abre a Activity e o `AppGraph` reais no
+Robolectric, onde câmera, voz e áudio falham; `ManifestTest` confere permissões e backup no manifesto mesclado.

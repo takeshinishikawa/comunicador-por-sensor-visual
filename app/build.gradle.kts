@@ -39,6 +39,11 @@ android {
         jniLibs.excludes += "**/libonnxruntime*.so"
     }
 
+    // O MediaPipe mapeia o modelo direto do APK.
+    androidResources {
+        noCompress += "task"
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -71,5 +76,22 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test)
     testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
+    testImplementation(project(":core:testing"))
+}
+
+apply(from = rootProject.file("gradle/face-landmarker.gradle.kts"))
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(tasks.named("downloadFaceLandmarkerModel")) {
+            it.extra["assetsDir"] as DirectoryProperty
+        }
+    }
+}
+
+// Estes testes só rodam inteiros na CI: a mensagem da falha precisa sair no log.
+tasks.withType<Test>().configureEach {
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

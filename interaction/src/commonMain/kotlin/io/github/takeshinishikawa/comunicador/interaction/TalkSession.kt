@@ -1,0 +1,432 @@
+package io.github.takeshinishikawa.comunicador.interaction
+
+import io.github.takeshinishikawa.comunicador.core.model.AccessMode
+import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.BellPhase
+import io.github.takeshinishikawa.comunicador.core.model.BellState
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
+import io.github.takeshinishikawa.comunicador.core.model.GazeSample
+import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.model.PhraseNode
+import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
+import io.github.takeshinishikawa.comunicador.core.ui.AppEffect
+import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
+import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
+import io.github.takeshinishikawa.comunicador.core.ui.BellHold
+import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
+import io.github.takeshinishikawa.comunicador.core.ui.CueKind
+import io.github.takeshinishikawa.comunicador.core.ui.Region
+import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
+import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
+import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+
+/** Notícia da fala pedida por [AppEffect.Speak]; [text] é o texto pedido, para ignorar notícia de fala já trocada. */
+sealed interface SpeechUpdate {
+    val text: String
+
+    /** Ficou audível. */
+    data class Started(override val text: String) : SpeechUpdate
+
+    data class Finished(override val text: String) : SpeechUpdate
+
+    /** Nenhuma voz falou: a tela mostra o texto grande. */
+    data class Failed(override val text: String) : SpeechUpdate
+}
+
+/**
+ * A máquina do app inteiro: olhar, toque, tempo e notícias dos outros módulos entram; [state] e a lista de [AppEffect]
+ * devolvida por cada entrada saem. Determinística, sem corrotina e sem relógio próprio; **uma thread por vez**.
+ *
+ * **Duas bases de tempo, nunca subtraídas uma da outra.** O olhar anda só pelo `tsNanos` dos quadros (sem quadro, a
+ * permanência não avança); `nowNanos` de [onAction] e [onTick] é o `Clock` monotônico e serve só para o limite da
+ * fala e para esvaziar a tela quando os quadros param. Chame [onTick] a cada ~100–250 ms, também sem câmera.
+ *
+ * **O que o olhar faz:** ver [SelectionArbiter] (prioridade, piscada), [DwellMachine] (armar no centro, permanência) e
+ * [GlobalCommandLayer] (cima sustentado). Só vale com [GazeAvailability.Available] e fora da calibração.
+ * A `confidence` de cada lado precisa ser a fração do extremo calibrado, como a do estimador de `:gaze` ([MIN_STRENGTH]).
+ * - **Só toque:** sobra ao olhar apenas a campainha, enquanto quem chama continuar mandando quadros.
+ * - **Durante a fala** o olhar não escolhe nada, só chama a campainha (que também abre o Painel rápido no caminho). A
+ *   fala que nunca dá notícia é abandonada em [speechLimitMillis] e conta como falha.
+ * - **Pausa:** só Retomar e a campainha; o gesto não abre o Painel rápido, para o descanso não sair da pausa sozinho.
+ *
+ * **Centro que não vem:** sem armar por [CENTER_WAIT_MILLIS], sai [CueKind.LOOK_AT_CENTER], no máximo 1 a cada
+ * [CUE_INTERVAL_MILLIS]. Depois de [MAX_CUES] seguidos ([MAX_CUES_IN_PAUSE] na pausa) espaça para [SLOW_CUE_INTERVAL_MILLIS]
+ * ([PAUSE_CUE_INTERVAL_MILLIS] na pausa): quem olha para o lado por minutos, numa conversa, não ouve a mesma ordem sem parar,
+ * e quem precisa dela nunca fica sem. Volta ao ritmo normal quando o olhar arma, o rosto volta ou a tela muda.
+ */
+class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings()) {
+    private val arbiter = SelectionArbiter()
+    private var tree = tree
+    private var settings = settings
+    private var navigator = DirectionNavigator(tree, settings.directionMode)
+
+    /** Nível de antes da escolha feita por CIMA que ainda pode virar gesto do Painel rápido. */
+    private var beforeUp: DirectionNavigator? = null
+
+    private var screen = AppScreen.PHRASES
+    private var gaze: GazeAvailability = GazeAvailability.Starting
+    private var bell = BellState()
+    private var calibration: CalibrationUi? = null
+    private var highlight: String? = null
+    private var speaking: String? = null
+
+    // Base do Clock. Nulo = começa a contar no próximo tick (a fala pedida pelo olhar só conhece a base dos quadros).
+    private var speakingSince: Long? = null
+    private var lastFrameTick: Long? = null
+    private var sawFrame = false
+
+    // Base dos quadros.
+    private var lastCueNanos: Long? = null
+    private var cuesSinceArmed = 0
+
+    private var regions: List<Region> = emptyList()
+    private var dwellBySide: Map<Direction, Long> = emptyMap()
+    private var gestureTimes = GestureTimes(null, 0L, null)
+    private var effects = ArrayList<AppEffect>()
+
+    /** Tudo que a tela mostra, atualizado ao fim de cada entrada. */
+    var state: AppUiState = AppUiState(AppScreen.PHRASES)
+        private set
+
+    init {
+        contextChanged()
+        state = snapshot()
+    }
+
+    // region Entradas
+
+    /** Um quadro do estimador de direção. */
+    fun onGaze(sample: GazeSample): List<AppEffect> = input {
+        sawFrame = true
+        if (gazeCounts()) {
+            val command = arbiter.onGaze(sample, speaking != null, gestureTimes, ::dwellFor)
+            if (command != null) onGazeCommand(command)
+            if (!arbiter.gestureActive) beforeUp = null
+            remindCenter(sample)
+        }
+    }
+
+    /** Toque: vale na hora e cancela o que o olhar estava fazendo. [nowNanos] = `Clock`. */
+    fun onAction(action: UiAction, nowNanos: Long): List<AppEffect> = input {
+        arbiter.cancel()
+        beforeUp = null
+        if (action != UiAction.SilenceBell) highlight = null
+        when (action) {
+            is UiAction.SelectItem -> selectItem(action.id)
+            is UiAction.SelectRegion -> selectRegion(action.direction)
+            UiAction.Back -> back()
+            UiAction.Yes -> speak(YES)
+            UiAction.No -> speak(NO)
+            UiAction.OpenQuickPanel -> goTo(AppScreen.QUICK_PANEL)
+            UiAction.Pause -> goTo(AppScreen.PAUSE)
+            UiAction.Resume -> goTo(AppScreen.PHRASES)
+            UiAction.RingBell -> effects += AppEffect.RingBell
+            UiAction.SilenceBell -> effects += AppEffect.SilenceBell
+            UiAction.StopSpeech -> {
+                effects += AppEffect.StopSpeech
+                speaking = null
+            }
+            UiAction.OpenPace -> goTo(AppScreen.PACE)
+            is UiAction.UpdateSettings -> {
+                applySettings(action.settings)
+                effects += AppEffect.SaveSettings(action.settings)
+            }
+            UiAction.StartCalibration -> effects += AppEffect.StartCalibration
+            UiAction.CancelCalibration -> if (screen == AppScreen.CALIBRATION) goTo(AppScreen.PHRASES) else effects += AppEffect.CancelCalibration
+            is UiAction.RedoTarget -> effects += AppEffect.RedoTarget(action.direction)
+        }
+        if (speaking != null && speakingSince == null) speakingSince = nowNanos
+    }
+
+    /** O tempo andou, com ou sem quadros. [nowNanos] = `Clock`. */
+    fun onTick(nowNanos: Long): List<AppEffect> = input {
+        val lastFrame = lastFrameTick
+        if (sawFrame || lastFrame == null) {
+            lastFrameTick = nowNanos
+        } else if (nowNanos - lastFrame > SelectionArbiter.FREEZE_MILLIS * NANOS_PER_MILLI) {
+            arbiter.cancel()
+        }
+        sawFrame = false
+
+        val text = speaking
+        val since = speakingSince
+        if (text != null && since == null) {
+            speakingSince = nowNanos
+        } else if (text != null && since != null && nowNanos - since > speechLimitMillis(text, settings.speechRate) * NANOS_PER_MILLI) {
+            effects += AppEffect.StopSpeech
+            speechFailed(text)
+        }
+    }
+
+    /** Mudou se o olhar está comandando. Até [GazeAvailability.Available] chegar, os quadros são ignorados. */
+    fun onGazeAvailability(availability: GazeAvailability): List<AppEffect> = input {
+        if (availability != gaze) {
+            gaze = availability
+            cuesSinceArmed = 0
+            arbiter.cancel()
+        }
+    }
+
+    fun onBell(bell: BellState): List<AppEffect> = input {
+        this@TalkSession.bell = bell
+        contextChanged()
+    }
+
+    fun onSpeech(update: SpeechUpdate): List<AppEffect> = input {
+        if (update.text != speaking) return@input
+        when (update) {
+            is SpeechUpdate.Started -> speakingSince = null
+            is SpeechUpdate.Finished -> speaking = null
+            is SpeechUpdate.Failed -> speechFailed(update.text)
+        }
+    }
+
+    /** Calibração em curso (ou falhada, à espera de decisão); `null` = acabou e o app volta às frases. */
+    fun onCalibration(calibration: CalibrationUi?): List<AppEffect> = input {
+        this@TalkSession.calibration = calibration
+        val target = if (calibration != null) AppScreen.CALIBRATION else AppScreen.PHRASES
+        if (screen != target && (calibration != null || screen == AppScreen.CALIBRATION)) {
+            screen = target
+            cuesSinceArmed = 0
+            arbiter.cancel()
+            contextChanged()
+        }
+    }
+
+    /** Ajustes lidos do disco. Não devolver aqui os que saíram em [AppEffect.SaveSettings]: a sessão já os aplicou. */
+    fun onSettings(settings: AppSettings): List<AppEffect> = input {
+        if (settings != this@TalkSession.settings) {
+            arbiter.cancel()
+            applySettings(settings)
+        }
+    }
+
+    /** Outra árvore de frases: volta à raiz. */
+    fun onPhrases(tree: PhraseTree): List<AppEffect> = input {
+        if (tree != this@TalkSession.tree) {
+            this@TalkSession.tree = tree
+            navigator = DirectionNavigator(tree, settings.directionMode)
+            beforeUp = null
+            arbiter.cancel()
+            contextChanged()
+        }
+    }
+
+    // endregion
+
+    private inline fun input(block: () -> Unit): List<AppEffect> {
+        if (effects.isNotEmpty()) effects = ArrayList()
+        block()
+        state = snapshot()
+        return effects.ifEmpty { emptyList() } // nunca a lista viva: a próxima entrada escreve nela
+    }
+
+    private fun gazeCounts(): Boolean {
+        if (screen == AppScreen.CALIBRATION) return false
+        return gaze == GazeAvailability.Available ||
+            (touchOnly && gaze == GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY))
+    }
+
+    private val touchOnly: Boolean get() = settings.accessMode == AccessMode.TOUCH_ONLY
+
+    private fun dwellFor(side: Direction): Long = dwellBySide[side] ?: 0L
+
+    private fun onGazeCommand(command: GazeCommand) {
+        when (command) {
+            GazeCommand.RingBell -> effects += AppEffect.RingBell
+            GazeCommand.OpenQuickPanel -> {
+                // A escolha que CIMA fez no caminho era parte do gesto: o nível das frases volta ao de antes dela.
+                beforeUp?.let { navigator = it }
+                beforeUp = null
+                effects += AppEffect.Cue(CueKind.SELECTED)
+                goTo(AppScreen.QUICK_PANEL)
+            }
+            is GazeCommand.Select -> {
+                val before = navigator
+                selectRegion(command.direction)
+                val spoke = effects.any { it is AppEffect.Speak }
+                beforeUp = before.takeIf { command.direction == Direction.UP && !spoke }
+                if (!spoke) effects += AppEffect.Cue(CueKind.SELECTED) // a fala já confirma sozinha
+            }
+        }
+    }
+
+    private fun remindCenter(sample: GazeSample) {
+        if (arbiter.armed) cuesSinceArmed = 0
+        val last = lastCueNanos
+        val paused = screen == AppScreen.PAUSE
+        val interval = when {
+            cuesSinceArmed < (if (paused) MAX_CUES_IN_PAUSE else MAX_CUES) -> CUE_INTERVAL_MILLIS
+            paused -> PAUSE_CUE_INTERVAL_MILLIS
+            else -> SLOW_CUE_INTERVAL_MILLIS
+        }
+        if (touchOnly || speaking != null ||
+            arbiter.waitingCenterNanos < CENTER_WAIT_MILLIS * NANOS_PER_MILLI ||
+            (last != null && sample.tsNanos - last in 0 until interval * NANOS_PER_MILLI)
+        ) return
+        lastCueNanos = sample.tsNanos
+        cuesSinceArmed++
+        effects += AppEffect.Cue(CueKind.LOOK_AT_CENTER)
+    }
+
+    private fun selectRegion(direction: Direction) {
+        when (screen) {
+            AppScreen.PHRASES -> navigator.choose(direction)?.let(::follow)
+            AppScreen.QUICK_PANEL -> when (YesNoMapper.commands(settings.yesNo)[direction]) {
+                PanelCommand.YES -> speak(YES)
+                PanelCommand.NO -> speak(NO)
+                PanelCommand.PHRASES -> goTo(AppScreen.PHRASES)
+                PanelCommand.PAUSE -> goTo(AppScreen.PAUSE)
+                null -> Unit
+            }
+            AppScreen.PAUSE -> if (direction == Direction.RIGHT) goTo(AppScreen.PHRASES)
+            AppScreen.CALIBRATION, AppScreen.PACE -> Unit
+        }
+    }
+
+    /** Toque num item: vale o que a pessoa viu, mesmo que o olhar tenha mudado o nível no meio do toque. */
+    private fun selectItem(id: String) {
+        when (id) {
+            DirectionNavigator.ITEM_BACK -> back()
+            ITEM_YES -> speak(YES)
+            ITEM_NO -> speak(NO)
+            ITEM_PHRASES, ITEM_RESUME -> goTo(AppScreen.PHRASES)
+            ITEM_PAUSE -> goTo(AppScreen.PAUSE)
+            else -> tree.find(id)?.let { follow(navigator.openTouched(it)) }
+        }
+    }
+
+    private fun follow(outcome: DirectionNavigator.Outcome) {
+        when (outcome) {
+            is DirectionNavigator.Outcome.Moved -> navigator = outcome.navigator
+            is DirectionNavigator.Outcome.Chosen -> speakPhrase(outcome.phrase)
+        }
+        contextChanged()
+    }
+
+    private fun speakPhrase(phrase: PhraseNode) {
+        navigator = navigator.root()
+        speak(checkNotNull(phrase.spoken), phrase.alertCaregiver && !phrase.ringsBell)
+        if (phrase.ringsBell) effects += AppEffect.RingBell // a revisão de saúde pede a campainha em "Chamar ajuda"
+    }
+
+    private fun speak(text: String, alertCaregiver: Boolean = false) {
+        effects += AppEffect.Speak(text, alertCaregiver)
+        speaking = text
+        speakingSince = null
+        highlight = null
+    }
+
+    private fun speechFailed(text: String) {
+        speaking = null
+        highlight = text
+    }
+
+    private fun back() {
+        when (screen) {
+            AppScreen.PHRASES -> {
+                navigator = navigator.back()
+                contextChanged()
+            }
+            else -> goTo(AppScreen.PHRASES)
+        }
+    }
+
+    private fun goTo(target: AppScreen) {
+        if (screen == AppScreen.CALIBRATION && target != AppScreen.CALIBRATION) {
+            effects += AppEffect.CancelCalibration
+            calibration = null
+        }
+        if (screen != target) cuesSinceArmed = 0
+        screen = target
+        contextChanged()
+    }
+
+    private fun applySettings(new: AppSettings) {
+        if (new.directionMode != settings.directionMode) navigator = DirectionNavigator(tree, new.directionMode)
+        settings = new
+        contextChanged()
+    }
+
+    /** Refaz o que depende de tela, nível, ajustes e campainha, para não recalcular a cada quadro. */
+    private fun contextChanged() {
+        regions = when (screen) {
+            AppScreen.PHRASES -> navigator.regions
+            AppScreen.QUICK_PANEL -> YesNoMapper.commands(settings.yesNo).map { (direction, command) ->
+                when (command) {
+                    PanelCommand.YES -> region(direction, ITEM_YES, YES)
+                    PanelCommand.NO -> region(direction, ITEM_NO, NO)
+                    PanelCommand.PHRASES -> region(direction, ITEM_PHRASES, "Voltar às frases")
+                    PanelCommand.PAUSE -> region(direction, ITEM_PAUSE, "Pausa")
+                }
+            }
+            AppScreen.PAUSE -> listOf(region(Direction.RIGHT, ITEM_RESUME, "Retomar"))
+            AppScreen.CALIBRATION, AppScreen.PACE -> emptyList()
+        }
+        val dwell = settings.dwellMillis
+        dwellBySide = when {
+            touchOnly -> emptyMap()
+            screen == AppScreen.PAUSE -> mapOf(Direction.RIGHT to maxOf(MIN_RESUME_MILLIS, dwell * 3 / 2))
+            else -> regions.associate { it.direction to dwell }
+        }
+        val opensPanel = !touchOnly && (screen == AppScreen.PHRASES || screen == AppScreen.PACE)
+        val sounding = bell.phase == BellPhase.RINGING // entre repetições quem pede de novo tem de ouvir na hora
+        val showFrom = if (screen == AppScreen.PAUSE) dwell else dwell + GESTURE_EXTRA_MILLIS
+        val ring = dwell + settings.bellHoldMillis + if (screen == AppScreen.PAUSE) PAUSE_GESTURE_EXTRA_MILLIS else GESTURE_EXTRA_MILLIS
+        gestureTimes = GestureTimes((dwell + GESTURE_EXTRA_MILLIS).takeIf { opensPanel }, showFrom, ring.takeIf { !sounding })
+    }
+
+    private fun region(direction: Direction, id: String, label: String) = Region(direction, label, listOf(RegionItem(id, label)))
+
+    private fun snapshot(): AppUiState = AppUiState(
+        screen = screen,
+        regions = regions,
+        progress = if (touchOnly) SelectionProgress() else SelectionProgress(arbiter.direction, arbiter.fraction, arbiter.armed),
+        bell = bell,
+        bellHold = arbiter.ringFraction?.let(::BellHold),
+        gaze = if (touchOnly) GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY) else gaze,
+        speaking = speaking,
+        highlightText = highlight,
+        breadcrumb = if (screen == AppScreen.PHRASES) navigator.breadcrumb else emptyList(),
+        settings = settings,
+        calibration = calibration,
+    )
+
+    companion object {
+        /** Ids dos itens fixos (Painel rápido e Pausa), para [UiAction.SelectItem]. */
+        const val ITEM_YES: String = "@sim"
+        const val ITEM_NO: String = "@nao"
+        const val ITEM_PHRASES: String = "@frases"
+        const val ITEM_PAUSE: String = "@pausa"
+        const val ITEM_RESUME: String = "@retomar"
+
+        /** Sem armar por este tempo de olhar visível, pede o centro. */
+        const val CENTER_WAIT_MILLIS: Long = 4_000L
+        const val CUE_INTERVAL_MILLIS: Long = 20_000L
+        const val MAX_CUES: Int = 3
+        const val MAX_CUES_IN_PAUSE: Int = 1
+        const val SLOW_CUE_INTERVAL_MILLIS: Long = 120_000L
+
+        /** Na pausa a pessoa descansa: lembrar pouco, mas lembrar. */
+        const val PAUSE_CUE_INTERVAL_MILLIS: Long = 300_000L
+
+        /** Retomar da pausa pede pelo menos isto, ou 1,5 × a permanência. */
+        const val MIN_RESUME_MILLIS: Long = 1_500L
+
+        /** "Cima sustentado" = permanência + isto; a campainha vem `bellHoldMillis` depois. */
+        const val GESTURE_EXTRA_MILLIS: Long = 1_000L
+
+        /** Na pausa CIMA não disputa com nenhuma escolha: o extra menor deixa a campainha a ≤ 3 s, já com o atraso do estimador. */
+        const val PAUSE_GESTURE_EXTRA_MILLIS: Long = 700L
+
+        private const val YES = "Sim"
+        private const val NO = "Não"
+
+        /**
+         * Limite de uma fala sem notícia. Folgado de propósito: a voz tem os próprios limites (`SpeechOrchestrator`) e pode
+         * tentar outro motor; este só impede que a notícia perdida deixe o olhar parado para sempre.
+         */
+        fun speechLimitMillis(text: String, speechRate: Float): Long = 15_000L + (400L * text.length / speechRate).toLong()
+    }
+}

@@ -1,17 +1,131 @@
 package io.github.takeshinishikawa.comunicador
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
+import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
+import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
-import io.github.takeshinishikawa.comunicador.ui.screens.NoticeScreen
+import io.github.takeshinishikawa.comunicador.ui.screens.ComunicadorScreen
+import io.github.takeshinishikawa.comunicador.ui.screens.Invite
+import io.github.takeshinishikawa.comunicador.ui.screens.TestMeasurement
+import io.github.takeshinishikawa.comunicador.wiring.InviteKind
+import io.github.takeshinishikawa.comunicador.wiring.inviteFor
+import io.github.takeshinishikawa.comunicador.wiring.lines
 
-/** Única Activity do app. Por enquanto mostra só o aviso; a ligação dos módulos entra no TK-085. */
+/** Única Activity: mostra o estado do [AppGraph], devolve os toques e cuida do que só uma Activity pode (permissão, ajustes). */
 class MainActivity : ComponentActivity() {
+    private val graph get() = (application as ComunicadorApp).graph
+
+    /** O Android não mostra mais o pedido; só se sabe depois de pedir. */
+    private var cameraBlocked by mutableStateOf(false)
+
+    private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraBlocked = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+        graph.app.onCameraPermission(granted)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { ComunicadorTheme { NoticeScreen(version = BuildConfig.VERSION_NAME) } }
+        // Quem usa o olhar não toca na tela: sem isto ela apagaria no meio de uma frase.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContent { Screen() }
     }
+
+    override fun onStart() {
+        super.onStart()
+        graph.onVisible(this, true, hasCamera()) // relê a permissão: ela pode ter mudado nos ajustes
+    }
+
+    override fun onStop() {
+        graph.onVisible(this, false, hasCamera())
+        super.onStop()
+    }
+
+    @Composable
+    private fun Screen() {
+        val state by graph.app.state.collectAsState()
+        val measurement by graph.app.measurement.collectAsState()
+        val preview by graph.camera.preview.collectAsState()
+        // O convite é da abertura. Depois do primeiro toque ou do olhar funcionando, a faixa de estado basta.
+        var invited by rememberSaveable { mutableStateOf(false) }
+        val gazeWorks = state.gaze == GazeAvailability.Available
+        LaunchedEffect(gazeWorks) { if (gazeWorks) invited = true }
+        val invite = if (invited) null else inviteFor(state, cameraBlocked)
+        Box(Modifier.fillMaxSize()) {
+            // Atrás do tema, que é opaco: a imagem não aparece, mas o CameraX precisa dela na tela para mandar quadros.
+            preview?.let { view ->
+                AndroidView(
+                    factory = {
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view
+                    },
+                    modifier = Modifier.size(96.dp, 128.dp),
+                )
+            }
+            ComunicadorTheme {
+                ComunicadorScreen(
+                    state = state,
+                    onAction = { action ->
+                        if (action != UiAction.RingBell && action != UiAction.SilenceBell) invited = true
+                        act(action)
+                    },
+                    versionLabel = BuildConfig.VERSION_NAME,
+                    invite = invite?.let { kind -> Invite(kind.message, kind.action, onAccept = { accept(kind) }, onDismiss = { invited = true }) },
+                    measurement = remember(measurement) { TestMeasurement(measurement.lines(), graph.app::resetMeasurement) },
+                )
+            }
+        }
+    }
+
+    private fun act(action: UiAction) {
+        val noCamera = graph.app.state.value.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION)
+        if (action == UiAction.StartCalibration && noCamera) {
+            accept(if (cameraBlocked) InviteKind.UNBLOCK_CAMERA else InviteKind.ALLOW_CAMERA)
+        } else {
+            graph.app.act(action)
+        }
+    }
+
+    private fun accept(kind: InviteKind) = when (kind) {
+        InviteKind.ALLOW_CAMERA -> cameraRequest.launch(Manifest.permission.CAMERA)
+        InviteKind.UNBLOCK_CAMERA -> openAppSettings()
+        InviteKind.CALIBRATE -> graph.app.act(UiAction.StartCalibration)
+    }
+
+    private fun openAppSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } catch (e: ActivityNotFoundException) {
+            // Aparelho sem essa tela: a faixa continua dizendo o que falta, e o toque segue.
+        }
+    }
+
+    private fun hasCamera() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 }

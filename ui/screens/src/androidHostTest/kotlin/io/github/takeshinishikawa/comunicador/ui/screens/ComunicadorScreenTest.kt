@@ -1,0 +1,326 @@
+package io.github.takeshinishikawa.comunicador.ui.screens
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.v2.runComposeUiTest
+import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.BellPhase
+import io.github.takeshinishikawa.comunicador.core.model.BellState
+import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
+import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
+import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
+import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
+import io.github.takeshinishikawa.comunicador.core.ui.BellHold
+import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
+import io.github.takeshinishikawa.comunicador.core.ui.Region
+import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
+import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
+import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.ui.designsystem.unavailableText
+import org.robolectric.annotation.Config
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** O que cada tela mostra e devolve. A disposição está em [LayoutTest]. */
+@OptIn(ExperimentalTestApi::class)
+@Config(qualifiers = "w1000dp-h1000dp-xhdpi")
+class ComunicadorScreenTest : UiHostTest() {
+    private var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
+    private val actions = mutableListOf<UiAction>()
+
+    private val phrases = AppUiState(
+        screen = AppScreen.PHRASES,
+        regions = listOf(
+            Region(Direction.LEFT, "Corpo", listOf(RegionItem("dor", "Dor"), RegionItem("frio", "Frio"))),
+            Region(Direction.RIGHT, "", listOf(RegionItem("agua", "Água"))),
+            Region(Direction.UP, "Pessoas", listOf(RegionItem("errado", "Algo errado"), RegionItem("medo", "Medo"))),
+        ),
+        gaze = GazeAvailability.Available,
+    )
+
+    private fun showing(first: AppUiState, closeNotice: Boolean = true, block: ComposeUiTest.() -> Unit) = runComposeUiTest {
+        state = first
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(state, { actions += it }, "0.1.7-abc") } }
+        if (closeNotice && onAllNodesWithText("Entendi").fetchSemanticsNodes().isNotEmpty()) onNodeWithText("Entendi").performClick()
+        waitForIdle()
+        block()
+    }
+
+    private fun ComposeUiTest.show(next: AppUiState) {
+        state = next
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.tap(description: String) = onNodeWithContentDescription(description, substring = true).performClick()
+    private fun ComposeUiTest.absent(text: String) = onAllNodesWithText(text, substring = true).assertCountEquals(0)
+
+    @Test
+    fun opensOnTheWholeNoticeWithTheBellAtHandAndItStaysReachable() = showing(phrases, closeNotice = false) {
+        onNodeWithText(NOTICE_TEXT).assertIsDisplayed()
+        onNodeWithText("0.1.7-abc").assertIsDisplayed()
+        onNodeWithText("Campainha").assertIsDisplayed()
+        onNodeWithText("Entendi").performClick()
+        absent(NOTICE_TEXT)
+        onNodeWithText("Dor").assertIsDisplayed()
+        onNodeWithText("Versão de teste").assertIsDisplayed().performClick()
+        onNodeWithText(NOTICE_TEXT).assertIsDisplayed()
+        assertEquals(emptyList(), actions)
+    }
+
+    @Test
+    fun theNoticeLeavesWhenTheGazeStartsChoosingButNotWithATremor() = showing(phrases, closeNotice = false) {
+        show(phrases.copy(progress = SelectionProgress(Direction.LEFT, 0.1f, armed = true)))
+        onNodeWithText(NOTICE_TEXT).assertIsDisplayed()
+        show(phrases.copy(progress = SelectionProgress(Direction.LEFT, 0.3f, armed = true)))
+        absent(NOTICE_TEXT)
+        onNodeWithText("Versão de teste").assertIsDisplayed()
+    }
+
+    @Test
+    fun phrasesReturnTheItemTheGroupAndTheSideButtons() = showing(phrases) {
+        onNodeWithText("Frio").performClick()
+        onNodeWithText("Corpo", useUnmergedTree = true).performClick()
+        tap("Direita: Água")
+        onNodeWithText("Sim ou não").performClick()
+        onNodeWithText("Pausa").performClick()
+        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Campainha").performClick()
+        assertEquals(
+            listOf(
+                UiAction.SelectItem("frio"), UiAction.SelectRegion(Direction.LEFT), UiAction.SelectItem("agua"),
+                UiAction.OpenQuickPanel, UiAction.Pause, UiAction.OpenPace, UiAction.RingBell,
+            ),
+            actions,
+        )
+    }
+
+    @Test
+    fun theRegionBeingLookedAtFillsAndTheOthersDoNot() = showing(phrases) {
+        show(phrases.copy(progress = SelectionProgress(Direction.UP, 0.5f, armed = true)))
+        onNodeWithContentDescription("Cima: ", substring = true).assert(hasStateDescription("escolhendo"))
+        onNodeWithContentDescription("Esquerda: ", substring = true)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+    }
+
+    @Test
+    fun asksForTheMiddleOnlyWhileTheGazeWorksAndIsNotArmed() = showing(phrases) {
+        onNodeWithText("Olhe para o meio").assertIsDisplayed()
+        show(phrases.copy(progress = SelectionProgress(armed = true)))
+        absent("Olhe para o meio")
+        show(phrases.copy(gaze = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)))
+        absent("Olhe para o meio")
+    }
+
+    @Test
+    fun pathAndBackShowOnlyInsideALevel() = showing(phrases) {
+        absent("Voltar")
+        show(phrases.copy(breadcrumb = listOf("Dor", "Onde dói?")))
+        onNodeWithText("Dor › Onde dói?").assertIsDisplayed()
+        onNodeWithText("Voltar").performClick()
+        // Baixo ocupado: "Voltar" vira botão, sem sumir.
+        show(state.copy(regions = listOf(Region(Direction.DOWN, "Mais", listOf(RegionItem("a", "Aqui"), RegionItem("b", "Ali"))))))
+        onNodeWithText("Voltar").performClick()
+        assertEquals(listOf<UiAction>(UiAction.Back, UiAction.Back), actions)
+    }
+
+    @Test
+    fun speakingOffersStopAndTheHighlightedTextIsLarge() = showing(phrases) {
+        absent("Parar")
+        show(phrases.copy(speaking = "Dor forte", highlightText = "Dor forte"))
+        onNodeWithText("Parar").performClick()
+        val size = onNodeWithText("Dor forte").fetchSemanticsNode().textLayout().layoutInput.style.fontSize.value
+        assertTrue(size >= 32f, "letra de $size sp")
+        assertEquals(listOf<UiAction>(UiAction.StopSpeech), actions)
+    }
+
+    @Test
+    fun theBellTurnsIntoSilenceOnEveryScreen() = showing(phrases) {
+        for (screen in AppScreen.entries) for (phase in listOf(BellPhase.RINGING, BellPhase.SILENT_WAIT)) {
+            show(phrases.copy(screen = screen, bell = BellState(phase, 1L)))
+            actions.clear()
+            tap("Silenciar a campainha")
+            assertEquals(listOf<UiAction>(UiAction.SilenceBell), actions, "$screen $phase")
+            show(phrases.copy(screen = screen, bell = BellState(BellPhase.SILENCED, 1L)))
+            tap("Tocar a campainha")
+            assertEquals(UiAction.RingBell, actions.last(), "$screen silenciada")
+        }
+    }
+
+    @Test
+    fun theBellGestureShowsItsProgressOnTopAndOnTheButton() = showing(phrases) {
+        show(phrases.copy(screen = AppScreen.QUICK_PANEL, bellHold = BellHold(0.4f)))
+        onNodeWithText("Continue olhando para cima", substring = true).assertIsDisplayed()
+        onNodeWithContentDescription("Tocar a campainha").assert(hasStateDescription("continue olhando para cima"))
+    }
+
+    @Test
+    fun everyScreenSaysWhyTheGazeIsOffAndTouchStillWorks() = showing(phrases) {
+        for (screen in AppScreen.entries) for (reason in GazeUnavailableReason.entries - GazeUnavailableReason.NOT_CALIBRATED) {
+            show(phrases.copy(screen = screen, gaze = GazeAvailability.Unavailable(reason)))
+            onNodeWithText(unavailableText(reason)).assertIsDisplayed()
+            actions.clear()
+            tap("Tocar a campainha")
+            assertEquals(listOf<UiAction>(UiAction.RingBell), actions, "$screen $reason")
+        }
+        show(phrases.copy(gaze = GazeAvailability.Unavailable(GazeUnavailableReason.CAMERA_ERROR)))
+        onNodeWithText("Frio").performClick()
+        assertEquals(UiAction.SelectItem("frio"), actions.last())
+    }
+
+    @Test
+    fun missingCalibrationIsOneTouchAwayExceptInPauseAndInCalibrationItself() {
+        val uncalibrated = GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED)
+        showing(phrases.copy(gaze = uncalibrated)) {
+            onNodeWithText(unavailableText(GazeUnavailableReason.NOT_CALIBRATED)).performClick()
+            assertEquals(listOf<UiAction>(UiAction.StartCalibration), actions)
+            show(AppUiState(AppScreen.PAUSE, gaze = uncalibrated))
+            onNodeWithText("falta calibrar", substring = true).performClick()
+            show(AppUiState(AppScreen.CALIBRATION, gaze = uncalibrated))
+            onNodeWithText("Calibrando o olhar.").performClick()
+            assertEquals(1, actions.size)
+        }
+    }
+
+    @Test
+    fun quickPanelAnswersYesNoReturnsAndPauses() = showing(AppUiState(AppScreen.QUICK_PANEL, gaze = GazeAvailability.Available)) {
+        tap("Cima: Sim")
+        tap("Baixo: Não")
+        tap("Esquerda: Voltar às frases")
+        tap("Direita: Pausa")
+        assertEquals(listOf(UiAction.Yes, UiAction.No, UiAction.Back, UiAction.Pause), actions)
+    }
+
+    @Test
+    fun pauseHasNothingToTouchBesidesResumeBellAndNotice() = showing(AppUiState(AppScreen.PAUSE, phrases.regions, gaze = GazeAvailability.Available)) {
+        onAllNodes(hasClickAction()).assertCountEquals(4) // Retomar, campainha em cima, campainha da barra, aviso
+        tap("Direita: Retomar")
+        tap("Cima: Campainha")
+        tap("Tocar a campainha")
+        assertEquals(listOf(UiAction.Resume, UiAction.RingBell, UiAction.RingBell), actions)
+    }
+
+    @Test
+    fun calibrationShowsOneTargetAtATimeAndCanBeCancelled() = showing(AppUiState(AppScreen.CALIBRATION, gaze = GazeAvailability.Available)) {
+        onNodeWithText("Preparando a calibração.").assertIsDisplayed()
+        val targets = mapOf(
+            Direction.CENTER to "Olhe para o meio", Direction.LEFT to "Olhe para a esquerda", Direction.RIGHT to "Olhe para a direita",
+            Direction.UP to "Olhe para cima", Direction.DOWN to "Olhe para baixo",
+        )
+        targets.forEach { (step, description) ->
+            show(state.copy(calibration = CalibrationUi(step, "Siga o ponto")))
+            onNodeWithContentDescription(description).assertIsDisplayed()
+        }
+        onNodeWithText("Cancelar").performClick()
+        assertEquals(listOf<UiAction>(UiAction.CancelCalibration), actions)
+    }
+
+    @Test
+    fun failedCalibrationSaysSoAndRedoesOneSideOrEverything() = showing(
+        AppUiState(
+            AppScreen.CALIBRATION,
+            calibration = CalibrationUi(Direction.LEFT, "Não vi seus olhos na esquerda.", failed = true, weakSides = setOf(Direction.LEFT, Direction.UP)),
+        ),
+    ) {
+        onNodeWithText("Não deu certo").assertIsDisplayed()
+        onNodeWithText("Não vi seus olhos na esquerda.").assertIsDisplayed()
+        onNodeWithText("Refazer só o lado: esquerda").performClick()
+        onNodeWithText("Refazer só o lado: cima").performClick()
+        onNodeWithText("Tentar de novo").performClick()
+        assertEquals(
+            listOf(UiAction.RedoTarget(Direction.LEFT), UiAction.RedoTarget(Direction.UP), UiAction.StartCalibration),
+            actions,
+        )
+    }
+
+    @Test
+    fun paceChangesOneThingAtATimeAndKeepsTheRest() {
+        val settings = AppSettings(dwellMillis = 1_500, speechRate = 1.2f, bellCapMinutes = 5)
+        showing(AppUiState(AppScreen.PACE, settings = settings)) {
+            onNodeWithText("Médio: 1,5 s (escolhido)").assertIsSelected()
+            onNodeWithText("Calmo: 2,5 s").performScrollTo().performClick()
+            onNodeWithContentDescription("Diminuir o tempo").performScrollTo().performClick()
+            onNodeWithContentDescription("Aumentar o tempo").performScrollTo().performClick()
+            onNodeWithContentDescription("Voz mais devagar").performScrollTo().performClick()
+            onNodeWithContentDescription("Voz mais rápida").performScrollTo().performClick()
+            onNodeWithText("Calibrar o olhar de novo").performScrollTo().performClick()
+            onNodeWithText("Voltar às frases").performClick()
+            assertEquals(
+                listOf(
+                    UiAction.UpdateSettings(settings.copy(dwellMillis = 2_500)),
+                    UiAction.UpdateSettings(settings.copy(dwellMillis = 1_400)),
+                    UiAction.UpdateSettings(settings.copy(dwellMillis = 1_600)),
+                    UiAction.UpdateSettings(settings.copy(speechRate = 1.1f)),
+                    UiAction.UpdateSettings(settings.copy(speechRate = 1.3f)),
+                    UiAction.StartCalibration,
+                    UiAction.Back,
+                ),
+                actions,
+            )
+        }
+    }
+
+    @Test
+    fun paceMovesYesAndNoToTheSidesAndSaysWhereTheyAre() {
+        val settings = AppSettings(dwellMillis = 1_500)
+        showing(AppUiState(AppScreen.PACE, settings = settings)) {
+            onNodeWithText("Em cima e embaixo (escolhido)").performScrollTo().assertIsSelected().performClick()
+            onNodeWithText("Sim: em cima. Não: embaixo.").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Nos lados").performScrollTo().performClick()
+            assertEquals(listOf<UiAction>(UiAction.UpdateSettings(settings.copy(yesNo = YesNoMapping.LEFT_YES))), actions)
+        }
+    }
+
+    @Test
+    fun theInviteComesAfterTheNoticeInPlaceOfThePhrasesAndFitsEverywhere() = runComposeUiTest {
+        val message = "Para quem cuida: falta calibrar o olhar. Deixe o celular parado, de frente para a pessoa."
+        val pressed = mutableListOf<String>()
+        var size by mutableStateOf(PORTRAIT)
+        val invite = Invite(message, "Calibrar", { pressed += "sim" }, { pressed += "não" })
+        setContent { Phone(size, 1.3f) { ComunicadorScreen(phrases, { actions += it }, "0.1.7", invite) } }
+        onNodeWithText(NOTICE_TEXT).assertIsDisplayed()
+        assertTrue(onAllNodesWithText(message).fetchSemanticsNodes().isEmpty())
+        onNodeWithText("Entendi").performClick()
+        for (phone in listOf(PORTRAIT, LANDSCAPE)) {
+            size = phone
+            waitForIdle()
+            onNodeWithText("Calibrar").assertIsDisplayed().performClick()
+            onNodeWithText("Agora não, usar o toque").assertIsDisplayed().performClick()
+            onNodeWithText("Campainha").assertIsDisplayed()
+        }
+        assertEquals(listOf("sim", "não", "sim", "não"), pressed)
+    }
+
+    @Test
+    fun theMeasurementIsAtTheEndOfThePaceScreenOnlyWhenGiven() = runComposeUiTest {
+        var resets = 0
+        var measurement by mutableStateOf<TestMeasurement?>(null)
+        setContent {
+            Phone(LANDSCAPE, 1.3f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", measurement = measurement) }
+        }
+        onNodeWithText("Entendi").performClick()
+        assertTrue(onAllNodesWithText("Zerar a medição").fetchSemanticsNodes().isEmpty())
+        measurement = TestMeasurement(listOf("Escolhas pelo olhar: 3")) { resets++ }
+        onNodeWithText("Escolhas pelo olhar: 3").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Zerar a medição").performScrollTo().performClick()
+        assertEquals(1, resets)
+    }
+}
