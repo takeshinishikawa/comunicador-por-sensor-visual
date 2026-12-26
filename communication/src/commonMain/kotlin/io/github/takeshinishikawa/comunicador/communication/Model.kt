@@ -34,8 +34,10 @@ internal class Model(private val dictionary: Dictionary, private val learned: Le
     /** [typed] com o acento mais provável, se ele é uma palavra inteira; senão, como está. */
     fun complete(typed: String, previous: String): String =
         ranked(candidates.filter { it.key == typed }, previous, 1).firstOrNull()
-            ?: dictionary.entries.firstOrNull { it.key == typed }?.word // sensível ainda não usada: a pessoa a escreveu inteira
-            ?: typed
+            ?: literal(typed)
+
+    /** A palavra como a pessoa a digitou. A sensível, nunca sugerida, sai com o acento: é assim que ela será aprendida. */
+    fun literal(typed: String): String = dictionary.sensitiveSpelling(typed) ?: typed
 
     private fun ranked(matches: List<Entry>, previous: String, limit: Int): List<String> {
         val following = dictionary.following[previous]
@@ -62,7 +64,7 @@ internal class Model(private val dictionary: Dictionary, private val learned: Le
     }
 
     companion object {
-        /** O mesmo que o gerador do dicionário dá a uma palavra de todo dia (`TIER_WEIGHT[3]`). */
+        /** Um quinto do que o gerador do dicionário soma a uma palavra de todo dia (`TIER_WEIGHT[3]`, 300): cinco usos a igualam. */
         const val WORD_USE: Int = 60
         const val PAIR_USE: Double = 0.4
     }

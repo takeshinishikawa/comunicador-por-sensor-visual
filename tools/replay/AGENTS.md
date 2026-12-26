@@ -87,6 +87,33 @@ Descanso no centro; "do lado" = resposta para onde o centro andou. O mesmo vale 
 - **Suposição:** a correlação do ruído no tempo; o sinal do desvio (metade para cada lado); o tremor de B e C na íris, que a mediana e a
   fração no centro não determinam (vale o da mesma parte nos blendshapes). Com σ 0,26 em todas, fala no painel: A 73 → 33, C 47 → 51 por hora.
 
+## Repouso com o teclado aberto (só em `jvmTest`)
+`KeyboardRestTest`: a sessão de verdade na tela do teclado, com os perfis da íris, sobre uma **cópia das posições** do teclado (este módulo
+não depende de `:communication`: mudou a árvore lá, mude em `KeyTree`). Por hora, 24 h por linha, sementes 50.000 em diante, permanência
+1.000 ms. É medida, não ajuste. Tabela: `--tests '*KeyboardRestTest*'` no comando abaixo.
+
+| Ruído | Parte | Palavra aceita | Letra | Fala | Campainha | Seleção |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| base | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
+| base | B | 0,0 | 2,3 | 0,0 | 2,1 | 30,5 |
+| base | C | 0,0 | 0,1 | 0,0 | 0,0 | 1,9 |
+| tremor rápido | A / C | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
+| tremor rápido | B | 0,0 | 0,4 | 0,0 | 0,0 | 4,3 |
+| lento | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
+| lento | B | 0,0 | 0,8 | 0,0 | 5,4 | 31,5 |
+| lento | C | 0,0 | 0,2 | 0,0 | 0,8 | 6,0 |
+| desvio que muda | A | 0,0 | 0,1 | 0,0 | 1,2 | 7,0 |
+| desvio que muda | B | 0,0 | 2,2 | 0,0 | 8,6 | 59,2 |
+| desvio que muda | C | 0,0 | 0,8 | 0,0 | 4,0 | 23,4 |
+| horizontal σ 0,29 | A | 0,2 | 0,0 | 0,0 | 0,0 | 0,2 |
+| horizontal σ 0,29 | B | 0,0 | 2,3 | 0,0 | 2,0 | 31,5 |
+| horizontal σ 0,29 | C | 0,1 | 0,2 | 0,0 | 0,0 | 2,4 |
+
+- **Não fala nem aceita palavra:** Falar pede ESQUERDA e a sugestão pede DIREITA, e o ruído medido é quase só vertical. Nas frases, B fala 12
+  a 22 vezes por hora. **Suposição** de peso: horizontal estável (σ 0,08), como no A56;
+  com σ 0,29 sai até 0,2 palavra por hora, e nenhuma fala.
+- As letras soltas vêm de três CIMAS seguidos (N–Z, `r s t`, `s`) sem BAIXO no meio. A campainha é a das outras telas: o gesto é o mesmo.
+
 ## Repouso ruidoso (só em `jvmTest`)
 Os perfis A, B e C desta seção são os medidos nos **blendshapes**, mais duros em A e B: servem de carga para a correção do descanso.
 

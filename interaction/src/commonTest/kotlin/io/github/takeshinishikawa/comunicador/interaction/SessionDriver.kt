@@ -5,6 +5,7 @@ import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeSample
 import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
+import io.github.takeshinishikawa.comunicador.core.port.Keyboard
 import io.github.takeshinishikawa.comunicador.core.testing.FakeClock
 import io.github.takeshinishikawa.comunicador.core.ui.AppEffect
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
@@ -18,8 +19,10 @@ internal val LOOK_AT_CENTER: AppEffect = AppEffect.Cue(CueKind.LOOK_AT_CENTER)
  * Sessão com duas bases de tempo de propósito distantes: quadros a ~30 fps perto do zero, relógio em 9.000 s. Cada
  * quadro também anda o relógio e, a cada 5 quadros, chama `onTick`.
  */
-internal class SessionDriver(settings: AppSettings = AppSettings(), tree: PhraseTree = testTree, available: Boolean = true) {
-    val session = TalkSession(tree, settings)
+internal class SessionDriver(
+    settings: AppSettings = AppSettings(), tree: PhraseTree = testTree, available: Boolean = true, keyboard: Keyboard? = null,
+) {
+    val session = TalkSession(tree, settings, keyboard)
     val clock = FakeClock(9_000_000_000_000L)
     var frameNanos = 1_000L
     private var frames = 0
@@ -68,7 +71,7 @@ internal class SessionDriver(settings: AppSettings = AppSettings(), tree: Phrase
         return out
     }
 
-    fun finishSpeech() {
-        session.onSpeech(SpeechUpdate.Finished(checkNotNull(state.speaking)))
+    fun finishSpeech(): List<AppEffect> {
+        return session.onSpeech(SpeechUpdate.Finished(checkNotNull(state.speaking)))
     }
 }

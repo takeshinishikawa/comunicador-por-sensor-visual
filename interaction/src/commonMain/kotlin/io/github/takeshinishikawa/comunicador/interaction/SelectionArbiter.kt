@@ -46,6 +46,9 @@ internal class SelectionArbiter {
         waitingCenterNanos = 0L
     }
 
+    /** Só a escolha em curso recomeça, do centro; o gesto da campainha segue. */
+    fun restartDwell() = dwell.disarm()
+
     /**
      * @param dwellMillis ver [DwellMachine.onSample].
      * @param blocked fala em curso: só o gesto global vale.

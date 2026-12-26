@@ -30,6 +30,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.BellHold
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
+import io.github.takeshinishikawa.comunicador.core.ui.Draft
 import io.github.takeshinishikawa.comunicador.core.ui.Region
 import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
@@ -276,6 +277,46 @@ class ComunicadorScreenTest : UiHostTest() {
                 actions,
             )
         }
+    }
+
+    @Test
+    fun theKeyboardWritesByTouchAndItsBarLeavesAndPauses() = showing(
+        AppUiState(
+            AppScreen.KEYBOARD,
+            listOf(
+                Region(Direction.LEFT, "", listOf(RegionItem("tecla:a", "a"), RegionItem("tecla:b", "b"))),
+                Region(Direction.RIGHT, "banheiro", listOf(RegionItem("@palavra:banheiro", "banheiro"))),
+                Region(Direction.DOWN, "Falar e mais", listOf(RegionItem("@falar", "Falar"), RegionItem("@apagar", "Apagar"))),
+            ),
+            gaze = GazeAvailability.Available, draft = Draft("Quero", spoken = false),
+        ),
+    ) {
+        onNodeWithContentDescription("Texto escrito: Quero").assertIsDisplayed()
+        onNodeWithText("b").performClick()
+        tap("Direita: banheiro")
+        onNodeWithText("Falar").performClick()
+        onNodeWithText("Frases").performClick()
+        onNodeWithText("Pausa").performClick()
+        onNodeWithText("Campainha").performClick()
+        assertEquals(
+            listOf(
+                UiAction.SelectItem("tecla:b"), UiAction.SelectItem("@palavra:banheiro"), UiAction.SelectItem("@falar"),
+                UiAction.Back, UiAction.Pause, UiAction.RingBell,
+            ),
+            actions,
+        )
+    }
+
+    @Test
+    fun forgettingTheLearnedWordsAsksFirst() = showing(AppUiState(AppScreen.PACE)) {
+        onNodeWithText("Esquecer palavras aprendidas").performScrollTo().performClick()
+        assertEquals(emptyList(), actions)
+        onNodeWithText("Não esquecer").performScrollTo().performClick()
+        onNodeWithText("Esquecer palavras aprendidas").performScrollTo().performClick()
+        onNodeWithText("Sim, esquecer").performScrollTo().performClick()
+        assertEquals(listOf<UiAction>(UiAction.ForgetWords), actions)
+        onNodeWithText("Pronto: o teclado esqueceu as palavras aprendidas.").performScrollTo().assertIsDisplayed()
+        absent("Sim, esquecer")
     }
 
     @Test

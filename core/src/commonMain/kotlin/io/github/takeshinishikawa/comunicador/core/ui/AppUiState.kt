@@ -55,7 +55,7 @@ data class CalibrationUi(
     }
 }
 
-/** Texto que a pessoa está escrevendo. @property spoken `true` = já foi falado; a próxima letra ou palavra começa outro. */
+/** Texto que a pessoa está escrevendo. @property spoken `true` = já foi falado, mesmo que a voz tenha falhado ou sido parada; a próxima letra ou palavra começa outro. */
 data class Draft(val text: String, val spoken: Boolean)
 
 /**

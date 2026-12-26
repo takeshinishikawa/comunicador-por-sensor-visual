@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -87,6 +91,7 @@ internal fun PaceContent(
             )
         }
         Text(yesNoLabel(settings.yesNo), style = MaterialTheme.typography.bodyLarge)
+        ForgetWords(button) { onAction(UiAction.ForgetWords) }
         BarButton("Calibrar o olhar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
         Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)
         if (measurement != null) {
@@ -106,6 +111,31 @@ internal fun PaceContent(
         }
     }
 }
+
+/** Só com confirmação: quem cuida pode tocar sem querer, e o que o teclado aprendeu não volta. */
+@Composable
+private fun ForgetWords(button: Modifier, onForget: () -> Unit) {
+    var step by rememberSaveable { mutableStateOf(Forget.CLOSED) }
+    Title("Teclado")
+    when (step) {
+        Forget.CLOSED -> BarButton("Esquecer palavras aprendidas", { step = Forget.ASKING }, button)
+        Forget.ASKING -> {
+            Text(
+                "Esquecer as palavras que o teclado aprendeu com esta pessoa? As frases e os ajustes ficam.",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            BarButton("Sim, esquecer", { step = Forget.DONE; onForget() }, button, Tone.WARNING)
+            BarButton("Não esquecer", { step = Forget.CLOSED }, button)
+        }
+        Forget.DONE -> Text(
+            "Pronto: o teclado esqueceu as palavras aprendidas.",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+}
+
+private enum class Forget { CLOSED, ASKING, DONE }
 
 @Composable
 private fun Title(text: String) {

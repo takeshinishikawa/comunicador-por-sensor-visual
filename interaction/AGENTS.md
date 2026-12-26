@@ -7,8 +7,8 @@ Máquina do app inteiro, pura: olhar (`GazeSample`), toque (`UiAction`) e tempo 
 divisão sucessiva por direção, comando global da campainha, pausa e prioridade entre toque e olhar.
 
 ## API pública
-- `TalkSession(tree, settings)`: entradas `onGaze(GazeSample)`, `onAction(UiAction, nowNanos)`, `onTick(nowNanos)`, `onGazeAvailability`,
-  `onBell`, `onSpeech(SpeechUpdate)`, `onCalibration`, `onSettings`, `onPhrases`; cada uma devolve `List<AppEffect>` e atualiza `state`.
+- `TalkSession(tree, settings, keyboard)`: entradas `onGaze(GazeSample)`, `onAction(UiAction, nowNanos)`, `onTick(nowNanos)`, `onGazeAvailability`,
+  `onBell`, `onSpeech(SpeechUpdate)`, `onCalibration`, `onSettings`, `onPhrases`, `onWordsChanged` (dicionário ou aprendizado mudou); cada uma devolve `List<AppEffect>` e atualiza `state`.
   Uma thread por vez. Contrato (bases de tempo, piscada, fala, centro que não vem) no KDoc.
 - `SpeechUpdate`: `Started`/`Finished`/`Failed`, sempre com o texto de `AppEffect.Speak`. Notícia com outro texto é ignorada.
 - `DirectionNavigator`: divisão sucessiva em 2, 3 e 4 direções; imutável.
@@ -19,6 +19,7 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 ## Quem faz o quê (interno)
 | Arquivo | Regra |
 | :--- | :--- |
+| `KeyboardDesk` | rascunho do teclado (RAM, sobrevive a toda troca de tela) e o que a fala dele ensina: só a que terminou, uma vez por texto. Fala que falhou ou foi parada também fecha o texto |
 | `SelectionArbiter` | toque > campainha > olhar; tempo dos quadros, piscada, câmera parada |
 | `DwellMachine` | armar no centro (300 ms), permanência com decaimento, 250 ms fora zeram |
 | `GazeStrength` | olhar forte: média ≥ 0,75 do extremo calibrado (`confidence` do estimador de `:gaze`) |
@@ -37,6 +38,9 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 ## Regras
 - Depende só de `:core`. Sem Compose, sem Android, sem corrotina própria: quem chama dá o tempo (`Clock` ou carimbo).
 - Seleção falsa é o pior defeito aqui: toda regra nova passa por `RestFalseSelectionTest` e pela tabela de `:tools:replay`.
+- O que está escrito no teclado nunca vai a log nem a mensagem de exceção. O teclado (`core.port.Keyboard`) é imutável: desfazer a escolha
+  que CIMA fez a caminho da campainha é devolver o valor de antes. As regiões na tela são sempre as do teclado atual: quem garante é
+  `TalkSession.input`, num ponto só; quem muda o teclado não precisa avisar.
 - Toque vale na hora e a campainha responde em todos os estados, inclusive na Pausa.
 
 ## Como testar

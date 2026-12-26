@@ -55,6 +55,43 @@ class FitTest {
     }
 
     @Test
+    fun thirteenLettersFitTheKeyboardSidesOfASixInchScreen() {
+        fun letters(width: Int, height: Int) =
+            fitGrid(List(13) { "m" }, width, height, gap = 4, padding = 3, minCell = 36, sizes = fitSizes(24, 1f), columns = 13, measure = ::measure)
+        // Espaço que sobra, em dp, depois da seta e das margens: ESQUERDA em pé e deitada, CIMA em pé e deitada.
+        assertEquals(3, letters(118, 236).columns)
+        assertEquals(5, letters(196, 116).columns)
+        assertTrue(letters(308, 88).fits)
+        assertEquals(13, letters(536, 48).columns)
+        assertFalse(letters(118, 180).fits)
+    }
+
+    @Test
+    fun longWordsBreakWithAHyphenAndShortOnesStayWhole() {
+        assertEquals("ônibus agora", breakLongWords("ônibus agora", 11))
+        val word = "otorrinolaringologista"
+        val broken = breakLongWords(word, 11)
+        assertEquals(word, broken.replace("-\n", ""))
+        assertTrue(broken.split("\n").all { it.length <= 11 }, broken)
+        assertEquals(word, breakLongWords(word, 22))
+        val noVowels = "b".repeat(30)
+        assertEquals(noVowels, breakLongWords(noVowels, 11).replace("-\n", ""))
+        assertEquals("", breakLongWords("", 11))
+    }
+
+    @Test
+    fun theTailKeepsTheLastWordsAndSaysThatSomethingIsBefore() {
+        val text = "Quero falar com a fisioterapeuta amanhã"
+        assertEquals(text, tailThatFits(text) { true })
+        assertEquals("…a fisioterapeuta amanhã", tailThatFits(text) { it.length <= 25 })
+        assertEquals("…amanhã", tailThatFits(text) { it.length <= 10 })
+        assertEquals("…nhã", tailThatFits(text) { it.length <= 4 })
+        assertEquals("…", tailThatFits(text) { false })
+        assertEquals("", tailThatFits("") { true })
+        assertEquals("…", tailThatFits("") { false })
+    }
+
+    @Test
     fun saysWhenItDoesNotFitInsteadOfPretending() {
         val result = fit(List(4) { "Uma frase muito comprida mesmo que não cabe" }, 100, 200)
         assertEquals(GridFit(1, TEXT_FLOOR_DP.toFloat(), false), result)

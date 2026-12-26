@@ -1,6 +1,12 @@
 package io.github.takeshinishikawa.comunicador.communication
 
 import io.github.takeshinishikawa.comunicador.core.model.LearnedWords
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.launch
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,6 +29,17 @@ class WordPredictorTest {
         assertEquals(emptyList(), split("autocarro telemóvel comboio facto equipa connosco ecrã queres tens estás a-gente").filter { it in all })
         assertTrue(all.all { word -> typedForm(word).length == word.count { it != '-' } }, "letra que as teclas não escrevem")
         assertTrue(sensitive.isNotEmpty())
+    }
+
+    @Test
+    fun spellingIsTheOneInUseToday() {
+        val all = words.map { it[0] }
+        assertEquals(emptyList(), split("idéia idéias vôo dia-a-dia cousas").filter { it in all })
+        assertEquals(emptyList(), split("ideia ideias voo coisas dia herói papéis").filter { it !in all })
+        // Ditongo aberto em paroxítona, ôo, êe, trema, acento diferencial e hífen que caíram com o acordo.
+        val old = Regex(".*[éó]i[a-zç]*[aeo]s?|.*(ôo|êe|[äëïöü]).*|pára|p[êé]l[ao]s?|p[óô]los?|pêra|(auto|contra|infra|semi|ultra)-.*|.*-(a|de|e)-.*")
+        assertEquals(emptyList(), all.filter(old::matches))
+        assertEquals("ideias", suggest("ideia", "^").first { it.endsWith("s") })
     }
 
     @Test
@@ -66,6 +83,22 @@ class WordPredictorTest {
 
     private val dictionary = Dictionary.parse(KeyboardData.PALAVRAS_PT_BR, KeyboardData.PARES_PT_BR)
 
+    /** Quem chama (a tela) não espera nem trabalha: nada chega antes de a outra thread ler. */
+    @Test
+    fun theDictionaryIsReadOnlyWhereItWasToldTo() {
+        val waiting = ArrayDeque<Runnable>()
+        val background = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = waiting.addLast(block)
+        }
+        val late = WordPredictor()
+        val loading = CoroutineScope(Dispatchers.Unconfined).launch { late.load(background) }
+        assertEquals(1, waiting.size)
+        assertEquals(emptyList(), late.model.suggest("voc", "^", 4))
+        waiting.removeFirst().run()
+        assertTrue(loading.isCompleted)
+        assertEquals("você", late.model.suggest("voc", "^", 4).first())
+    }
+
     @Test
     fun learningCountsWordsAndPairsButNeverTheSentence() {
         val saved = predictor.learn("Quero ver o joaquim")
@@ -88,30 +121,45 @@ class WordPredictorTest {
         assertEquals(1, saved.pairs.getValue("oi").getValue("joaquim"))
     }
 
+    /** Memória cheia: [LearnedWords.MAX_WORDS] palavras e [LearnedWords.MAX_PAIRS] pares, todos com [uses] usos, menos o primeiro. */
+    private fun full(uses: Int) = LearnedWords(
+        (1..LearnedWords.MAX_WORDS).associate { "w$it" to if (it == 1) 9 else uses },
+        mapOf("^" to (1..LearnedWords.MAX_PAIRS).associate { "w$it" to if (it == 1) 9 else uses }),
+    )
+
     @Test
-    fun learningKeepsTheMostUsedWithinTheLimits() {
-        val full = LearnedWords(
-            (1..LearnedWords.MAX_WORDS).associate { "w$it" to if (it == 1) 5 else 1 },
-            mapOf("^" to (1..LearnedWords.MAX_PAIRS).associate { "w$it" to if (it == 1) 5 else 1 }),
-        )
-        predictor.restore(full)
-        predictor.learn("w2") // usada de novo: deixa de ser a mais antiga
+    fun aFullMemoryMakesRoomByForgettingTheLeastUsedAndOldest() {
+        predictor.restore(full(uses = 1))
+        assertEquals(LearnedWords.MAX_WORDS, predictor.learn("w2").words.size, "cheia, mas nada novo: ninguém sai")
         val saved = predictor.learn("nova palavra")
-        assertEquals(LearnedWords.MAX_WORDS, saved.words.size)
-        assertEquals(LearnedWords.MAX_PAIRS, saved.pairs.values.sumOf { it.size })
-        assertTrue(listOf("w1", "w2", "nova", "palavra").all { it in saved.words })
-        assertTrue(listOf("w3", "w4").none { it in saved.words })
+        val room = LearnedWords.MAX_WORDS / 10
+        assertEquals(LearnedWords.MAX_WORDS - room, saved.words.size)
+        assertEquals(LearnedWords.MAX_PAIRS * 9 / 10, saved.pairs.values.sumOf { it.size })
+        assertTrue(listOf("w1", "w2", "nova", "palavra").all { it in saved.words }) // a mais usada, a repetida e as de agora
+        // 1.002 palavras, saem as 102 mais antigas de 1 uso; w2, usada de novo, não está entre elas.
+        assertEquals((3..104).map { "w$it" }, (1..LearnedWords.MAX_WORDS).map { "w$it" }.filter { it !in saved.words })
         assertEquals(1, saved.pairs.getValue("nova").getValue("palavra"))
         assertFalse("w3" in saved.pairs.getValue("^"))
     }
 
+    /** Tudo com 2 usos ou mais: a palavra nova tem de ficar e crescer, mesmo com outras novas entre um uso e outro. */
     @Test
-    fun amongEquallyUsedWordsTheOneUnusedForLongestLeaves() {
-        val counts = LearnedCounts(LearnedWords((1..LearnedWords.MAX_WORDS).associate { "w$it" to if (it == 2) 1 else 2 }))
-        counts.add("w2") // empata com as outras, mas é a mais recente
-        counts.add(LearnedWords(mapOf("x" to 9, "y" to 9)))
-        val kept = counts.toLearnedWords().words
-        assertEquals(listOf("w1", "w3"), (1..LearnedWords.MAX_WORDS).map { "w$it" }.filter { it !in kept })
+    fun aFullMemoryStillLearnsNewWords() {
+        predictor.restore(full(uses = 2))
+        repeat(3) { day ->
+            assertEquals(day + 1, predictor.learn("oi joaquim").words["joaquim"])
+            repeat(10) { predictor.learn("outra x${day}y$it") }
+        }
+        val saved = predictor.learn("")
+        assertEquals(3, saved.words["joaquim"])
+        assertEquals(3, saved.pairs["oi"]?.get("joaquim"))
+        assertEquals("joaquim", suggest("", "oi").first())
+    }
+
+    @Test
+    fun aTextLongerThanTheMemoryStaysWithinTheLimits() {
+        val saved = predictor.learn((1..2_500).joinToString(" ") { "w$it" })
+        assertTrue(saved.words.size <= LearnedWords.MAX_WORDS && saved.pairs.values.sumOf { it.size } <= LearnedWords.MAX_PAIRS)
     }
 
     @Test
@@ -129,7 +177,10 @@ class WordPredictorTest {
             val key = typedForm(word)
             for (length in 0..key.length) previous.forEach { assertFalse(word in suggest(key.take(length), it, 50)) }
         }
-        val word = sensitive.first()
+        assertEquals(emptyList(), split("sexual burro burros bunda estúpido maldito").filter { it !in sensitive })
+        // Palavra de cuidado não se esconde.
+        assertEquals(emptyList(), split("bumbum xixi cocô fralda nádegas menstruação peito gostosa").filter { word -> words.none { it[0] == word } || word in sensitive })
+        val word = "pênis"
         // Dá para escrever inteira, e ela sai com o acento.
         assertEquals("pênis", predictor.model.complete("penis", "^"))
         predictor.learn(word)

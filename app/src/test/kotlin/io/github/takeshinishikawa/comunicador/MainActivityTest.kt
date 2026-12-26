@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.lifecycle.Lifecycle
+import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
@@ -106,6 +107,23 @@ class MainActivityTest {
         // Sem voz neste Android simulado: o texto fica em destaque.
         onNodeWithText("Mudar posição").performClick()
         passUntil("texto em destaque") { state.highlightText == "Quero mudar de posição." }
+    }
+
+    /** O teclado e o dicionário de verdade, por toque. */
+    @Test
+    fun touchWritesAWordAndShowsItWithoutAVoice() = runAndroidComposeUiTest<MainActivity> {
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Escrever").performClick()
+        assertEquals(AppScreen.KEYBOARD, state.screen)
+        passUntil("dicionário") { state.regions.any { it.direction == Direction.RIGHT } }
+        listOf("b", "a", "n", "h", "e").forEach { onNodeWithText(it).performClick() }
+        onNodeWithContentDescription("Direita: banheiro").performClick()
+        assertEquals("Banheiro", state.draft?.text)
+        onNodeWithText("Falar").performClick()
+        passUntil("texto em destaque") { state.highlightText == "Banheiro" }
+        onNodeWithText("Frases").performClick()
+        onNodeWithText("Dor").assertIsDisplayed()
     }
 
     @Test

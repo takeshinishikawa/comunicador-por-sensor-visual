@@ -1,5 +1,7 @@
 package io.github.takeshinishikawa.comunicador.wiring
 
+import io.github.takeshinishikawa.comunicador.communication.GroupedKeyboard
+import io.github.takeshinishikawa.comunicador.communication.WordPredictor
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
 import io.github.takeshinishikawa.comunicador.core.model.Direction
@@ -11,6 +13,7 @@ import io.github.takeshinishikawa.comunicador.core.port.BellPort
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
 import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSource
+import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.core.port.SettingsRepository
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.CoroutineContext
 
 /** A câmera vista daqui: os quadros e o que a calibração e a faixa de estado precisam saber dela. */
 interface CameraPort : FeatureSource {
@@ -56,6 +60,8 @@ interface CameraPort : FeatureSource {
  * Quem é lento (disco, voz, câmera) suspende.
  *
  * **Se algo falhar, o toque e a campainha seguem:** nada aqui espera câmera, voz ou disco para responder ao toque.
+ *
+ * @param learnedWords o que o teclado aprendeu; com [background], onde o dicionário é lido, é tudo do [WordMemory].
  */
 class AppController(
     phrases: PhraseRepository,
@@ -67,8 +73,11 @@ class AppController(
     private val clock: Clock,
     private val scope: CoroutineScope,
     private val log: SafeLog,
+    learnedWords: LearnedWordsRepository,
+    background: CoroutineContext,
 ) {
-    private val session = TalkSession(phrases.tree.value, settings.settings.value)
+    private val predictor = WordPredictor()
+    private val session = TalkSession(phrases.tree.value, settings.settings.value, GroupedKeyboard(predictor))
     private val current = MutableStateFlow(session.state)
     val state: StateFlow<AppUiState> = current.asStateFlow()
 
@@ -87,6 +96,7 @@ class AppController(
     private val guide = CalibrationGuide(GuideOutput(), CalibrationGuide.Config(variant = AppDirectionReading.VARIANT))
     private val tracking = TrackingController(camera, { camera.isFailing }, clock, scope, log, ::onFrame)
     private val visible = MutableStateFlow(false)
+    private val words = WordMemory(predictor, learnedWords, background, scope, log) { feed { onWordsChanged() } }
 
     /** Mexeram nos ajustes nesta abertura: o que o disco ainda trouxer é mais velho. */
     private var settingsTouched = false
@@ -108,6 +118,7 @@ class AppController(
         scope.launch { settings.settings.collect { saved -> if (!settingsTouched) feed { onSettings(saved) } } }
         scope.launch { bell.state.collect { now -> feed { onBell(now) } } }
         scope.launch { tickForever() }
+        words.start()
     }
 
     // region Entradas
@@ -376,7 +387,8 @@ class AppController(
                 publishCalibration()
             }
             is AppEffect.SaveSettings -> save(effect.settings)
-            is AppEffect.LearnPhrase, AppEffect.ForgetWords -> Unit // TK-169
+            is AppEffect.LearnPhrase -> words.learn(effect.text)
+            AppEffect.ForgetWords -> words.forget()
         }
     }
 
@@ -402,7 +414,10 @@ class AppController(
         val LOAD_WAITS_MILLIS = longArrayOf(0L, 3_000L, 10_000L, 30_000L)
         const val ROTATION_SETTLE_MILLIS = 500L
 
-        /** Onde o olhar escolhe algo: na calibração e no Ritmo ele não comanda, e contar diluiria a taxa. */
+        /**
+         * Na calibração e no Ritmo o olhar não comanda, e contar diluiria a taxa. No teclado ele comanda, mas a medição é a do
+         * descanso no sim ou não e nas frases, como a tela Ritmo diz: escrever no meio a mudaria.
+         */
         val MEASURED_SCREENS = setOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE)
 
         val NO_PERMISSION = GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION)

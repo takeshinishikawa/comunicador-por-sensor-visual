@@ -84,7 +84,7 @@ class GroupedKeyboard private constructor(
     override val isRoot: Boolean get() = level == Level.Home
 
     /** A palavra como foi digitada, quando não é igual a nenhuma sugestão. */
-    private val literal: String? = written.typing.takeIf { it.isNotEmpty() && it !in suggestions }
+    private val literal: String? = written.typing.takeIf { it.isNotEmpty() }?.let(model::literal)?.takeIf { it !in suggestions }
 
     private val slots: List<Slot> = when (level) {
         Level.Home -> home()

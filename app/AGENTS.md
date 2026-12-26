@@ -11,8 +11,9 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 | `wiring/TrackingController` | uma coleta da câmera só com o app à frente e permissão; estados e novas tentativas espaçadas |
 | `wiring/VoiceDesk` | quem fala agora: a frase da pessoa ganha da orientação |
 | `wiring/VoiceChain` | voz do sistema → texto e bipe; refaz o motor que morreu e mantém cada motor na thread dele |
+| `wiring/WordMemory` | dicionário (lido em `Dispatchers.Default`) e aprendizado do teclado; só grava depois de ler (se a leitura falhou, tenta de novo a cada fala), e esquecer ganha de uma leitura em curso |
 | `wiring/VisibleScreens` | app à frente = alguma Activity à frente, em qualquer ordem de `onStart`/`onStop` |
-| `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM; vertical a partir do centro calibrado e o que o app usou, igual com a correção do descanso desligada); convites da abertura e textos da medição |
+| `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM; conta nas frases, no sim ou não e na pausa, não no teclado; vertical a partir do centro calibrado e o que o app usou, igual com a correção do descanso desligada); convites da abertura e textos da medição |
 | `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo |
 | `AndroidCamera`, `AndroidVoice` | câmera (`:vision`) e voz do sistema (`:voice`) atrás de `CameraPort` e `VoiceOutput` |
 | `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente |
@@ -33,6 +34,6 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - `versionName` = `0.1.<execução da CI>-<commit>`, mostrado na tela para conferir o APK instalado.
 
 ## Como testar
-`./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
+`wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
 disco de mentira, com estimador, roteiro e sessão de verdade. `VoiceChainTest`: motor de voz que morre, trava e volta. `MainActivityTest` abre a Activity e o `AppGraph` reais no
 Robolectric, onde câmera, voz e áudio falham; `ManifestTest` confere permissões e backup no manifesto mesclado.

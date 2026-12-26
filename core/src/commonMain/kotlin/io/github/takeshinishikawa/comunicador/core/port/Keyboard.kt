@@ -11,7 +11,10 @@ interface Keyboard {
     /** Tudo que está escrito, inclusive a palavra pela metade; `""` = vazio. */
     val text: String
 
-    /** [text] já foi falado: Falar repete, Apagar volta a editar e escolher letra ou palavra começa texto novo. */
+    /**
+     * [text] já foi comunicado: a fala terminou, falhou (vale o texto em destaque) ou foi parada. Falar repete, Apagar volta a
+     * editar e escolher letra ou palavra começa texto novo.
+     */
     val spoken: Boolean
 
     /** O que mostrar em cada direção; direção sem função agora não aparece. Os ids têm "@" ou "tecla:" e nunca são de frase. */
@@ -32,7 +35,7 @@ interface Keyboard {
     /** Tela inicial do teclado, com o mesmo texto. */
     fun root(): Keyboard
 
-    /** A fala de [text] terminou. Só chame se [text] ainda é o texto falado: um toque pode tê-lo mudado durante a fala. */
+    /** A fala de [text] acabou, bem ou mal. Só chame se [text] ainda é o texto falado: um toque pode tê-lo mudado durante a fala. */
     fun markSpoken(): Keyboard
 
     /** Refaz as sugestões, depois que o dicionário carregou ou o aprendizado mudou. */
