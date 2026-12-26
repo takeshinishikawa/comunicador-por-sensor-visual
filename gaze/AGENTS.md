@@ -12,7 +12,8 @@ se vê num arquivo só.
 | :--- | :--- |
 | `DirectionSignals`, `EyeClosure` | sinais brutos sem calibração (`NaN` = indisponível) e critério de olho fechado |
 | `DirectionCalibrationCollector` → `DirectionCalibration` | coleta guiada (centro, cima, baixo, esquerda, direita); só agregados. `weakSides()` = lados que quem coleta refaz (`redo`) |
-| `CalibrationGuide`, `DirectionCalibrationCodec` | o roteiro por voz da calibração do **app** (≤ 20 s, toda espera com limite, lado fraco refeito uma vez) e a ida e volta para `StoredCalibration`, só agregados |
+| `CalibrationGuide`, `DirectionCalibrationCodec` | o roteiro por voz da calibração do **app** (≤ 20 s, toda espera com limite, lado fraco refeito uma vez, decidido por `Config.variant`: a leitura que quem usa vai usar) e a ida e volta para `StoredCalibration`, só agregados |
+| `AppDirectionReading` | como o **app** lê o olhar, num lugar só: `IRIS_ONLY`, limiares, sem compensação de pose; o motivo medido está no KDoc. O lab não usa |
 | `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) e compensação de pose opcionais, desligados por padrão |
 | `PoseCompensationParams`, `NeutralPose` | compensação de pose (`Config.poseCompensation`): desconta do neutro a mudança de ângulo, posição do rosto e distância desde a calibração; `forScreen` dá o centro da tela em relação à câmera; `lastPoseShift*` = o que foi descontado |
 | `RestCenteringParams` | descanso torto descontado do vertical (`Config.restCentering`, `null` = desligado; só o interruptor de teste do app liga). **Só enfraquece o sinal**, nunca fortalece; esquece depois de 10 s sem ver os olhos; `lastVerticalFromCalibration` = o valor sem isso |

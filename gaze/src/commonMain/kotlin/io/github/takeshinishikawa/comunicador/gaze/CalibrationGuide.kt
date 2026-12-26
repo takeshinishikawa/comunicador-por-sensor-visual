@@ -13,8 +13,8 @@ import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
  * - **Sem voz funciona igual:** a instrução está em [ui]; se ninguém ouviu, há [Config.readMillis] para ler.
  * - **Toda espera tem limite:** fala que não termina, rosto ou quadros que não vêm, e o roteiro inteiro. Quando estoura,
  *   termina numa falha com motivo, que some sozinha: ninguém fica preso nesta tela.
- * - **Lado fraco** é refeito sozinho uma vez. Se sobrar só o de baixo, a calibração já vale ([Output.calibrated]) e a tela
- *   oferece refazer por [Config.choiceMillis]; outro lado fraco é falha, e o que valia antes continua valendo. Estourar um
+ * - **Lado fraco** (na leitura de [Config.variant]) é refeito sozinho uma vez. Se sobrar só o de baixo, a calibração já vale
+ *   ([Output.calibrated]) e a tela oferece refazer por [Config.choiceMillis]; outro lado fraco é falha, e o que valia antes continua valendo. Estourar um
  *   limite enquanto só o de baixo é refeito dá no mesmo que ele sair fraco de novo: a coleta já completa não se perde.
  * - **Duas bases de tempo:** `nowNanos` é o `Clock`; a coleta anda pelo `tsNanos` dos quadros.
  *
@@ -38,6 +38,8 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
 
     data class Config(
         val collector: DirectionCalibrationCollector.Config = DirectionCalibrationCollector.Config(pacedByCaller = true),
+        /** Leitura que decide o lado fraco: a que quem usa vai usar; `null` = a principal da calibração. */
+        val variant: SignalVariant? = null,
         /** Do fim da fala ao começo da coleta. */
         val afterSpeechMillis: Long = 200L,
         /** Mínimo com a instrução na tela quando nenhuma voz falou. */
@@ -226,7 +228,7 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
 
     private fun decide(nowNanos: Long) {
         val calibration = checkNotNull(collector.result)
-        val weak = calibration.weakSides(config.collector.estimator)
+        val weak = weakSidesOf(calibration)
         val again = weak.firstOrNull { it !in redone }
         when {
             weak.isEmpty() -> {
@@ -247,6 +249,9 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
         }
     }
 
+    private fun weakSidesOf(calibration: DirectionCalibration): Set<Direction> =
+        calibration.weakSides(config.variant ?: calibration.primaryVariant, config.collector.estimator)
+
     private fun acceptWithoutDown(calibration: DirectionCalibration, nowNanos: Long) {
         phase = Phase.CHOOSING
         phaseAt = nowNanos
@@ -264,7 +269,7 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
     /** Um limite estourou no meio desta coleta. Se ela já tinha terminado e só faltava melhorar o lado de baixo, vale. */
     private fun giveUp(message: String, nowNanos: Long) {
         val collected = collector.result
-        if (collected != null && collected.weakSides(config.collector.estimator) == ONLY_DOWN) acceptWithoutDown(collected, nowNanos)
+        if (collected != null && weakSidesOf(collected) == ONLY_DOWN) acceptWithoutDown(collected, nowNanos)
         else fail(message, nowNanos)
     }
 
@@ -287,14 +292,17 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
     private fun since(instant: Long, nowNanos: Long): Long =
         if (instant == NEVER) Long.MAX_VALUE else (nowNanos - instant) / NANOS_PER_MILLI
 
-    private companion object {
-        const val NEVER = Long.MIN_VALUE
-        const val NANOS_PER_MILLI = 1_000_000L
-        const val FRESH_FACE_MILLIS = 500L
-        const val MAX_AUTO_REDO = 2
-        val ONLY_DOWN = setOf(Direction.DOWN)
+    companion object {
+        private const val NEVER = Long.MIN_VALUE
+        private const val NANOS_PER_MILLI = 1_000_000L
+        private const val FRESH_FACE_MILLIS = 500L
+        private const val MAX_AUTO_REDO = 2
+        private val ONLY_DOWN = setOf(Direction.DOWN)
 
-        fun instruction(target: Direction): String = when (target) {
+        /** Uma calibração com estes lados fracos ainda vale? Só sem nenhum, ou só com o de baixo (com aviso). */
+        fun isUsable(weakSides: Set<Direction>): Boolean = weakSides.isEmpty() || weakSides == ONLY_DOWN
+
+        private fun instruction(target: Direction): String = when (target) {
             Direction.UP -> "Olhe para cima."
             Direction.DOWN -> "Olhe para baixo."
             Direction.LEFT -> "Olhe para a esquerda."
