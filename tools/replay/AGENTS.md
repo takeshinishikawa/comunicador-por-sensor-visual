@@ -33,7 +33,63 @@ FIM quadros=570 eventos=20
   aprovada). Nada é gravado: só imprime eventos.
 - O passo de replay na CI entra na TK-068.
 
+## A leitura do app: íris × a anterior (só em `jvmTest`)
+O app lê pela `AppDirectionReading` de `:gaze` (só a íris, sem compensação) desde 26/12/2026; antes, blendshapes com compensação
+("BLEND"). `IrisReadingTest` trava o principal na CI; as tabelas saem com `--tests '*RestTableTest.printReadings'` e `printChin` (comando
+abaixo). 24 h por linha, sementes 50.000 em diante, sim = CIMA, permanência 1.000 ms. Cada leitura usa os perfis de repouso medidos
+**nela** no A56, nas mesmas partes: A = retrato, B e C = paisagem. No simulador os dois sinais são iguais: a diferença é só a dos perfis.
+
+| Ruído | Parte | Fala nas frases/h | Seleção nas frases/h | Fala no painel/h | Campainha/h |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| base | A | 0,0 → 0,0 | 0,0 → 0,0 | 0,0 → 0,0 | 0,0 → 0,0 |
+| base | B | 24,9 → 11,8 | 27,5 → 14,1 | 55,8 → 27,3 | 6,8 → 2,5 |
+| base | C | 0,2 → 0,3 | 0,6 → 0,9 | 1,5 → 1,9 | 0,0 → 0,0 |
+| lento | B | 18,6 → 11,3 | 21,3 → 12,7 | 41,4 → 25,5 | 10,6 → 5,9 |
+| lento | C | 1,2 → 1,6 | 2,4 → 2,8 | 4,6 → 5,3 | 0,8 → 0,9 |
+| desvio que muda | A | 3,5 → 1,5 | 4,9 → 2,9 | 9,3 → 5,8 | 2,5 → 1,3 |
+| desvio que muda | B | 30,7 → 22,0 | 34,3 → 25,1 | 67,0 → 48,5 | 15,1 → 9,5 |
+| desvio que muda | C | 7,0 → 7,8 | 9,2 → 10,0 | 18,1 → 19,2 | 4,1 → 4,6 |
+
+| Parte | Alcance | Sim ou não em 3 s | p95 ms | Campainha da pausa em 3 s | Lê e responde | Lê e chama |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 100% | 62% → 97% | 1.503 → 1.523 | 40% → 61% | 100% → 100% | 100% → 100% |
+| A | 85% | 62% → 94% | 1.744 → 1.908 | 34% → 50% | 95% → 91% | 94% → 90% |
+| A | 80% | 56% → 84% | 3.420 → 3.728 | 23% → 36% | 80% → 76% | 76% → 72% |
+| B | 100% | 80% → 89% | 2.226 → 2.046 | 48% → 52% | 89% → 89% | 88% → 88% |
+| B | 85% | 70% → 78% | 4.006 → 4.006 | 30% → 35% | 70% → 70% | 66% → 66% |
+| B | 80% | 62% → 69% | 4.814 → 4.814 | 26% → 28% | 61% → 61% | 55% → 55% |
+| C | 100% | 88% → 85% | 1.534 → 1.523 | 57% → 54% | 98% → 98% | 98% → 98% |
+| C | 85% | 81% → 77% | 3.194 → 3.466 | 37% → 35% | 81% → 81% | 79% → 79% |
+| C | 80% | 70% → 67% | 4.331 → 4.415 | 28% → 26% | 69% → 69% | 63% → 63% |
+
+"Lê e responde/chama" = o pior terço, sem desvio, só com o tremor da parte. **Perdas:** em C, uns pontos, porque ali a íris descansa um pouco
+mais longe do centro (0,36); em A, 4 pontos ao ler e responder, porque o tremor saiu 0,10 na íris e 0,08 nos blendshapes. Com o mesmo
+tremor, as duas são iguais.
+
+**Queixo mais baixo:** o centro vertical anda e volta a cada 30 s (falsos) ou fica deslocado há 1 min (respostas, olhar até o extremo).
+Descanso no centro; "do lado" = resposta para onde o centro andou. O mesmo vale para cima e para baixo:
+
+| Leitura, deslocamento | Tremor | Fala no painel/h | Campainha/h | Resposta do lado | Resposta oposta |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| BLEND, +0,8 (o que sobra da compensação) | A / B / C | 62 / 86 / 64 | 60 / 73 / 61 | 0% / 11% / 2% | 0% / 1% / 0% |
+| íris, 0,10 | A / B / C | 0 / 2–3 / 0 | 0 / 0 / 0 | 100% / 98% / 100% | 99% / 88% / 95% |
+| íris, 0,15 | A / B / C | 0 / 4–5 / 0 | 0 / 0,3 / 0 | 100% / 97% / 100% | 95% / 82% / 89% |
+| íris, 0,20 | A / B / C | 0 / 6–7 / 0 | 0 / 0,5 / 0 | 100% / 96% / 99% | 84% / 73% / 78% |
+| **íris, 0,31 (medido)** | A / B / C | 0 / 18–20 / 0,1–0,3 | 0 / 3,1 / 0 | 96% / 91% / 93% | **33% / 52% / 45%** |
+| íris, 0,40 | A / B / C | 0 / 36–40 / 2–3 | 0 / 10 / 0,3 | 73% / 80% / 78% | 4% / 36% / 19% |
+| íris, 0,50 | A / B / C | 0,4–0,6 / 64–70 / 16–19 | 0 / 26 / 3 | 23% / 62% / 44% | 0% / 18% / 3% |
+
+- **Limite sem falar sozinho** (≤ 1 fala por hora): 0,50 no tremor A, 0,31 no C, nenhum no B (já passa disso parado).
+- **Limite para responder dos dois lados** (≥ ~90%, até o extremo): 0,15 em A, 0,10 em C. Com 0,31 o lado oposto só chega a 0,69 do extremo e
+  escolher pede 0,75: sai em menos da metade das vezes, e quase nunca a quem só alcança 80%. O remédio é calibrar de novo.
+- **Somado a um descanso já torto para o mesmo lado, falha antes:** com 0,31, 24 a 32 falas por hora em A e 61 a 64 em C (uma por queixo
+  baixo); o limite cai para 0,20 em A e menos de 0,10 em C. No teste de movimento o centro parado da íris estava em +0,01, o que não sugere a soma.
+- **Suposição:** a correlação do ruído no tempo; o sinal do desvio (metade para cada lado); o tremor de B e C na íris, que a mediana e a
+  fração no centro não determinam (vale o da mesma parte nos blendshapes). Com σ 0,26 em todas, fala no painel: A 73 → 33, C 47 → 51 por hora.
+
 ## Repouso ruidoso (só em `jvmTest`)
+Os perfis A, B e C desta seção são os medidos nos **blendshapes**, mais duros em A e B: servem de carga para a correção do descanso.
+
 `RestSimulation` gera repouso com os números do A56 (25/12), passa pelo `CalibratedDirectionEstimator` e pela `TalkSession` e conta
 campainhas, falas e seleções falsas. `RestFalseSelectionTest` trava a meta na CI; as tabelas saem com
 (`REPOUSO_SEMENTE=1000` = as sementes que escolheram os parâmetros):

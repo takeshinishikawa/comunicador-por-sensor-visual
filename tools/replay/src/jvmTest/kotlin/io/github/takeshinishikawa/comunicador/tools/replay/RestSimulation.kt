@@ -15,10 +15,11 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppEffect
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.CueKind
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.gaze.AppDirectionReading
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
-import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
+import io.github.takeshinishikawa.comunicador.gaze.PoseCompensationParams
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
 import io.github.takeshinishikawa.comunicador.interaction.TalkSession
@@ -53,11 +54,34 @@ internal val A56_PROFILES = listOf(
     RestNoise(bias = 0.35, sigma = 0.16),
 )
 
-/** Com a correção do descanso, que no app é o interruptor de teste. */
-internal val CORRECTED_CONFIG = CalibratedDirectionEstimator.Config(restCentering = RestCenteringParams())
+/**
+ * O mesmo, pela **íris** (a leitura do app), na mesma ordem: |v| mediano 0,31, 0,30 e 0,36, com 62%, 41% e 40% dos quadros no
+ * centro. Só no primeiro (retrato) o vertical sozinho explica os dois números, e dá σ 0,10. Nos outros, mediana 0,30 e 0,36
+ * poria mais quadros no centro do que o medido (o resto sai pela horizontal), então o tremor não sai da medida: vale o do
+ * perfil de blendshapes da mesma parte, **suposição**. O sinal do desvio também não foi medido: metade para cada lado.
+ */
+internal val IRIS_PROFILES = listOf(
+    RestNoise(bias = 0.31, sigma = 0.10),
+    RestNoise(bias = 0.29, sigma = 0.26),
+    RestNoise(bias = 0.36, sigma = 0.16),
+)
 
-/** O centro só da calibração, o **padrão do app**. A compensação de pose fica de fora: aqui a cabeça não se mexe. */
-internal val FIXED_CONFIG = CalibratedDirectionEstimator.Config()
+/** Uma leitura do olhar: a variante e os parâmetros dela. */
+internal class GazeReading(val variant: SignalVariant, val config: CalibratedDirectionEstimator.Config) {
+    fun estimator() = CalibratedDirectionEstimator(restCalibration, variant, config)
+}
+
+/** O centro só da calibração, o **padrão do app**: a própria [AppDirectionReading]. */
+internal val FIXED_CONFIG = GazeReading(AppDirectionReading.VARIANT, AppDirectionReading.config())
+
+/** Com a correção do descanso, que no app é o interruptor de teste. */
+internal val CORRECTED_CONFIG = GazeReading(AppDirectionReading.VARIANT, AppDirectionReading.config(restCorrection = true))
+
+/** A leitura do app até 26/12/2026, só para comparar. A cabeça aqui não se mexe: a compensação está ligada e não desconta nada. */
+internal val BLEND_READING = GazeReading(
+    SignalVariant.BLENDSHAPES,
+    CalibratedDirectionEstimator.Config(enter = 0.5f, exit = 0.3f, poseCompensation = true, poseParams = PoseCompensationParams.forScreen(16f, 0)),
+)
 
 /** Pior que o medido: |v| mediano 0,5. */
 internal val WORSE_PROFILE = RestNoise(bias = 0.50, sigma = 0.16)
@@ -164,7 +188,7 @@ internal fun wanderingRest(seed: Int, minutes: Int, bias: Double): (Long) -> Gaz
  * sorteados, por 0,3 a [maxGlanceMillis] ms. A duração das olhadas é suposição.
  */
 internal fun standingCaregiver(seed: Int, noise: RestNoise, minutes: Int, maxGlanceMillis: Int,
-    config: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
+    config: GazeReading = FIXED_CONFIG,
 ): DirectionTrack {
     val rng = SplitMix64(seed + 991L)
     val starts = LongArray(minutes * 6) { it * 10_000L + rng.nextInt(5_000) }
@@ -176,19 +200,23 @@ internal fun standingCaregiver(seed: Int, noise: RestNoise, minutes: Int, maxGla
     }
 }
 
+/** Repouso em que a pessoa baixa o queixo e volta, a cada 30 s: o centro vertical anda [shift] e volta, 60 vezes por hora. */
+internal fun chinDown(noise: RestNoise, shift: Double): (Long) -> GazeTarget? =
+    { ms -> GazeTarget(null, noise.bias + if (ms / 30_000 % 2 == 1L) shift else 0.0) }
+
 /** Medidas da série como o laboratório as tira no descanso: |v| mediano e fração de todos os quadros com os dois eixos < 0,35. */
 internal class RestStats(val medianAbsVertical: Float, val medianAbsHorizontal: Float, val verticalCentered: Float, val centered: Float)
 
 internal class DirectionTrack(val samples: List<GazeSample>, val stats: RestStats, val vertical: List<Float>)
 
-/** Passa [minutes] de série pelo estimador real, com a variante de blendshapes (a do app). */
+/** Passa [minutes] de série pelo estimador real, com a leitura pedida. */
 internal fun directions(
     seed: Int, noise: RestNoise, minutes: Int,
-    config: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
+    config: GazeReading = FIXED_CONFIG,
     target: (Long) -> GazeTarget? = { null },
 ): DirectionTrack {
     val series = RestSeries(seed.toLong(), noise, target = target)
-    val estimator = CalibratedDirectionEstimator(restCalibration, SignalVariant.BLENDSHAPES, config)
+    val estimator = config.estimator()
     val end = T0 + minutes * 60_000_000_000L
     val samples = ArrayList<GazeSample>(minutes * 1_800)
     val vertical = ArrayList<Float>(minutes * 1_800)
@@ -279,7 +307,7 @@ internal class Intentional(val millis: Long?, val wrong: Boolean)
  */
 internal fun intentional(
     seed: Int, noise: RestNoise, side: Direction, reach: Double, biasStays: Boolean,
-    settings: AppSettings, config: CalibratedDirectionEstimator.Config, screen: AppScreen = AppScreen.PHRASES,
+    settings: AppSettings, config: GazeReading, screen: AppScreen = AppScreen.PHRASES,
     bell: Boolean = false, blinksPerMinute: Int = 15,
 ): Intentional {
     val lookAt = 4_000L
@@ -293,7 +321,7 @@ internal fun intentional(
     // Repouso antes do alvo com metade do desvio: quem vai escolher está olhando a tela, e o caso sem armar é da tabela de falsos.
     val rest = GazeTarget(0.0, noise.bias / 2)
     val series = RestSeries(seed * 31L + side.ordinal, noise, blinksPerMinute) { if (it >= lookAt) goal else rest }
-    val estimator = CalibratedDirectionEstimator(restCalibration, SignalVariant.BLENDSHAPES, config)
+    val estimator = config.estimator()
     val session = sessionAt(screen, settings)
     val limit = lookAt + 3 * settings.dwellMillis + if (bell) 5_000 else 1_000
     while (true) {
@@ -321,16 +349,18 @@ internal fun intentional(
  * começa o olhar quase no centro.
  *
  * @param biasStays o desvio do repouso também se soma ao olhar de propósito (mudou a posição) ou não (só o descanso é torto).
+ * @param shift centro deslocado com a calibração pronta (queixo mais baixo): soma-se ao repouso e ao olhar de propósito.
  * @return ms do movimento do olho até a resposta; `null` = não veio em 6 s, veio outra ou veio antes.
  */
 internal fun answerAfterRest(
     seed: Int, noise: RestNoise, side: Direction, reach: Double, biasStays: Boolean,
-    config: CalibratedDirectionEstimator.Config, bell: Boolean = false,
+    config: GazeReading, bell: Boolean = false, shift: Double = 0.0,
 ): Long? {
     val lookAt = 60_000L
-    val goal = GazeTarget(0.0, (if (side == Direction.UP) reach else -reach) + if (biasStays) noise.bias else 0.0)
-    val series = RestSeries(seed * 31L + side.ordinal + 77, noise) { if (it >= lookAt) goal else null }
-    val estimator = CalibratedDirectionEstimator(restCalibration, SignalVariant.BLENDSHAPES, config)
+    val goal = GazeTarget(0.0, (if (side == Direction.UP) reach else -reach) + shift + if (biasStays) noise.bias else 0.0)
+    val rest = GazeTarget(null, noise.bias + shift)
+    val series = RestSeries(seed * 31L + side.ordinal + 77, noise) { if (it >= lookAt) goal else rest }
+    val estimator = config.estimator()
     val session = sessionAt(if (bell) AppScreen.PAUSE else AppScreen.QUICK_PANEL, AppSettings())
     val answer = if (side == Direction.UP) "Sim" else "Não"
     while (true) {
@@ -355,7 +385,7 @@ internal class ScriptResult(val speeches: List<Pair<Long, String>>, val bells: L
  * como em [countFalse]; a fala dura 0,8 s ("Sim").
  */
 internal fun runScript(
-    seed: Int, noise: RestNoise, script: List<Look>, screen: AppScreen, config: CalibratedDirectionEstimator.Config,
+    seed: Int, noise: RestNoise, script: List<Look>, screen: AppScreen, config: GazeReading,
     dwellMillis: Long = 1_000, openAt: Long = 0,
 ): ScriptResult {
     val ends = LongArray(script.size)
@@ -365,7 +395,7 @@ internal fun runScript(
         while (part < ends.size - 1 && ms >= ends[part]) part++
         GazeTarget(null, script[part].vertical)
     }
-    val estimator = CalibratedDirectionEstimator(restCalibration, SignalVariant.BLENDSHAPES, config)
+    val estimator = config.estimator()
     val session = sessionAt(screen, AppSettings(dwellMillis = dwellMillis))
     val speeches = ArrayList<Pair<Long, String>>()
     val bells = ArrayList<Long>()
@@ -392,7 +422,7 @@ internal fun runScript(
 
 /** "Sim" repetido [times] vezes: a pessoa olha para [reach] por permanência + 0,8 s e descansa [restMillis]. Parte certa por posição. */
 internal fun repeatedYes(
-    seed: Int, noise: RestNoise, dwellMillis: Long, restMillis: Long, config: CalibratedDirectionEstimator.Config,
+    seed: Int, noise: RestNoise, dwellMillis: Long, restMillis: Long, config: GazeReading,
     times: Int = 20, reach: Double = 1.0,
 ): BooleanArray {
     val look = dwellMillis + 800
@@ -410,7 +440,7 @@ internal fun repeatedYes(
  * em cima. Acerto por posição.
  */
 internal fun readThenAnswer(
-    seed: Int, sigma: Double, reading: Double, reach: Double, bell: Boolean, config: CalibratedDirectionEstimator.Config, times: Int = 12,
+    seed: Int, sigma: Double, reading: Double, reach: Double, bell: Boolean, config: GazeReading, times: Int = 12,
 ): BooleanArray {
     val up = if (bell || seed % 2 == 0) 1 else -1
     val look = if (bell) 4_000L else 1_800L
@@ -439,7 +469,7 @@ internal fun <T> each(n: Int, run: (Int) -> T): List<T> = IntStream.range(0, n).
 
 /** [answerAfterRest] para o lado do desvio ([skewed]) ou para o oposto; metade com desvio para cima. A campainha é sempre CIMA. */
 internal fun answerOnSide(
-    seed: Int, noise: RestNoise, skewed: Boolean, reach: Double, biasStays: Boolean, config: CalibratedDirectionEstimator.Config, bell: Boolean,
+    seed: Int, noise: RestNoise, skewed: Boolean, reach: Double, biasStays: Boolean, config: GazeReading, bell: Boolean,
 ): Long? {
     val side = if (bell || seed % 2 == 0) Direction.UP else Direction.DOWN
     val up = (side == Direction.UP) == skewed
@@ -447,7 +477,7 @@ internal fun answerOnSide(
 }
 
 /** Depois de [absence], a resposta para o lado do descanso antigo ([old]) ou do novo saiu? */
-internal fun afterAbsence(seed: Int, back: Long, old: Boolean, config: CalibratedDirectionEstimator.Config): Boolean {
+internal fun afterAbsence(seed: Int, back: Long, old: Boolean, config: GazeReading): Boolean {
     val rest = if (seed % 2 == 0) 0.41 else -0.41
     val reach = if ((rest > 0) == old) 1.0 else -1.0
     val r = runScript(seed, RestNoise(0.0, 0.08), absence(rest, back, reach), AppScreen.QUICK_PANEL, config, openAt = 120_000)
