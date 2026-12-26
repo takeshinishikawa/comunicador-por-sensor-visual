@@ -19,7 +19,7 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 ## Quem faz o quê (interno)
 | Arquivo | Regra |
 | :--- | :--- |
-| `KeyboardDesk` | rascunho do teclado (RAM, sobrevive a toda troca de tela) e o que a fala dele ensina: só a que terminou, uma vez por texto |
+| `KeyboardDesk` | rascunho do teclado (RAM, sobrevive a toda troca de tela) e o que a fala dele ensina: só a que terminou, uma vez por texto. Fala que falhou ou foi parada também fecha o texto |
 | `SelectionArbiter` | toque > campainha > olhar; tempo dos quadros, piscada, câmera parada |
 | `DwellMachine` | armar no centro (300 ms), permanência com decaimento, 250 ms fora zeram |
 | `GazeStrength` | olhar forte: média ≥ 0,75 do extremo calibrado (`confidence` do estimador de `:gaze`) |

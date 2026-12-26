@@ -142,7 +142,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             UiAction.StopSpeech -> {
                 effects += AppEffect.StopSpeech
                 speaking = null
-                desk?.forgetSpeech()
+                desk?.speechCut()
             }
             UiAction.OpenPace -> goTo(AppScreen.PACE)
             is UiAction.UpdateSettings -> {
@@ -354,7 +354,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         highlight = null
         val command = step.command
         if (command is KeyCommand.Speak) speak(command.text)
-        checkNotNull(desk).follow(step) // depois de speak(), que larga a fala anterior
+        checkNotNull(desk).follow(step) // depois de speak(), que encerra a fala anterior
         if (command == KeyCommand.Leave) goTo(AppScreen.PHRASES) else contextChanged()
     }
 
@@ -367,7 +367,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
 
     private fun speak(text: String, alertCaregiver: Boolean = false) {
         effects += AppEffect.Speak(text, alertCaregiver)
-        desk?.forgetSpeech()
+        desk?.speechCut()
         speaking = text
         speakingSince = null
         highlight = null
@@ -375,7 +375,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
 
     private fun speechFailed(text: String) {
         speaking = null
-        desk?.forgetSpeech()
+        desk?.speechCut()
         highlight = text
     }
 

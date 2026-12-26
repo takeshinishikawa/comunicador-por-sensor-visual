@@ -204,19 +204,53 @@ class KeyboardSessionTest {
 
         val stopped = speaking()
         assertEquals(emptyList(), learned(stopped.touch(UiAction.StopSpeech)))
-        assertEquals(Draft("ab", spoken = false), stopped.state.draft)
+        assertEquals(Draft("ab", spoken = true), stopped.state.draft)
         stopped.touch(UiAction.SelectItem(FakeKeyboard.ITEM_SPEAK))
         assertEquals(listOf("ab"), learned(stopped.finishSpeech()), "parada e falada depois, ensina")
 
         val failed = speaking()
         assertEquals(emptyList(), learned(failed.session.onSpeech(SpeechUpdate.Failed("ab"))))
         assertEquals("ab", failed.state.highlightText)
-        assertEquals(Draft("ab", spoken = false), failed.state.draft)
+        assertEquals(Draft("ab", spoken = true), failed.state.draft)
 
         val silent = speaking()
         assertEquals(emptyList(), learned(silent.ticks(60_000)), "fala que nunca dá notícia")
         assertEquals("ab", silent.state.highlightText)
         assertNull(silent.state.speaking)
+    }
+
+    /** Destaque e bipe também comunicam: o texto que falhou, foi parado ou nunca deu notícia está dito. */
+    @Test
+    fun afterAnySpeechALetterOrWordStartsANewTextAndDeleteEdits() {
+        val ends = mapOf<String, (SessionDriver) -> Unit>(
+            "terminou" to { it.finishSpeech() },
+            "falhou" to { it.session.onSpeech(SpeechUpdate.Failed("ab")) },
+            "parada" to { it.touch(UiAction.StopSpeech) },
+            "sem notícia" to { it.ticks(60_000) },
+            "trocada por outra" to { it.touch(UiAction.OpenQuickPanel); it.touch(UiAction.Yes); it.finishSpeech(); it.touch(UiAction.OpenKeyboard) },
+        )
+        val next = mapOf("tecla:n" to "n", FakeKeyboard.ITEM_WORD to "sol", FakeKeyboard.ITEM_DELETE to "a")
+        for ((how, end) in ends) for ((item, text) in next) {
+            val d = writing()
+            d.touch(UiAction.SelectItem(FakeKeyboard.ITEM_SPEAK))
+            end(d)
+            assertEquals(Draft("ab", spoken = true), d.state.draft, how)
+            d.touch(UiAction.SelectItem(item))
+            assertEquals(Draft(text, spoken = false), d.state.draft, "$how, $item")
+        }
+    }
+
+    @Test
+    fun repeatingWhileItSpeaksTeachesOnceAndANewEqualTextTeachesAgain() {
+        val d = writing()
+        repeat(2) { d.touch(UiAction.SelectItem(FakeKeyboard.ITEM_SPEAK)) }
+        assertEquals(listOf("ab"), learned(d.finishSpeech()))
+        d.touch(UiAction.SelectItem("tecla:a"))
+        d.touch(UiAction.SelectItem("tecla:b"))
+        d.touch(UiAction.SelectItem(FakeKeyboard.ITEM_SPEAK))
+        d.touch(UiAction.StopSpeech)
+        d.touch(UiAction.SelectItem(FakeKeyboard.ITEM_SPEAK))
+        assertEquals(listOf("ab"), learned(d.finishSpeech()), "outro texto, igual ao que já ensinou")
     }
 
     /** A mesma frase, dita por um botão, não é a do teclado. */
@@ -229,7 +263,7 @@ class KeyboardSessionTest {
         assertEquals("fala a", d.state.speaking)
         assertEquals(emptyList(), d.finishSpeech())
         d.touch(UiAction.OpenKeyboard)
-        assertEquals(Draft("fala a", spoken = false), d.state.draft)
+        assertEquals(Draft("fala a", spoken = true), d.state.draft)
     }
 
     @Test
@@ -277,7 +311,7 @@ class KeyboardSessionTest {
         d.touch(UiAction.SelectItem(FakeKeyboard.ITEM_SPEAK))
         d.session.onSpeech(SpeechUpdate.Failed("ab"))
         d.choose(RIGHT)
-        assertEquals("absol", d.text)
+        assertEquals("sol", d.text)
         assertNull(d.state.highlightText)
     }
 

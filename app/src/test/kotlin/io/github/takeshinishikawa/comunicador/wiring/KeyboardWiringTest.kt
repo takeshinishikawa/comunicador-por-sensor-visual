@@ -221,6 +221,8 @@ class KeyboardWiringTest {
             speak()
             assertEquals("Dor", state.highlightText)
             assertTrue(words.stored.isEmpty)
+            type("s")
+            assertEquals("S", state.draft?.text, "o destaque já comunicou: a letra começa outro texto")
         }
     }
 }

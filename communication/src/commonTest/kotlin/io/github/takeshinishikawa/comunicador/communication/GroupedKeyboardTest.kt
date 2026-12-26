@@ -200,7 +200,7 @@ class GroupedKeyboardTest {
     @Test
     fun textStaysAfterSpeakingRepeatsAndThenStartsOver() {
         val said = empty.type("estou").accept("estou").type("bem").tap("@falar")
-        assertFalse(said.spoken) // só vale quando a fala termina
+        assertFalse(said.spoken) // só vale quando a fala acaba
         val done = said.markSpoken()
         assertEquals("Estou bem" to true, done.text to done.spoken)
         val repeated = done.tap("@falar")
@@ -222,7 +222,7 @@ class GroupedKeyboardTest {
         val editing = done.tap("@apagar")
         assertEquals("Sou voc" to false, editing.text to editing.spoken)
         assertEquals("Sou vocx", editing.type("x").text)
-        // Se a fala falhou, a palavra continua em curso.
+        // Letra tocada durante a fala, antes de ela acabar: a palavra continua em curso.
         assertEquals("Sou vocea", empty.type("sou").accept("sou").type("voce").tap("@falar").type("a").text)
     }
 
