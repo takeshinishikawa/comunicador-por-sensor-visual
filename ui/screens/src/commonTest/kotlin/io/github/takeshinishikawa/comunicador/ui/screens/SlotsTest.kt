@@ -8,6 +8,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.BellHold
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
+import io.github.takeshinishikawa.comunicador.core.ui.Draft
 import io.github.takeshinishikawa.comunicador.core.ui.Region
 import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
@@ -90,6 +91,18 @@ class SlotsTest {
         assertTrue(needsBackButton(phrases(listOf(busy), listOf("Corpo"))))
         assertFalse(needsBackButton(phrases(listOf(busy))))
         assertFalse(needsBackButton(phrases(listOf(pain), listOf("Corpo"))))
+    }
+
+    @Test
+    fun theKeyboardShowsItsOwnRegionsAndLeavesOnlyByItsButton() {
+        val regions = listOf(
+            Region(Direction.LEFT, "", listOf(RegionItem("tecla:a", "a"), RegionItem("tecla:b", "b"))),
+            Region(Direction.DOWN, "Voltar", listOf(RegionItem("@acima", "Voltar"))),
+        )
+        val slots = slotsFor(AppUiState(AppScreen.KEYBOARD, regions, draft = Draft("oi", spoken = false)))
+        assertEquals(regions.map { it.items }, slots.map { it.items })
+        assertEquals(listOf<UiAction>(UiAction.SelectRegion(Direction.LEFT), UiAction.SelectRegion(Direction.DOWN)), slots.map { it.action })
+        assertEquals(listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause), barActions(AppScreen.KEYBOARD))
     }
 
     @Test

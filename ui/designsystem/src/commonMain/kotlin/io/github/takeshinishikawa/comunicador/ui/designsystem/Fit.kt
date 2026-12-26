@@ -84,4 +84,7 @@ fun tailThatFits(text: String, fits: (String) -> Boolean): String {
 }
 
 private const val CUT = "…"
-private const val MAX_COLUMNS = 4
+internal const val MAX_COLUMNS = 4
+
+/** Pedaço de palavra partida que cabe num lado estreito do teclado. */
+internal const val LONGEST_PIECE = 11

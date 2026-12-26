@@ -44,7 +44,7 @@ internal fun Phone(size: DpSize, fontScale: Float, content: @Composable () -> Un
 
 /**
  * O que está errado na tela, ou vazio: texto cortado, fora da tela ou com palavra partida; alvo de toque cortado ou com
- * menos de 48 dp. Devolve em vez de falhar para uma rodada da CI mostrar todos os casos.
+ * menos de 48 dp (36 dp se é uma letra do teclado). Devolve em vez de falhar para uma rodada da CI mostrar todos os casos.
  *
  * @param scrolls esta tela pode rolar: traz à vista, antes de medir, o que está dentro de uma área que rola.
  */
@@ -74,9 +74,11 @@ internal fun ComposeUiTest.readingProblems(scrolls: Boolean = false): List<Strin
         }
     }
     val min = with(density) { 48.dp.toPx() } - 1
+    val key = with(density) { 36.dp.toPx() } - 1
     forEachInView(onAllNodes(hasClickAction())) { node ->
         val name = node.config.getOrNull(SemanticsProperties.ContentDescription) ?: node.config.getOrNull(SemanticsProperties.Text)
-        if (node.size.width < min || node.size.height < min) problems += "alvo pequeno: $name ${node.size}"
+        val least = if (node.isLetter()) key else min
+        if (node.size.width < least || node.size.height < least) problems += "alvo pequeno: $name ${node.size}"
         if (!node.isWhole()) problems += "alvo cortado: $name ${node.boundsInRoot} de ${node.size}"
     }
     return problems
@@ -87,5 +89,7 @@ internal fun SemanticsNode.textLayout(): TextLayoutResult {
     config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
     return results.single()
 }
+
+private fun SemanticsNode.isLetter() = config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text?.length == 1
 
 private fun SemanticsNode.isWhole() = boundsInRoot.width >= size.width - 1 && boundsInRoot.height >= size.height - 1

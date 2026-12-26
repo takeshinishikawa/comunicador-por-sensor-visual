@@ -4,12 +4,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -28,6 +30,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.BellHold
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
+import io.github.takeshinishikawa.comunicador.core.ui.Draft
 import io.github.takeshinishikawa.comunicador.core.ui.Region
 import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
@@ -106,6 +109,71 @@ class LayoutTest : UiHostTest() {
             ),
         ),
     ) { readingProblems() }
+
+    private fun item(label: String) = RegionItem("@$label", label)
+    private fun side(direction: Direction, vararg labels: String) =
+        Region(direction, labels.singleOrNull().orEmpty(), labels.map(::item))
+
+    /** Os níveis do teclado de `:communication`, com as palavras no pior caso: 20 letras. */
+    private fun keyboard(text: String, vararg regions: Region) =
+        AppUiState(AppScreen.KEYBOARD, regions.toList(), gaze = available, draft = Draft(text, spoken = false))
+
+    private val longWord = "institucionalizações" // 20 letras
+    private val longDraft = "Quero que a fisioterapeuta venha amanhã cedo, antes do almoço, para falar comigo e com a minha família"
+    private fun letters(range: CharRange) = range.map { "$it" }.toTypedArray()
+    private fun home(text: String, first: String, second: String, third: String) = keyboard(
+        text, side(Direction.LEFT, *letters('a'..'m')), side(Direction.UP, *letters('n'..'z')), side(Direction.RIGHT, first),
+        side(Direction.DOWN, "Falar", "Outras palavras", second, third, "Apagar").copy(title = "Falar e mais"),
+    )
+    private val back = side(Direction.DOWN, "Voltar")
+    private val keyboardCases = mapOf(
+        "teclado vazio" to keyboard(
+            "", side(Direction.LEFT, *letters('a'..'m')), side(Direction.UP, *letters('n'..'z')), side(Direction.RIGHT, "eu"),
+            side(Direction.DOWN, "Voltar às frases", "Outras palavras", "não", "você").copy(title = "Falar e mais"),
+        ),
+        "teclado" to home("Quero ir ao banh", "banheiro", "banho", "banheira"),
+        "teclado com palavras de 20 letras" to home("Instituciona", longWord, longWord, longWord),
+        "letras em grupos" to keyboard("Qu", side(Direction.LEFT, "a"), side(Direction.UP, *letters('b'..'h')), side(Direction.RIGHT, *letters('i'..'m')), back),
+        "duas letras" to keyboard("Qu", side(Direction.LEFT, "p"), side(Direction.UP, "q"), back),
+        "falar e mais" to keyboard("Oi", side(Direction.LEFT, "Falar"), side(Direction.UP, "Outras palavras", longWord, "banho"), side(Direction.RIGHT, "Apagar"), back),
+        "outras palavras" to keyboard("Oi", side(Direction.LEFT, longWord), side(Direction.UP, longWord, "Limpar", "instituciona"), side(Direction.RIGHT, longWord), back),
+        "limpar" to keyboard("Oi", side(Direction.LEFT, "Limpar tudo"), side(Direction.RIGHT, "Não limpar"), back),
+        "sem rosto" to home("Quero", "ir", "que", "falar").copy(gaze = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)),
+        "pede o meio, com campainha" to home("Quero ir ao banheiro", "agora", "e", "de").copy(bellHold = BellHold(0.4f)),
+        "falando" to home("Quero ir ao banheiro", "eu", "não", "você").copy(speaking = "Quero ir ao banheiro"),
+        "a voz falhou" to home("Quero ir ao banheiro", "eu", "não", "você").copy(highlightText = "Quero ir ao banheiro"),
+    )
+
+    @Test
+    fun everyLevelOfTheKeyboardIsWholeAndTouchable() = forEachCase(keyboardCases, scales = listOf(1f, 1.3f, 2f)) { readingProblems() }
+
+    /** O texto comprido: o fim dele no meio, e ele inteiro (rolando, se preciso) na faixa de cima. */
+    @Test
+    fun aLongDraftShowsItsEndInTheMiddleAndIsWholeOnTop() = forEachCase(
+        mapOf("rascunho comprido" to home(longDraft, "agora", "e", "de")), scales = listOf(1f, 1.3f, 2f),
+    ) {
+        onNodeWithContentDescription("Texto escrito: $longDraft").assertIsDisplayed()
+        val shown = onNode(hasAnyAncestor(hasTestTag(DRAFT_TAG)), useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsProperties.Text].single().text
+        if (longDraft.endsWith(shown.removePrefix("…")) && shown.length > 1) emptyList() else listOf("no meio: $shown")
+    }
+
+    @Test
+    fun theKeyboardKeepsItsSidesInPlaceAndTheMiddleUntouchable() {
+        val places = mutableMapOf<String, MutableSet<Rect>>()
+        forEachCase(keyboardCases) {
+            val problems = mutableListOf<String>()
+            val middle = onNodeWithTag(CENTER_TAG).fetchSemanticsNode().boundsInRoot
+            val left = bounds("Esquerda: ")
+            val phrases = 76 * density.density // largura do meio nas frases, em pé
+            if (middle.width <= phrases) problems += "meio estreito: ${middle.width}"
+            if (left.right > middle.left) problems += "esquerda sobre o meio"
+            onAllNodes(hasClickAction()).fetchSemanticsNodes().forEach { if (it.boundsInRoot.overlaps(middle)) problems += "toque no meio: ${it.config}" }
+            places.getOrPut("${middle.width}") { mutableSetOf() } += middle
+            problems
+        }
+        assertTrue(places.size == 2 && places.values.all { it.size == 1 }, "o meio mudou de lugar: $places")
+    }
 
     @Test
     fun everyReasonForTheGazeBeingOffFitsOnEveryScreen() {

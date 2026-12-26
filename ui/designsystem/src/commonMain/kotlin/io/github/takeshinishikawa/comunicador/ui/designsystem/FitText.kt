@@ -97,7 +97,6 @@ fun TailText(text: String, tone: Tone, modifier: Modifier = Modifier, maxSp: Int
 
 /** Abaixo disto a letra ainda se lê, mas de perto. */
 private const val EASY_DP = 16
-private const val LONGEST_PIECE = 11
 
 /** Altura em px, ou `null` se uma palavra não cabe na largura (e seria partida ao meio). */
 internal fun TextMeasurer.heightOf(text: String, style: TextStyle, sizeSp: Float, width: Int): Int? {

@@ -85,7 +85,8 @@ fun RegionCard(
                 horizontalArrangement = Arrangement.spacedBy(GAP),
             ) {
                 DirectionArrow(direction, tone, Modifier.size(16.dp))
-                if (dense) FitWord(single, tone, Modifier.weight(1f).fillMaxHeight()) else FitText(single, tone, Modifier.weight(1f).fillMaxHeight(), maxSp = 30)
+                val text = Modifier.weight(1f).fillMaxHeight()
+                if (dense) FitWord(single, tone, text) else FitText(single, tone, text, maxSp = 30)
             }
             wide -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(GAP)) {
                 Header(direction, header, tone, Modifier.width(if (header.isBlank()) 20.dp else 104.dp).fillMaxHeight())
@@ -120,7 +121,7 @@ private fun ItemGrid(items: List<RegionItem>, tone: Tone, onItem: (String) -> Un
         val density = LocalDensity.current
         val minCell = if (dense && items.all { it.label.length == 1 }) MIN_KEY else MIN_TOUCH
         val (labels, fit) = remember(items, dense, constraints, density, measurer, style) {
-            fun fit(labels: List<String>) = with(density) {
+            fun fitting(labels: List<String>) = with(density) {
                 fitGrid(
                     labels = labels,
                     width = constraints.maxWidth,
@@ -129,14 +130,14 @@ private fun ItemGrid(items: List<RegionItem>, tone: Tone, onItem: (String) -> Un
                     padding = ITEM_PADDING.roundToPx(),
                     minCell = minCell.roundToPx(),
                     sizes = fitSizes(maxSp = 24, fontScale = fontScale),
-                    columns = if (dense) items.size else 4,
+                    columns = if (dense) items.size else MAX_COLUMNS,
                     measure = { label, size, width -> measurer.heightOf(label, style, size, width) },
                 )
             }
             val whole = items.map { it.label }
-            val fit = fit(whole)
-            val broken = if (dense && !fit.fits) whole.map { breakLongWords(it, longest = 11) } else whole
-            if (broken == whole) whole to fit else broken to fit(broken)
+            val first = fitting(whole)
+            val broken = if (dense && !first.fits) whole.map { breakLongWords(it, LONGEST_PIECE) } else whole
+            if (broken == whole) whole to first else broken to fitting(broken)
         }
         val column = if (fit.fits) Modifier.fillMaxSize() else Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
         Column(column, verticalArrangement = Arrangement.spacedBy(GAP)) {
