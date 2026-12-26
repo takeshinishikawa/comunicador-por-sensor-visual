@@ -124,7 +124,9 @@ object EightWayTrial {
                 facePresent = true, openLeft = s.openness, openRight = s.openness,
                 hasBlendshapes = !s.blink.isNaN(), eyeBlinkLeft = s.blink, eyeBlinkRight = s.blink,
             )
-            return eyes.update(lid, looksDown = s.target.yFrac > 0.5f)
+            // O app só usa a regra rígida quando a leitura vai para baixo; aqui, nos alvos de baixo.
+            val down = s.target.yFrac > 0.5f
+            return eyes.update(lid, looksDown = down, mayBeDown = down)
         }
 
         companion object {
