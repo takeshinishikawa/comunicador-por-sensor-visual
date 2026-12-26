@@ -10,14 +10,15 @@ O teclado pelo olhar e a sugestão de palavras em português do Brasil (TK-164, 
   da classe e de `Letters`. Ids: `tecla:<letra>`, `@palavra:<palavra>` e os comandos do companion.
 - `WordPredictor`: um por processo, uma thread por vez. Quem liga (`:app`):
   1. `load(Dispatchers.Default)` ao abrir; até lá o teclado digita e oferece a palavra digitada;
-  2. `restore(repositório.load())`; soma ao que já foi aprendido, em qualquer ordem com o passo 1;
+  2. `restore(...)` do que `repositório.load()` devolver (`null` = não deu para ler: não grave, tente de novo na próxima fala); soma ao que já foi aprendido, em qualquer ordem com o passo 1;
   3. a cada `AppEffect.LearnPhrase`, `repositório.save(learn(texto))`; em `AppEffect.ForgetWords`, `forget()` e `clear()`;
   4. depois de cada um, a sessão troca o teclado por `keyboard.refreshed()`: os que já existem não mudam sozinhos.
 
 ## Regras
 - **O que a pessoa escreve nunca vai a log, mensagem de exceção ou `println`.** Do que ela falou ficam contagens, nunca a frase.
 - Medida que decide mudanças: `EffortTest`, seleções por palavra em `testdata/frases_teste.txt`, com o código de verdade
-  (26/12/2026: 8,06 com sugestão e 15,19 sem, contando Falar; 3,09 por letra). Piorou? Ache a causa; não suba o teto.
+  (26/12/2026: 7,97 com sugestão e 15,19 sem, contando Falar; 3,09 por letra), e `everydayWordsShowUpWithTwoLetters`, palavras de
+  cuidado entre as 4 sugestões com 2 letras (39 de 56 na frase, 37 como 1ª palavra). Piorou? Ache a causa; não suba o teto.
 - As frases de teste **não** entram no dicionário nem no complemento: o gerador recusa.
 - Palavra sensível (`s` no TSV) só é sugerida depois do 1º uso falado; digitar sempre pode.
 - Pesos do aprendizado: KDoc de `Model`.

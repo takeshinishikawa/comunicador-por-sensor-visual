@@ -8,7 +8,7 @@ import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import kotlinx.coroutines.flow.StateFlow
 
 // Contrato comum (implementação em :data; fakes em :core:testing). Thread: todos são main-safe, a implementação troca de
-// contexto. Erro: leitura que falha devolve o padrão e gravação que falha mantém o valor em memória; nada disso lança
+// contexto. Erro: leitura que falha devolve o padrão (`null` em [LearnedWordsRepository.load]) e gravação que falha mantém o valor em memória; nada disso lança
 // para a tela. CancellationException sempre se propaga.
 
 /** Frases da pessoa. [tree] já nasce com uma árvore usável, sem esperar disco. */
@@ -36,8 +36,11 @@ interface CalibrationRepository {
 
 /** O que o teclado aprendeu com a pessoa: contagens, nunca as frases. */
 interface LearnedWordsRepository {
-    /** O gravado; vazio se não há, se não dá para ler ou se está corrompido. */
-    suspend fun load(): LearnedWords
+    /**
+     * O gravado; vazio se não há nada ou se está corrompido. `null` = não deu para ler **agora**: o que a pessoa ensinou pode
+     * estar lá, então não chame [save] antes de um [load] que responda (ou de [clear]). Pode tentar de novo.
+     */
+    suspend fun load(): LearnedWords?
 
     /** Substitui tudo. */
     suspend fun save(words: LearnedWords)

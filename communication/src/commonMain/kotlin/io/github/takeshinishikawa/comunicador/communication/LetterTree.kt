@@ -1,6 +1,9 @@
 package io.github.takeshinishikawa.comunicador.communication
 
-/** Letra ou grupo de letras. As partes de um grupo ocupam ESQUERDA, CIMA e DIREITA, nesta ordem: a alfabética. */
+/**
+ * Letra ou grupo de letras. As partes de um grupo ocupam ESQUERDA, CIMA e DIREITA, nesta ordem: a alfabética. Com duas partes,
+ * ESQUERDA e DIREITA: CIMA é o lado mais ruidoso em repouso.
+ */
 internal sealed interface Letters {
     val all: String
 
