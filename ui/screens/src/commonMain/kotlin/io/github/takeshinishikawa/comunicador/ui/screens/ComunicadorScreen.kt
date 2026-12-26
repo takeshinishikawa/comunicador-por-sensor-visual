@@ -65,6 +65,8 @@ fun ComunicadorScreen(
 
     // O teclado precisa da altura toda e já mostra o texto na faixa de cima: ali o destaque não aumenta faixa nenhuma.
     val typing = state.screen == AppScreen.KEYBOARD && !noticeOpen
+    // A faixa de estado só diria que está tudo bem.
+    val calm = state.gaze == GazeAvailability.Available && state.bellHold == null
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
         val landscape = maxWidth > maxHeight
@@ -85,7 +87,7 @@ fun ComunicadorScreen(
                         NoticeStrip(toggleNotice)
                         Status(state, act, Modifier.weight(1f).fillMaxHeight())
                         if (!typing) Highlight(state.highlightText, Modifier.weight(1.4f).fillMaxHeight())
-                        PathAndStop(state, act, pathModifier = Modifier.weight(if (typing) 1.4f else 0.6f).fillMaxHeight())
+                        PathAndStop(state, act, pathModifier = Modifier.weight(if (typing && calm) 1.4f else 0.6f).fillMaxHeight())
                     }
                     content(Modifier.fillMaxWidth().weight(1f))
                 }
@@ -101,7 +103,6 @@ fun ComunicadorScreen(
                 }
                 // O texto em destaque toma o lugar da faixa quando ela só diria que está tudo bem. A altura do conjunto é a
                 // mesma com e sem faixa: perder o rosto ou começar o gesto não pode mexer os alvos.
-                val calm = state.gaze == GazeAvailability.Available && state.bellHold == null
                 val highlighted = state.highlightText != null
                 Column(
                     modifier = Modifier.fillMaxWidth().height(if (highlighted && !typing) 120.dp else 52.dp),

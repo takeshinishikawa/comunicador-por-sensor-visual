@@ -128,7 +128,11 @@ private fun Center(ask: Boolean, landscape: Boolean, modifier: Modifier, draft: 
                 if (ask) FitText("Olhe para o meio", Tone.SCREEN, place, maxSp = if (landscape) 18 else 16) else Spacer(place)
             }
             Column(Modifier.fillMaxSize()) {
-                if (draft == null) request(half.weight(1f)) else TailText(draft, Tone.SCREEN, half.weight(1f).testTag(DRAFT_TAG))
+                when {
+                    draft == null -> request(half.weight(1f))
+                    draft.isEmpty() -> Spacer(Modifier.weight(1f))
+                    else -> TailText(draft, Tone.SCREEN, half.weight(1f).testTag(DRAFT_TAG))
+                }
                 Spacer(Modifier.height(24.dp))
                 if (draft == null) Spacer(Modifier.weight(1f)) else request(half.weight(1f))
             }
