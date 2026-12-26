@@ -143,9 +143,10 @@ Erro por alvo contra onde o olho de fato olhou, mediana das previsões, 12 centr
 - **Recentrar:** cada alvo corrige os outros (todos os pares), só com mudança percebida (3° ou 4 cm).
 - **No `EyeScene`** (40 pessoas, celular 8 cm ao lado; sanidade, não evidência), erro parado / depois de mexer, em cm: hoje 0,69 / 4,98;
   mudança 1 0,73 / 0,77; mudança 3 0,69 / 0,94; as duas 0,73 / 0,99; homografia 0,71 / 5,19; homografia com a 1 0,74 / 0,78.
-- **Movimento pequeno:** no mesmo modelo (100 pessoas, conta avulsa), o de hoje fica abaixo de 4,6 cm, e a mudança 1 sem julgamento,
-  em 44% das pessoas com o celular 8 cm ao lado, 17% com 12 cm e 4% com 15 cm.
-- **Piora parada:** a pose tem ruído, e a correção o passa à leitura; 7 de 100 pessoas simuladas passam do limite de 0,1 cm só por isso.
+- **Movimento pequeno:** no mesmo modelo (100 pessoas, sementes i·7919, conta avulsa), o de hoje fica abaixo de 4,6 cm, e a mudança 1 sem julgamento,
+  em 37% das pessoas com o celular 8 cm ao lado, 13% com 12 cm e 3% com 15 cm.
+- **Piora parada:** a pose tem ruído, e a correção o passa à leitura; 13 das mesmas 100 pessoas passam do limite de 0,1 cm
+  só por isso.
 - **8 direções × olho fechado:** o `ClosedEyes` recebe um quadro com as medianas do alvo; o primeiro quadro só depende dos limites.
 
 ## Teste guiado (`GuidedOrientationProtocolTest`)

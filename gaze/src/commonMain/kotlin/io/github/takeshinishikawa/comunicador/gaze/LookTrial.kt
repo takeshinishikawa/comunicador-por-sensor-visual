@@ -71,7 +71,10 @@ data class HeadChange(val horizontalDegrees: Float, val verticalDegrees: Float, 
     }
 }
 
-/** O que a etapa do celular andando mostrou. [measured] `false` = a mudança 1 fica "não medida". */
+/**
+ * O que a etapa do celular andando mostrou. [measured] `false` = a mudança 1 fica "não medida": faltou movimento, ou a pose de
+ * algum dos 9 pontos.
+ */
 data class HeadEffectReport(
     val measured: Boolean,
     val frames: Int,
@@ -148,7 +151,9 @@ object LookTrial {
         private val fixedPoint: GridTarget,
     ) {
         private val neutral = HeadAngles.medianOf(calibration)
-        private val effect = motion?.effect()?.takeIf { neutral != null }
+
+        /** `null` também se algum dos 9 pontos não puder ser corrigido: sem eles não há modelo com a mudança 1. */
+        private val effect = motion?.effect()?.takeIf { neutral != null && corrected(calibration, it) != null }
         private val toStill = change(calibration, still)
         private val toMoved = change(calibration, moved)
 

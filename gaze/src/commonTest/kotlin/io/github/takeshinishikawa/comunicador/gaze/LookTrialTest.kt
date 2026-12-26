@@ -53,6 +53,17 @@ class LookTrialTest {
         near(0.741f, r.tremorVerticalCm, 0.002f)
     }
 
+    /** Quem vira um pouco a cabeça para cada um dos 9 pontos: os modelos com a mudança 1 são ajustados na íris já corrigida. */
+    @Test
+    fun aHeadThatFollowsTheNinePointsDoesNotSpoilTheModel() {
+        val following = GridLayouts.ninePoints().map { eye.sample(it, yaw = 6 * (it.xFrac - 0.5f) / 0.8f, pitch = -6 * (it.yFrac - 0.5f) / 0.8f) }
+        val r = evaluate(calibration = following)
+        for ((m, limit) in listOf(LookModel.HEAD to 0.15f, LookModel.HOMOGRAPHY_HEAD to 0.02f)) {
+            val score = r.models.getValue(m)
+            assertTrue(score.still.meanErrorCm < limit && score.moved.meanErrorCm < limit, "$m: ${score.still} ${score.moved}")
+        }
+    }
+
     /** Ponto fixo com o celular andando: antes erra pelo movimento; depois, aprendido na outra metade, quase nada. */
     @Test
     fun errorWhileMovingIsMeasuredOnFramesTheEffectDidNotLearnFrom() {
@@ -124,6 +135,22 @@ class LookTrialTest {
         near(4f, assertNotNull(farther.stillToMoved).distanceCm, 1e-3f)
     }
 
+    /** A mudança conta desde os 9 pontos, que é o que o app conhece; a deriva até os alvos parados não a esconde nem a inventa. */
+    @Test
+    fun theMoveIsPerceivedAgainstTheNinePointsNotTheStillTargets() {
+        fun run(yaw: Float) = evaluate(still = stillTargets().map { eye.sample(it, yaw = 2f) }, moved = GRID_3X4_CENTERS.map { eye.sample(it, yaw = yaw) })
+        val drifted = run(4f) // 4° dos 9 pontos, 2° dos parados
+        near(4f, assertNotNull(drifted.calibrationToMoved).horizontalDegrees, 1e-3f)
+        near(2f, assertNotNull(drifted.stillToMoved).horizontalDegrees, 1e-3f)
+        assertTrue(drifted.models.getValue(LookModel.TODAY).moved.meanErrorCm > 1f)
+        assertTrue(drifted.models.getValue(LookModel.RECENTER).moved.meanErrorCm < 0.15f)
+        assertEquals(Verdict.PASSED, drifted.verdicts[LookChange.RECENTER])
+
+        val back = run(-1.5f) // 1,5° dos 9 pontos, 3,5° dos parados
+        assertEquals(back.models.getValue(LookModel.TODAY).moved.meanErrorCm, back.models.getValue(LookModel.RECENTER).moved.meanErrorCm)
+        assertEquals(Verdict.SMALL_MOVEMENT, back.verdicts[LookChange.RECENTER])
+    }
+
     @Test
     fun axisReadingSplitsBiasGainAndSpread() {
         // Quem olha só 80% do caminho em x, a partir do centro, e 0,5 cm abaixo.
@@ -158,6 +185,13 @@ class LookTrialTest {
         assertEquals(12, oneMissing.models.getValue(LookModel.TODAY).moved.measured)
         assertEquals(11, oneMissing.models.getValue(LookModel.HEAD).moved.measured)
         assertEquals(11, assertNotNull(oneMissing.models.getValue(LookModel.HEAD).moved.versus).targets)
+
+        // Um dos 9 pontos sem pose: não há modelo com a mudança 1, e o relatório diz o mesmo que o veredito.
+        val hole = evaluate(calibration = GridLayouts.ninePoints().mapIndexed { i, t -> eye.sample(t, pose = i != 4) })
+        assertFalse(hole.head.measured)
+        assertEquals(0, hole.models.getValue(LookModel.HEAD).still.measured)
+        assertEquals(Verdict.NOT_MEASURED, hole.verdicts[LookChange.HEAD])
+        assertEquals(24, hole.models.getValue(LookModel.TODAY).still.measured)
 
         val none = evaluate(
             calibration = GridLayouts.ninePoints().map { eye.sample(it, pose = false) },
