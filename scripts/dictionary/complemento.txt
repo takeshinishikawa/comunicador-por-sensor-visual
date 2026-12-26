@@ -1,0 +1,47 @@
+# Palavras do dia a dia de quem usa o app (corpo, dor, cuidados, higiene, comida, família, sentimentos, casa, conversa).
+# Escritas do zero para este projeto (MIT). O número é quanto somar à contagem do corpus: 3 = todo dia, 2 = comum, 1 = existe.
+[3]
+eu você não sim quero preciso estou obrigado obrigada por favor ajuda dor doendo dói água banheiro remédio cama travesseiro frio calor
+sede fome cansado cansada sono dormir comer beber agora depois hoje amanhã aqui bem mal melhor pior gente muito pouco mais menos
+mãe pai filho filha filhos marido esposa irmão irmã casa médico médica enfermeira cuidadora televisão celular música luz porta janela
+amo saudade feliz triste medo oi tchau tá está pra vou vai quer pode posso tenho tem gosto fala falar fazer ver ouvir sair ficar voltar
+virar mudar posição braço perna mão pé cabeça costas barriga pescoço boca olho olhos nariz garganta banho dia noite tarde manhã isso
+[2]
+abraço beijo desculpa desculpe licença bom boa oxigênio máscara aspiração aspirar secreção sonda respirador respirar fralda trocar troca
+lençol cobertor coberta ventilador ar-condicionado cadeira rodas almofada roupa camisa calça meia chinelo óculos fone
+peito ombro ombros joelho dedo dedos unha pele cabelo barba dente dentes língua ouvido orelha rosto testa queixo coluna quadril nádegas
+bumbum estômago coração pulmão cotovelo pulso tornozelo calcanhar
+coceira coçar cãibra enjoo náusea tontura tonto tonta febre tosse engasgado engasgada engasgar queimando ardendo apertado apertada
+formigamento dormente inchado inchada pressão ferida sangue vômito vomitar cólica azia
+fisioterapia fisioterapeuta fonoaudióloga fono enfermeiro cuidador doutor doutora hospital consulta exame injeção curativo comprimido
+receita farmácia ambulância pomada seringa
+café leite suco pão arroz feijão carne frango peixe ovo sopa fruta banana maçã laranja bolo chocolate sorvete queijo açúcar sal salada
+almoço jantar lanche gelatina iogurte mingau papinha tempero gelado quente morno gostoso gostosa canudo copo colher prato
+xixi cocô urinar evacuar escovar lavar limpar limpa limpo sujo suja molhado molhada seco seca enxugar toalha sabonete papel pente pentear hidratante
+avó avô vó vô neto neta netos tio tia primo prima sobrinho sobrinha cunhado cunhada sogra sogro namorado namorada amigo amiga amigos família
+bebê criança crianças visita vizinho vizinha cachorro gato
+alegre bravo brava chateado chateada irritado irritada nervoso nervosa ansioso ansiosa preocupado preocupada sozinho sozinha calmo calma
+confortável desconfortável incomodando incomoda entediado entediada confuso confusa orgulhoso orgulhosa vergonha raiva carinho paciência
+ligar liga desligar desliga apagar apaga acender acende abrir abre fechar fecha aumentar aumenta diminuir diminui baixar abaixar levantar
+levanta deitar deita sentar senta puxar puxa empurrar empurra tirar tira colocar coloca botar bota segurar segura esperar espera parar para
+chamar chama avisar avisa perguntar pergunta repetir repete escrever ler entender entendi entendeu esqueci esqueceu lembrar lembra conversar
+descansar acordar acorda passear brincar assistir jogar rezar chorar rir sorrir pensar pensando sentir sinto sentindo mexer mexe
+filme novela jogo futebol notícia notícias rádio livro foto fotos vídeo mensagem áudio internet senha carregador bateria controle remoto
+volume canal tela relógio horas minuto minutos semana mês ano ontem cedo logo devagar rápido rápida forte fraco fraca
+quarto sala cozinha varanda quintal rua sol chuva carro igreja escola trabalho dinheiro conta contas banco compra comprar pagar
+esquerda direita cima baixo lado frente atrás dentro fora perto longe alto alta
+quem quando onde como porque quê qual quanto quantos cadê né tô ok então também já ainda sempre nunca talvez nada tudo algo alguém ninguém
+errado errada certo certa verdade mentira problema importante urgente difícil fácil legal bonito bonita
+segunda terça quarta quinta sexta sábado domingo feriado aniversário natal páscoa
+[1]
+traqueostomia traqueo gastrostomia cateter soro alergia diabetes convulsão espasmo escara assadura constipação diarreia prisão ventre
+cirurgia anestesia psicóloga psicólogo nutricionista neurologista terapeuta terapia tratamento diagnóstico
+esclerose lateral amiotrófica derrame paralisia
+maca guincho elevador andador bengala prancha aparelho calibrar calibração câmera teclado aplicativo
+batata cenoura abóbora purê macarrão molho farinha aveia mamão manga melancia abacate morango uva limão abacaxi vitamina espessante
+chá refrigerante cerveja vinho pipoca biscoito bolacha manteiga requeijão geleia mel tapioca pudim brigadeiro
+desodorante perfume creme xampu condicionador escova pasta cortar unhas barbear lâmina absorvente cueca calcinha sutiã pijama bermuda vestido
+blusa casaco cinto sapato boné
+padre pastor missa oração deus jesus
+advogado documento assinatura assinar testamento
+vagina pênis seios ânus menstruação sexo
