@@ -13,7 +13,7 @@ interface Keyboard {
 
     /**
      * [text] já foi comunicado: a fala terminou, falhou (vale o texto em destaque) ou foi parada. Falar repete, Apagar volta a
-     * editar e escolher letra ou palavra começa texto novo.
+     * editar e escolher letra ou palavra começa texto novo. Aqui, como com o texto vazio, dá para voltar às frases ([KeyCommand.Leave]).
      */
     val spoken: Boolean
 
@@ -49,6 +49,6 @@ sealed interface KeyCommand {
     /** Falar [text], que é o [Keyboard.text] do teclado do mesmo [KeyStep]. */
     data class Speak(val text: String) : KeyCommand
 
-    /** Voltar às frases. */
+    /** Voltar às frases; o texto fica como está. */
     data object Leave : KeyCommand
 }

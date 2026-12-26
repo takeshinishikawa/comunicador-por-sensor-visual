@@ -19,6 +19,8 @@ O teclado pelo olhar e a sugestão de palavras em português do Brasil (TK-164, 
 - Medida que decide mudanças: `EffortTest`, seleções por palavra em `testdata/frases_teste.txt`, com o código de verdade
   (26/12/2026: 7,96 com sugestão e 15,19 sem, contando Falar; 3,09 por letra), e `everydayWordsShowUpWithTwoLetters`, palavras de
   cuidado entre as 4 sugestões com 2 letras (39 de 56 na frase, 37 como 1ª palavra). Piorou? Ache a causa; não suba o teto.
+- Com o texto já falado, "Falar e mais" troca Outras palavras por Voltar às frases (2 seleções). Custo na 1ª palavra do texto seguinte, medido no
+  mesmo teste: 8,20 com o teclado vazio, 8,26 depois da fala (teto: +0,3).
 - As frases de teste **não** entram no dicionário nem no complemento: o gerador recusa.
 - Palavra sensível (`s` no TSV) só é sugerida depois do 1º uso falado; digitar sempre pode.
 - Pesos do aprendizado: KDoc de `Model`.

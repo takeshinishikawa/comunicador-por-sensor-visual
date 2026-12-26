@@ -11,7 +11,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
  * [Keyboard] mínimo, com as mesmas posições de comando do de verdade e um só nível por lado:
  * - inicial: ESQUERDA abre `a b`; CIMA abre `n o`; DIREITA escreve a palavra "[word]"; BAIXO abre os comandos;
  * - letras: ESQUERDA e CIMA escrevem e voltam ao início; BAIXO volta;
- * - comandos: ESQUERDA fala (ou sai, sem texto); DIREITA apaga o último caractere (só com texto); BAIXO volta.
+ * - comandos: ESQUERDA fala (ou sai, sem texto); CIMA sai, só com o texto já falado; DIREITA apaga o último caractere (só com texto); BAIXO volta.
  *
  * O texto é o que foi escolhido, sem espaço entre palavras nem maiúscula. @property refreshes quantas vezes [refreshed] rodou.
  */
@@ -49,7 +49,7 @@ data class FakeKeyboard(
         itemId == ITEM_WORD -> write(word)
         itemId == ITEM_BACK -> KeyStep(back())
         itemId == ITEM_SPEAK && text.isNotEmpty() -> KeyStep(root(), KeyCommand.Speak(text))
-        itemId == ITEM_LEAVE && text.isEmpty() -> KeyStep(root(), KeyCommand.Leave)
+        itemId == ITEM_LEAVE && (text.isEmpty() || spoken) -> KeyStep(root(), KeyCommand.Leave)
         itemId == ITEM_DELETE && text.isNotEmpty() -> KeyStep(copy(text = text.dropLast(1), spoken = false, level = Level.HOME))
         itemId.startsWith(KEY) && itemId.removePrefix(KEY) in listOf("a", "b", "n", "o") -> write(itemId.removePrefix(KEY))
         else -> null
@@ -64,7 +64,11 @@ data class FakeKeyboard(
 
     private fun commands(): List<Triple<Direction, String, String>> =
         if (text.isEmpty()) listOf(Triple(Direction.LEFT, ITEM_LEAVE, "Voltar às frases"))
-        else listOf(Triple(Direction.LEFT, ITEM_SPEAK, "Falar"), Triple(Direction.RIGHT, ITEM_DELETE, "Apagar"))
+        else listOfNotNull(
+            Triple(Direction.LEFT, ITEM_SPEAK, "Falar"),
+            Triple(Direction.UP, ITEM_LEAVE, "Voltar às frases").takeIf { spoken },
+            Triple(Direction.RIGHT, ITEM_DELETE, "Apagar"),
+        )
 
     private fun keys(letters: String) = letters.map { RegionItem("$KEY$it", "$it") }
 
