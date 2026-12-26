@@ -67,6 +67,7 @@ dependencies {
     implementation(project(":g2p"))
     implementation(project(":safety"))
     implementation(project(":data"))
+    implementation(project(":communication"))
     implementation(project(":ui:designsystem"))
     implementation(project(":ui:screens"))
 

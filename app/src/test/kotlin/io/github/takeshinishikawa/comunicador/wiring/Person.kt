@@ -9,10 +9,12 @@ import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import io.github.takeshinishikawa.comunicador.core.port.BellPort
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
 import io.github.takeshinishikawa.comunicador.core.port.Clock
+import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.core.port.SettingsRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakeBell
+import io.github.takeshinishikawa.comunicador.core.testing.FakeLearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakePhraseRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakeSettingsRepository
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
@@ -33,6 +35,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 
 /** Câmera de mentira a ~30 fps, em tempo virtual: a pessoa olha para [look]. Conta coletas = Landmarkers vivos. */
 class FakeCamera(private val clock: Clock) : CameraPort {
@@ -180,6 +183,8 @@ class AppRig(
     phrases: PhraseRepository = FakePhraseRepository(),
     val bell: FakeBell = FakeBell(),
     bellPort: BellPort = bell,
+    val words: LearnedWordsRepository = FakeLearnedWordsRepository(),
+    background: CoroutineContext? = null,
 ) {
     val clock = Clock { (1_000_000L + test.testScheduler.currentTime) * 1_000_000L }
     val camera = FakeCamera(clock)
@@ -192,7 +197,7 @@ class AppRig(
     val scope = CoroutineScope(
         SupervisorJob() + StandardTestDispatcher(test.testScheduler) + CoroutineExceptionHandler { _, e -> uncaught += e },
     )
-    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log)
+    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log, words, background ?: StandardTestDispatcher(test.testScheduler))
     val state: AppUiState get() = app.state.value
 
     fun open(permission: Boolean = true) {
@@ -231,9 +236,12 @@ fun appTest(
     settings: SettingsRepository = FakeSettingsRepository(),
     bell: FakeBell = FakeBell(),
     bellPort: BellPort = bell,
+    words: LearnedWordsRepository = FakeLearnedWordsRepository(),
+    background: CoroutineContext? = null,
+    phrases: PhraseRepository = FakePhraseRepository(),
     body: suspend AppRig.() -> Unit,
 ) = runTest {
-    val rig = AppRig(this, disk, settings, bell = bell, bellPort = bellPort)
+    val rig = AppRig(this, disk, settings, phrases, bell, bellPort, words, background)
     try {
         rig.body()
     } finally {

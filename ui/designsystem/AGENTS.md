@@ -7,6 +7,7 @@ Tema e peças reutilizáveis das telas:
 - `ComunicadorTheme` (escuro, letras em sp) e `Tone`: as únicas combinações de cor com texto. Cor nova = entrada nova em `Tone`, que os testes conferem.
 - `GazeTarget` (alvo que enche), `RegionCard` (um lado da tela, com itens tocáveis um a um), `BellButton`, `BarButton`, `StatusStrip` + `statusLine` (estado do olhar e o que fazer).
 - `FitText`: texto inteiro na maior letra que cabe, sem partir palavra; se não couber na menor, rola. `modifier` precisa limitar largura e altura.
+- Só do teclado: `RegionCard(dense = true)` (letras com `MIN_KEY` = 36 dp em vez de 48, palavra longa partida com hífen) e `TailText` (o fim do texto).
 - Contas sem Compose, testadas em `commonTest`: contraste (`Tone.kt`), ajuste da letra (`Fit.kt`), alternâncias (`SteadyFill.kt`), textos (`StatusLine.kt`).
 
 ## Regras

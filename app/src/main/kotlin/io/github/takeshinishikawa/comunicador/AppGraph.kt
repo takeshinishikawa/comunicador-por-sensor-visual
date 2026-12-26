@@ -14,6 +14,7 @@ import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.data.DefaultPhraseRepository
 import io.github.takeshinishikawa.comunicador.data.StoredBellSession
 import io.github.takeshinishikawa.comunicador.data.StoredCalibrationRepository
+import io.github.takeshinishikawa.comunicador.data.StoredLearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.data.StoredSettingsRepository
 import io.github.takeshinishikawa.comunicador.data.openKeyValueStore
 import io.github.takeshinishikawa.comunicador.safety.androidBell
@@ -59,6 +60,8 @@ class AppGraph(context: Context) {
         clock = clock,
         scope = scope,
         log = log,
+        learnedWords = StoredLearnedWordsRepository(store),
+        background = Dispatchers.Default,
     )
 
     init {

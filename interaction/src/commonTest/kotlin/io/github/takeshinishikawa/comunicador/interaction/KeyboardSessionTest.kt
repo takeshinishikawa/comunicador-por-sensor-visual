@@ -119,10 +119,13 @@ class KeyboardSessionTest {
         )
         trips.forEach { (name, trip) ->
             val d = writing()
+            d.touch(UiAction.SelectRegion(LEFT))
             trip(d)
-            d.touch(UiAction.OpenKeyboard)
+            if (d.state.screen != AppScreen.KEYBOARD) {
+                d.touch(UiAction.OpenKeyboard)
+                assertEquals(4, d.state.regions.size, "$name: na tela inicial")
+            }
             assertEquals("ab", d.text, name)
-            assertTrue(d.session.state.regions.any { it.direction == RIGHT }, "$name: na tela inicial")
         }
         // Pausa e calibração (é também o que um giro da tela provoca) devolvem a pessoa ao teclado, sem procurar "Escrever".
         val back = mapOf<String, (SessionDriver) -> Unit>(
