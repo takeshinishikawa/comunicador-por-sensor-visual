@@ -1,0 +1,12 @@
+# Formas de Portugal (palavra ou grafia) que não entram no dicionário. Frase do corpus com uma delas é descartada inteira.
+autocarro autocarros comboio comboios telemóvel telemóveis facto factos equipa equipas connosco convosco rapariga raparigas
+pequeno-almoço frigorífico frigoríficos utilizador utilizadores utente utentes controlo registo registos 
+directo directa direcção acção acções actual actualmente óptimo óptima objecto objectos projecto projectos secção receção perceção
+conceção deceção húmido húmida húmidos ecrã ecrãs miúdo miúda miúdos boleia 
+económico económica económicos académico académica electrónico electrónica cómodo anónimo sinónimo fenómeno fenómenos género géneros
+génio ténis ónus bónus abdómen prémio prémios matrimónio património demónio António ingénuo polémica polémico tónico
+quilómetro-hora cêntimos cêntimo camião camiões autoclismo sanita peúgas chávena sumo fato-de-banho casa-de-banho planear
+bebé bebés guiché puré croché vós vosso vossa vossos vossas estais tendes sois
+és estás tens queres podes vais sabes fazes dizes vês dás ficas gostas precisas pensas achas comeste foste fizeste disseste tiveste
+viste estiveste quiseste pudeste vieste tinhas estavas ias fazias querias podias devias irás serás terás estarás
+ 
