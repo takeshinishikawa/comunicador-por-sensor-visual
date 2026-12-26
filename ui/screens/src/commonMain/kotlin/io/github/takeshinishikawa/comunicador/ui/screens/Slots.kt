@@ -25,7 +25,7 @@ internal data class Slot(
 
 /** Regiões da tela; vazio = tela sem regiões (calibração e ritmo). */
 internal fun slotsFor(state: AppUiState): List<Slot> = when (state.screen) {
-    AppScreen.PHRASES -> phraseSlots(state)
+    AppScreen.PHRASES, AppScreen.KEYBOARD -> phraseSlots(state)
     AppScreen.QUICK_PANEL -> quickPanelSlots(state.settings.yesNo)
     AppScreen.PAUSE -> pauseSlots()
     AppScreen.CALIBRATION, AppScreen.PACE -> emptyList()
@@ -97,7 +97,7 @@ private fun opposite(direction: Direction): Direction = when (direction) {
 internal fun barActions(screen: AppScreen): List<Pair<String, UiAction>> = when (screen) {
     AppScreen.PHRASES -> listOf("Sim ou não" to UiAction.OpenQuickPanel, "Pausa" to UiAction.Pause, "Ritmo" to UiAction.OpenPace)
     AppScreen.QUICK_PANEL -> listOf("Ritmo" to UiAction.OpenPace)
-    AppScreen.PAUSE -> emptyList()
+    AppScreen.PAUSE, AppScreen.KEYBOARD -> emptyList()
     AppScreen.PACE -> listOf("Voltar às frases" to UiAction.Back)
     AppScreen.CALIBRATION -> listOf("Cancelar" to UiAction.CancelCalibration)
 }

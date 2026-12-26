@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.core.port
 
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
+import io.github.takeshinishikawa.comunicador.core.model.LearnedWords
 import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
 import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import kotlinx.coroutines.flow.StateFlow
@@ -31,4 +32,14 @@ interface CalibrationRepository {
     /** Substitui a da mesma [key]. */
     suspend fun save(key: CalibrationKey, value: StoredCalibration)
     suspend fun clearAll()
+}
+
+/** O que o teclado aprendeu com a pessoa: contagens, nunca as frases. */
+interface LearnedWordsRepository {
+    /** O gravado; vazio se não há, se não dá para ler ou se está corrompido. */
+    suspend fun load(): LearnedWords
+
+    /** Substitui tudo. */
+    suspend fun save(words: LearnedWords)
+    suspend fun clear()
 }

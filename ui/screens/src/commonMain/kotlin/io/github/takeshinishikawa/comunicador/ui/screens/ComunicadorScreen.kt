@@ -127,7 +127,7 @@ private fun Content(
     when (state.screen) {
         AppScreen.CALIBRATION -> CalibrationContent(state.calibration, onAction, modifier)
         AppScreen.PACE -> PaceContent(state.settings, versionLabel, measurement, onAction, modifier)
-        AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
+        AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
             slots = remember(state.screen, state.regions, state.breadcrumb, state.settings, state.bell) { slotsFor(state) },
             progress = state.progress,
             askCenter = state.gaze == GazeAvailability.Available && !state.progress.armed && state.bellHold == null,

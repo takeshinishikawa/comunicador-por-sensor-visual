@@ -2,10 +2,12 @@ package io.github.takeshinishikawa.comunicador.core.testing
 
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
+import io.github.takeshinishikawa.comunicador.core.model.LearnedWords
 import io.github.takeshinishikawa.comunicador.core.model.PhraseNode
 import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
 import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
+import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
 import io.github.takeshinishikawa.comunicador.core.port.SettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,4 +62,23 @@ class FakeCalibrationRepository : CalibrationRepository {
     }
 
     override suspend fun clearAll(): Unit = stored.clear()
+}
+
+/** [LearnedWordsRepository] em memória. Com [unreadable], `load` devolve vazio, como a implementação com texto corrompido. */
+class FakeLearnedWordsRepository(var stored: LearnedWords = LearnedWords()) : LearnedWordsRepository {
+    var unreadable: Boolean = false
+
+    /** Quantas vezes gravou. */
+    var saves: Int = 0
+
+    override suspend fun load(): LearnedWords = if (unreadable) LearnedWords() else stored
+
+    override suspend fun save(words: LearnedWords) {
+        saves++
+        stored = words
+    }
+
+    override suspend fun clear() {
+        stored = LearnedWords()
+    }
 }

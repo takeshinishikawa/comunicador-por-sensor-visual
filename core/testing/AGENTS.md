@@ -20,6 +20,7 @@ seja de teste (fora de `:tools:*`) declarar `project(":core:testing")`, se um m�
   `tsNanos` (tempo virtual do `runTest`, sem erro acumulado); `failAtEnd` simula falha da câmera.
 - `FakeSpeechEngine(firstAudioMillis, totalMillis)` — `SpeechSynthesizer` com latência e `failNext(code)`; grava `spoken`.
 - `FakePhraseRepository` (árvore `SAMPLE`), `FakeSettingsRepository` (`saved`), `FakeCalibrationRepository` (`stored`, `unreadable`),
+  `FakeLearnedWordsRepository` (`stored`, `unreadable`, `saves`), `FakeKeyboard` (`Keyboard` de um nível por lado; é o valor, sem estado escondido),
   `FakeBell` (`rings`; sem repetição nem teto), `FakeBellSessionStore` — em memória; o fluxo é `MutableStateFlow`, o teste escreve nele.
 - `Ffs` — formato `.ffs` v2 (a v1 não tinha `faceX`/`faceY` e é recusada): `#ffs 2`, `#columns a,b,…` (ordem livre, conjunto exato `Ffs.COLUMNS`), comentários `#`,
   uma linha por quadro separada por vírgula. `write`/`writeToString`/`read`; erro = `FfsFormatException` (versão

@@ -21,6 +21,10 @@ sealed interface AppEffect {
         }
     }
     data class SaveSettings(val settings: AppSettings) : AppEffect
+
+    /** Aprende as palavras de [text], escrito no teclado e falado até o fim. Sai uma vez por texto: repetir a fala não conta. */
+    data class LearnPhrase(val text: String) : AppEffect
+    data object ForgetWords : AppEffect
 }
 
 /** Aviso sonoro à pessoa (voz ou som curto); o texto e o som são de quem executa. */

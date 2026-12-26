@@ -5,10 +5,11 @@ package io.github.takeshinishikawa.comunicador.core.model
  *
  * @property id estável e único na árvore (conferido em [PhraseTree]); é o que a tela devolve ao selecionar.
  * @property label texto na tela.
- * @property spoken texto falado; obrigatório na folha.
+ * @property spoken texto falado; obrigatório na folha, menos na que abre o teclado.
  * @property alertCaregiver além de falar, toca o som de chamada (ex.: "Algo errado").
  * @property ringsBell além de falar, começa a campainha, que repete até alguém silenciar ("Chamar ajuda"). Dispensa o som de
  *   [alertCaregiver].
+ * @property opensKeyboard folha que não fala: abre o teclado ("Escrever").
  */
 data class PhraseNode(
     val id: String,
@@ -17,6 +18,7 @@ data class PhraseNode(
     val children: List<PhraseNode> = emptyList(),
     val alertCaregiver: Boolean = false,
     val ringsBell: Boolean = false,
+    val opensKeyboard: Boolean = false,
 ) {
     val isLeaf: Boolean get() = children.isEmpty()
 
@@ -25,7 +27,8 @@ data class PhraseNode(
         require(id.isNotBlank()) { "id vazio" }
         require(label.isNotBlank()) { "label vazio em $id" }
         require(spoken == null || spoken.isNotBlank()) { "spoken em branco em $id" }
-        require(children.isNotEmpty() || spoken != null) { "folha $id sem spoken" }
+        require(children.isNotEmpty() || spoken != null || opensKeyboard) { "folha $id sem spoken" }
+        require(!opensKeyboard || (children.isEmpty() && spoken == null)) { "$id abre o teclado: não fala nem agrupa" }
         require(children.size <= MAX_CHILDREN) { "$id tem ${children.size} filhos (máximo $MAX_CHILDREN)" }
     }
 

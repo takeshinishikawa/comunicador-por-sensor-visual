@@ -376,6 +376,7 @@ class AppController(
                 publishCalibration()
             }
             is AppEffect.SaveSettings -> save(effect.settings)
+            is AppEffect.LearnPhrase, AppEffect.ForgetWords -> Unit // TK-169
         }
     }
 

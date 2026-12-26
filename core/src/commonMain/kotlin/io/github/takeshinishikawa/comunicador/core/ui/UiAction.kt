@@ -28,6 +28,10 @@ sealed interface UiAction {
     data class UpdateSettings(val settings: AppSettings) : UiAction
     data object StartCalibration : UiAction
     data object CancelCalibration : UiAction
+    data object OpenKeyboard : UiAction
+
+    /** Apaga o que o teclado aprendeu; quem chama já confirmou. Frases e ajustes ficam. */
+    data object ForgetWords : UiAction
 
     /** Refaz só um alvo da calibração ([Direction.CENTER] inclusive). */
     data class RedoTarget(val direction: Direction) : UiAction {
