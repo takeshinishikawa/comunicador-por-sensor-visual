@@ -645,6 +645,25 @@ class AppControllerTest {
         }
     }
 
+    /** TK-224, pela ligação de verdade: fechar os olhos (a íris lida desce, um sinal só denuncia) não fala; o "Não" depois, sim. */
+    @Test
+    fun closingTheEyesSaysNothingAndNoStillWorksAfterwards() = appTest {
+        open()
+        calibrate()
+        app.act(UiAction.OpenQuickPanel)
+        for (eyes in listOf(0.02f to 0.9f, 0.3f to 0.6f, 0.1f to 0.05f)) {
+            look(Direction.CENTER, 1_500)
+            val before = voice.texts.size
+            camera.shut = eyes
+            look(Direction.DOWN, 5_000)
+            camera.shut = null
+            assertEquals(before, voice.texts.size, "$eyes: ${voice.texts}")
+            look(Direction.CENTER, 1_500)
+            look(Direction.DOWN, 1_600)
+            assertEquals(listOf("Não"), voice.texts.drop(before), "$eyes")
+        }
+    }
+
     // Medição de teste
 
     /** A medição de um minuto descansando em 0,4 do extremo, no sim ou não. */

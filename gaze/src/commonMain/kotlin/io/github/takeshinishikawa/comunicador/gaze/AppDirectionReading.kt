@@ -11,15 +11,22 @@ import io.github.takeshinishikawa.comunicador.core.model.Direction
  * do "sim") e em +0,31 na íris. A compensação prevê demais para a íris (+1,11) e a piorou. Acertos: íris sem compensação
  * 43 de 48, blendshapes com compensação 41 de 48; no teste guiado, 59 de 60 nas duas. A compensação sai inteira porque foi
  * essa a leitura medida; na horizontal não há prova a favor nem contra.
+ *
+ * **Olho fechado na dúvida** ([ClosedEyes]): no A56, em 26/12/2026, fechar os olhos falou "Não". Um "Não" falso é pior que um
+ * silêncio.
  */
 object AppDirectionReading {
     val VARIANT: SignalVariant = SignalVariant.IRIS_ONLY
+    private val CLOSED_EYES = ClosedEyesParams()
 
     /** @param restCorrection desconta o descanso torto ([RestCenteringParams]); no app, só pelo interruptor de teste. */
     fun config(restCorrection: Boolean = false): CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(
         enter = 0.5f,
         exit = 0.3f,
         poseCompensation = false,
+        closedEyes = CLOSED_EYES,
+        // Este critério vê a piscada inteira, com as rampas: com os 300 ms padrão, a de 400 ms apagaria a direção e atrasaria a campainha.
+        filterFreezeMaxMillis = CLOSED_EYES.longMillis,
         restCentering = if (restCorrection) RestCenteringParams() else null,
     )
 

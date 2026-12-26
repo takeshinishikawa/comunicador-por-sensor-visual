@@ -44,6 +44,9 @@ import kotlin.math.abs
  *   vertical ([RestCentering]); só enfraquece o sinal. Atravessa piscada e perda curta de rosto; ausência longa
  *   ([RestCenteringParams.forgetMillis]) e [reset] o apagam.
  *
+ * - **Olho fechado na dúvida, opcional (TK-224), desligado por padrão:** [Config.closedEyes] troca o critério de cima pelo de
+ *   [ClosedEyes], em que um sinal só basta e um fechamento longo pede prova de olho aberto.
+ *
  * Fora deste recorte: modos 2/3 e só vertical.
  * Uma thread por vez; sem alocação além do [GazeSample] devolvido.
  */
@@ -82,6 +85,8 @@ class CalibratedDirectionEstimator(
         val poseParams: PoseCompensationParams = PoseCompensationParams(),
         /** Refaz o centro vertical com o olhar em repouso; `null` = saída idêntica à sem isto. */
         val restCentering: RestCenteringParams? = null,
+        /** Olho fechado na dúvida, pelo BAIXO calibrado; `null` = só [closure], saída idêntica à sem isto. */
+        val closedEyes: ClosedEyesParams? = null,
     ) {
         init {
             require(enter > 0f && exit in 0f..enter) { "exit deve ficar entre 0 e enter (> 0)" }
@@ -128,6 +133,7 @@ class CalibratedDirectionEstimator(
     private val rest: RestCentering? = config.restCentering?.let(::RestCentering)
     private val restForgetNanos = (config.restCentering?.forgetMillis ?: 0L) * 1_000_000L
     private var lastRestNanos = NONE
+    private val closedEyes: ClosedEyes? = config.closedEyes?.let { ClosedEyes(calibration, it, config.closure) }
     private val freezeMaxNanos = config.filterFreezeMaxMillis * 1_000_000L
 
     // Congelamento na piscada: tempo real do último quadro filtrado, intervalo típico entre quadros e o quanto o tempo
@@ -181,6 +187,7 @@ class CalibratedDirectionEstimator(
         lastNormalizedVertical = Float.NaN
         lastVerticalFromCalibration = Float.NaN
         lastEyesClosed = false
+        closedEyes?.reset()
         rest?.reset()
         lastRestNanos = NONE
         resetFilters()
@@ -197,14 +204,16 @@ class CalibratedDirectionEstimator(
         val v = DirectionSignals.vertical(f, variant)
         lastRawHorizontal = h
         lastRawVertical = v
-        val closed = DirectionSignals.eyesClosed(f, config.closure, neutralOpenness, neutralBlink)
-        lastEyesClosed = closed
+        val plainClosed = closedEyes == null && DirectionSignals.eyesClosed(f, config.closure, neutralOpenness, neutralBlink)
+        lastEyesClosed = plainClosed
         val c = cal ?: return unknown(f)
         var hRaw = c.horizontal.normalize(h - (pose?.shiftHorizontal ?: 0f), minSpanH)
         var vRaw = c.vertical.normalize(v - (pose?.shiftVertical ?: 0f), minSpanV)
         lastNormalizedHorizontal = hRaw
         lastNormalizedVertical = rest?.correct(vRaw) ?: vRaw
         lastVerticalFromCalibration = vRaw
+        val closed = closedEyes?.update(f, looksDown = !(vRaw > -config.enter)) ?: plainClosed
+        lastEyesClosed = closed
         if (closed) {
             freeze()
             return GazeSample(f.tsNanos, Direction.UNKNOWN, 0f, f.qualityFlags)

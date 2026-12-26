@@ -87,6 +87,75 @@ Descanso no centro; "do lado" = resposta para onde o centro andou. O mesmo vale 
 - **Suposição:** a correlação do ruído no tempo; o sinal do desvio (metade para cada lado); o tremor de B e C na íris, que a mediana e a
   fração no centro não determinam (vale o da mesma parte nos blendshapes). Com σ 0,26 em todas, fala no painel: A 73 → 33, C 47 → 51 por hora.
 
+## Olhos fechados (só em `jvmTest`)
+`ClosedEyesTest` trava na CI que fechar os olhos não escolhe nada (série de `:core:testing` com a íris descendo) e `ClosedEyesTableTest`
+imprime as tabelas (`printThresholds`, `printFractions`, `printRest`; `--tests '*ClosedEyesTableTest*'` no comando abaixo). **Tudo da pálpebra é suposição:** abertura e `eyeBlink`
+no centro e em BAIXO, tremor (6% e 0,03) e quanto a íris desce ao fechar. As tabelas das outras seções são de antes desta regra; o
+efeito dela no repouso está na última tabela. Sementes 50.000 em diante, tremor A da íris, 400 respostas por linha, 15 piscadas por minuto.
+
+Regra = abertura abaixo de x × BAIXO **ou** `eyeBlink` acima de BAIXO + y × (1 − BAIXO). "Antes" = os quatro sinais além do neutro. Permanência
+1.000 ms; "Não" em até 2 s, campainha na pausa em até 5 s; "cansada" = pálpebra 20% mais baixa que na calibração:
+
+| Pálpebra (centro → BAIXO) | Regra | "Não" | mediana / p95 ms | Campainha | mediana / p95 ms | Cansada: "Não" / campainha |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| comum (0,30 → 0,18) | antes | 98% | 1.180 / 1.759 | 100% | 2.908 / 3.437 | 98% / 100% |
+| | 0,6 / 0,3 | 96% | 1.179 / 1.539 | 100% | 2.924 / 3.425 | 94% / 100% |
+| | **0,7 / 0,25** | 96% | 1.179 / 1.539 | 100% | 2.930 / 3.446 | 67% / 100% |
+| | 0,75 / 0,2 | 95% | 1.180 / 1.575 | 100% | 2.948 / 3.466 | 35% / 99% |
+| | 0,85 / 0,15 | 82% | 1.193 / 1.626 | 100% | 2.956 / 3.473 | 1% / 99% |
+| caída (0,16 → 0,10) | antes | 98% | 1.180 / 1.759 | 100% | 2.908 / 3.393 | 98% / 100% |
+| | **0,7 / 0,25** | 96% | 1.180 / 1.549 | 100% | 2.924 / 3.425 | 70% / 99% |
+| desce muito (0,30 → 0,10) | antes | 41% | 1.645 / 4.576 | 100% | 2.908 / 3.437 | 41% / 100% |
+| | **0,7 / 0,25** | 71% | 1.188 / 1.640 | 100% | 2.902 / 3.311 | 39% / 100% |
+| quase não desce (0,30 → 0,28) | antes | 99% | 1.180 / 1.674 | 100% | 2.908 / 3.437 | 99% / 100% |
+| | **0,7 / 0,25** | 95% | 1.179 / 1.550 | 99% | 2.965 / 3.543 | 84% / 94% |
+| | 0,75 / 0,2 | 95% | 1.179 / 1.550 | 99% | 2.965 / 3.547 | 37% / 78% |
+
+A regra escolhida nas outras permanências, antes → depois ("Não" em permanência + 1 s; campainha em permanência + 4 s):
+
+| Permanência | "Não": comum | caída | desce muito | quase não desce | Campainha, pior pálpebra |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 400 ms | 99% → 98% | 99% → 98% | 56% → 82% | 99% → 97% | 100% → 100% |
+| 700 ms | 99% → 97% | 99% → 97% | 48% → 78% | 99% → 96% | 100% → 100% |
+| 1.000 ms | 98% → 96% | 98% → 96% | 41% → 71% | 99% → 95% | 100% → 99% |
+| 4.000 ms | 90% → 89% | 90% → 88% | 10% → 43% | 96% → 88% | 100% → 99% |
+
+Fechamentos de 3 s, com a pálpebra parada a uma fração da altura do BAIXO (1 = igual a olhar para baixo, 0 = fechado), que escolheram algo com
+400 ms de permanência; 200 por célula, a pior das quatro pálpebras:
+
+| Regra | Sinais | 0,9 | 0,8 | 0,7 | 0,6 | 0,5 | 0,4 | 0 |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| antes | os dois | 100% | 100% | 100% | 100% | 100% | 100% | 0% |
+| antes | um só | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
+| 0,6 / 0,3 | os dois / um só | 100% | 100% | 76% / 100% | 13% / 91% | 0% / 10% | 0% | 0% |
+| **0,7 / 0,25** | os dois / um só | 100% | 97% / 100% | 25% / 82% | 0% / 3% | 0% | 0% | 0% |
+| 0,75 / 0,2 | os dois / um só | 100% | 52% / 96% | 1% / 24% | 0% | 0% | 0% | 0% |
+
+- **Por que 0,7 / 0,25:** 0,75 barra um pouco antes, mas com a pálpebra cansada (comum, caída, quase não desce) o "Não" cai de 67–84% para 35–37%, e de 94%
+  para 78% na campainha (quem quase não baixa a pálpebra). 0,6 deixa passar até 10% na metade da altura.
+- **Limite:** barrado sempre até a metade da altura do BAIXO, quase sempre até 0,6. Acima de 0,8 passa como olhar para baixo: os sinais são os mesmos.
+- **Perde:** "Não" 2 a 4 pontos (8 com 4 s de permanência e pálpebra que quase não desce), por piscadas seguidas; e quem está cansado,
+  bem mais: o remédio é calibrar de novo. **Ganha** quem baixa muito a pálpebra: a regra antiga já o lia como fechado.
+
+Repouso com a pálpebra comum, antes → depois, 24 h por linha, por hora:
+
+| Ruído | Parte | Permanência | Fala nas frases | Escolha nas frases | Fala no painel | Campainha |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| base | A | 700 e 1.000 | 0,0 → 0,0 | 0,0 → 0,0 | 0,0 → 0,0 | 0,0 → 0,0 |
+| base | B | 700 | 17,8 → 17,4 | 20,8 → 20,4 | 41,4 → 40,0 | 3,0 → 2,8 |
+| base | B | 1.000 | 11,8 → 11,5 | 14,1 → 13,7 | 26,8 → 25,5 | 2,5 → 2,4 |
+| base | C | 700 | 0,8 → 0,8 | 1,8 → 1,8 | 3,9 → 3,5 | 0,0 → 0,0 |
+| base | C | 1.000 | 0,3 → 0,4 | 0,9 → 0,9 | 1,8 → 1,6 | 0,0 → 0,0 |
+| desvio que muda | A | 700 | 2,2 → 1,8 | 3,5 → 3,3 | 6,9 → 5,5 | 1,4 → 1,3 |
+| desvio que muda | A | 1.000 | 1,6 → 1,3 | 2,9 → 2,6 | 5,8 → 4,6 | 1,3 → 1,2 |
+| desvio que muda | B | 700 | 28,7 → 27,9 | 32,9 → 31,9 | 62,8 → 59,9 | 10,4 → 10,1 |
+| desvio que muda | B | 1.000 | 22,0 → 21,3 | 25,1 → 24,4 | 48,4 → 46,1 | 9,5 → 9,3 |
+| desvio que muda | C | 700 | 9,7 → 8,8 | 11,9 → 11,0 | 23,5 → 20,7 | 4,9 → 4,8 |
+| desvio que muda | C | 1.000 | 7,9 → 7,4 | 10,1 → 9,5 | 19,6 → 17,3 | 4,6 → 4,5 |
+
+Com 700 ms em vez de 1.000 (versão nova), fala no painel sobe de 25,5 para 40,0 por hora em B e de 1,6 para 3,5 em C; em A fica em zero sem
+o desvio que muda.
+
 ## Repouso com o teclado aberto (só em `jvmTest`)
 `KeyboardRestTest`: a sessão de verdade na tela do teclado, com os perfis da íris, sobre uma **cópia das posições** do teclado (este módulo
 não depende de `:communication`: mudou a árvore lá, mude em `KeyTree`). Por hora, 24 h por linha, sementes 50.000 em diante, permanência
@@ -215,4 +284,4 @@ Rosto ausente por 60 s, descanso do outro lado na volta: 4 s depois, acerto 93% 
 
 ## Como testar
 `./gradlew :tools:replay:allTests` (`ReplayTest`: série sintética de exemplo com calibração, direita/cima/esquerda e uma
-piscada longa de 1,3 s; `RestFalseSelectionTest`: repouso ruidoso, acima).
+piscada longa de 1,3 s; `RestFalseSelectionTest`: repouso ruidoso, acima; `ClosedEyesTest`: olhos fechados).
