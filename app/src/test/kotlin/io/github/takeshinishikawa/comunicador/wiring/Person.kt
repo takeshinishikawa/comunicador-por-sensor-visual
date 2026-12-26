@@ -40,6 +40,9 @@ class FakeCamera(private val clock: Clock) : CameraPort {
     var face = true
     var muted = false
 
+    /** Desvio vertical somado a todo olhar, em frações do extremo (a pessoa ajeitou o celular, ou descansa torta). */
+    var skew = 0f
+
     /** Lançado ao ligar, enquanto não for `null`. */
     var broken: (() -> Throwable)? = null
     override var isFailing = false
@@ -74,8 +77,8 @@ class FakeCamera(private val clock: Clock) : CameraPort {
         val at = look()
         val noise = if (ts / 33_000_000L % 2 == 0L) 0.002f else -0.002f
         val x = noise + when (at) { Direction.LEFT -> -0.15f; Direction.RIGHT -> 0.15f; else -> 0f }
-        val y = noise + when (at) { Direction.UP -> 0.15f; Direction.DOWN -> -0.15f; else -> 0f }
-        val up = 0.1f + noise + if (at == Direction.UP) 0.4f else 0f
+        val y = noise + when (at) { Direction.UP -> 0.15f; Direction.DOWN -> -0.15f; else -> 0f } + 0.15f * skew
+        val up = 0.1f + noise + 0.4f * skew + if (at == Direction.UP) 0.4f else 0f
         val down = 0.1f + if (at == Direction.DOWN) 0.4f else 0f
         return FaceFeatures(
             tsNanos = ts, facePresent = true, irisLeftX = x, irisLeftY = y, irisRightX = x, irisRightY = y,

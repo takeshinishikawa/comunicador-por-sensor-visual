@@ -10,7 +10,7 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 | `wiring/AppController` | liga quadros, toque, tempo, voz, campainha e disco à `TalkSession`; dono da calibração da posição atual |
 | `wiring/TrackingController` | uma coleta da câmera só com o app à frente e permissão; estados e novas tentativas espaçadas |
 | `wiring/VoiceDesk` | quem fala agora: a frase da pessoa ganha da orientação |
-| `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM); convites da abertura e textos da medição |
+| `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM; vertical a partir do centro calibrado e do refeito em repouso); convites da abertura e textos da medição |
 | `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo |
 | `AndroidCamera`, `AndroidVoice` | câmera (`:vision`) e voz do sistema (`:voice`) atrás de `CameraPort` e `VoiceOutput` |
 | `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente |

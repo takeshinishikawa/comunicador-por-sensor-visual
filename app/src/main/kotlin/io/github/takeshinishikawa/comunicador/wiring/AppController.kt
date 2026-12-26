@@ -25,6 +25,7 @@ import io.github.takeshinishikawa.comunicador.gaze.CalibrationGuide
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCodec
 import io.github.takeshinishikawa.comunicador.gaze.PoseCompensationParams
+import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
 import io.github.takeshinishikawa.comunicador.interaction.TalkSession
 import kotlinx.coroutines.CoroutineScope
@@ -186,7 +187,8 @@ class AppController(
         meter.onFrame(
             features.tsNanos,
             horizontal = if (seen) estimator.lastNormalizedHorizontal else Float.NaN,
-            vertical = if (seen) estimator.lastNormalizedVertical else Float.NaN,
+            vertical = if (seen) estimator.lastVerticalFromCalibration else Float.NaN,
+            verticalUsed = if (seen) estimator.lastNormalizedVertical else Float.NaN,
         )
         if (effects.isNotEmpty()) {
             val spoke = effects.any { it is AppEffect.Speak }
@@ -236,6 +238,7 @@ class AppController(
                     exit = 0.3f,
                     poseCompensation = true,
                     poseParams = PoseCompensationParams.forScreen(screenLongSideCm, rotation),
+                    restCentering = RestCenteringParams(),
                 ),
             )
         }

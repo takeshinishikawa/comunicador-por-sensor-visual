@@ -475,6 +475,30 @@ class AppControllerTest {
 
     // Medição de teste
 
+    /** TK-082: o centro é refeito em repouso, a medição mostra os dois números e o sim (CIMA) e o não (BAIXO) seguem valendo. */
+    @Test
+    fun skewedRestIsCorrectedShownAndStillAnswers() = appTest {
+        open()
+        calibrate()
+        app.act(UiAction.OpenQuickPanel)
+        app.resetMeasurement()
+        camera.skew = 0.4f
+        look(Direction.CENTER, 60_000)
+        app.act(UiAction.OpenPace)
+        pass(1_500)
+        val m = app.measurement.value
+        assertEquals(0.4f, assertNotNull(m.medianVertical), 0.05f)
+        assertTrue(assertNotNull(m.medianVerticalUsed) < 0.1f, "$m")
+        assertTrue(assertNotNull(m.centerShareUsed) > assertNotNull(m.centerShare), "$m")
+        assertEquals(0, m.selections, "$m")
+        app.act(UiAction.OpenQuickPanel)
+        listOf(Direction.UP to "Sim", Direction.DOWN to "Não").forEach { (side, answer) ->
+            look(Direction.CENTER, 2_500)
+            look(side, 1_600)
+            assertEquals(answer, voice.texts.last())
+        }
+    }
+
     @Test
     fun theMeasurementTakesOneScreenAtATimeAndReadingItAddsNothing() = appTest {
         open()
