@@ -65,6 +65,108 @@ class AppControllerTest {
         }
     }
 
+    /** Só a íris, sem compensação: na leitura anterior o queixo mais baixo falava "Sim" sozinho. A medição mostra o desvio inteiro da íris. */
+    @Test
+    fun aLowerChinDoesNotAnswerByItselfAndYesStillWorks() = appTest {
+        open()
+        calibrate()
+        pass(2_000)
+        val said = voice.said.size
+        listOf(null, UiAction.OpenQuickPanel, UiAction.Pause).forEach { screen ->
+            screen?.let(app::act)
+            repeat(3) {
+                camera.chinDown = false
+                look(Direction.CENTER, 2_000)
+                camera.chinDown = true
+                look(Direction.CENTER, 5_000)
+            }
+            assertEquals(0, bell.rings, "$screen")
+            assertEquals(said, voice.said.size, "$screen: ${voice.texts}")
+            app.act(UiAction.Resume)
+        }
+        app.act(UiAction.OpenQuickPanel)
+        look(Direction.CENTER, 1_000)
+        look(Direction.UP, 1_600)
+        assertEquals("Sim", voice.texts.last())
+        look(Direction.CENTER, 5_000)
+        app.resetMeasurement()
+        look(Direction.CENTER, 10_000)
+        app.act(UiAction.OpenPace)
+        pass(1_500)
+        assertEquals(0.31f, assertNotNull(app.measurement.value.medianVertical), 0.03f)
+    }
+
+    @Test
+    fun aSideTheIrisMissesIsNotAcceptedEvenIfTheBlendshapesSeeIt() = appTest {
+        open()
+        camera.irisMisses = Direction.UP
+        camera.look = { state.calibration?.step ?: Direction.CENTER }
+        app.act(UiAction.StartCalibration)
+        passUntil(60_000) { state.calibration?.failed == true }
+        assertEquals(setOf(Direction.UP), state.calibration?.weakSides)
+        assertTrue(disk.stored.isEmpty())
+    }
+
+    /** Gravada quando os blendshapes decidiam: [axis] é onde começam os 4 números do eixo, [side] o extremo que some (1 = +, 2 = −). */
+    private fun openingWithWeakSide(axis: Int, side: Int, body: suspend AppRig.() -> Unit) {
+        val disk = FakeDisk()
+        appTest(disk) { open(); calibrate(); pass(100) }
+        disk.stored.replaceAll { _, c -> c.copy(values = c.values.toMutableList().also { it[axis + side] = it[axis] }) }
+        appTest(disk, body = body)
+    }
+
+    @Test
+    fun aStoredCalibrationTheIrisCannotUseAsksForANewOne() {
+        listOf(4 to 1, 0 to 1, 0 to 2).forEach { (axis, side) ->
+            openingWithWeakSide(axis, side) {
+                open()
+                pass(50_000)
+                assertEquals(off(GazeUnavailableReason.NOT_CALIBRATED), state.gaze)
+                assertTrue(uncaught.isEmpty() && events.isEmpty())
+                calibrate()
+                pass(300)
+                assertEquals(GazeAvailability.Available, state.gaze)
+            }
+        }
+    }
+
+    @Test
+    fun aStoredCalibrationWeakOnlyBelowIsUsedAndSaidOnce() {
+        openingWithWeakSide(axis = 4, side = 2) {
+            open()
+            assertEquals(GazeAvailability.Available, state.gaze)
+            assertEquals(AppScreen.PHRASES, state.screen) // o aviso não tira o olhar da pessoa
+            look(Direction.CENTER, 1_000)
+            look(Direction.LEFT, 1_600)
+            assertEquals("Quero água", state.speaking)
+            look(Direction.CENTER, 5_000)
+            app.onRotation(90)
+            pass(1_000)
+            app.onRotation(0)
+            pass(15_000)
+            assertEquals(1, voice.texts.count { "olhar para baixo está fraco" in it }, "${voice.texts}")
+        }
+        openingWithWeakSide(axis = 8, side = 2) { // fraco só nos blendshapes, que o app não usa
+            open()
+            pass(5_000)
+            assertEquals(GazeAvailability.Available, state.gaze)
+            assertTrue(voice.said.isEmpty())
+        }
+    }
+
+    @Test
+    fun theWarningAboutTheStoredCalibrationDoesNotCutTheNewOne() {
+        val disk = FakeDisk()
+        appTest(disk) { open(); calibrate(); pass(100) }
+        disk.stored.replaceAll { _, c -> c.copy(values = c.values.toMutableList().also { it[6] = it[4] }) }
+        disk.delayMillis = 2_000
+        appTest(disk) {
+            open()
+            calibrate()
+            assertTrue(voice.texts.none { "guardada" in it }, "${voice.texts}")
+        }
+    }
+
     @Test
     fun turningAsksToCalibrateAndTurningBackReusesWithTheSameLandmarker() = appTest {
         open()

@@ -43,6 +43,12 @@ class FakeCamera(private val clock: Clock) : CameraPort {
     /** Desvio vertical somado a todo olhar, em frações do extremo (a pessoa ajeitou o celular, ou descansa torta). */
     var skew = 0f
 
+    /** Queixo ~6° mais baixo, com os números do A56 (25/12): pose, +1,35 no vertical dos blendshapes e +0,31 no da íris. */
+    var chinDown = false
+
+    /** A íris não acompanha o olhar para este lado; os blendshapes, sim. */
+    var irisMisses: Direction? = null
+
     /** Lançado ao ligar, enquanto não for `null`. */
     var broken: (() -> Throwable)? = null
     override var isFailing = false
@@ -85,16 +91,18 @@ class FakeCamera(private val clock: Clock) : CameraPort {
         val at = look()
         val noise = if (ts / 33_000_000L % 2 == 0L) 0.002f else -0.002f
         val x = noise + when (at) { Direction.LEFT -> -0.15f; Direction.RIGHT -> 0.15f; else -> 0f }
-        val y = noise + when (at) { Direction.UP -> 0.15f; Direction.DOWN -> -0.15f; else -> 0f } + 0.15f * skew
-        val up = 0.1f + noise + 0.4f * skew + if (at == Direction.UP) 0.4f else 0f
+        val iris = if (at == irisMisses) Direction.CENTER else at
+        val y = noise + when (iris) { Direction.UP -> 0.15f; Direction.DOWN -> -0.15f; else -> 0f } + 0.15f * (skew + if (chinDown) 0.31f else 0f)
+        val up = 0.1f + noise + 0.4f * (skew + if (chinDown) 1.35f else 0f) + if (at == Direction.UP) 0.4f else 0f
         val down = 0.1f + if (at == Direction.DOWN) 0.4f else 0f
         return FaceFeatures(
             tsNanos = ts, facePresent = true, irisLeftX = x, irisLeftY = y, irisRightX = x, irisRightY = y,
             openLeft = 0.3f, openRight = 0.3f, hasBlendshapes = true,
             eyeLookInLeft = 0f, eyeLookOutLeft = 0f, eyeLookUpLeft = up, eyeLookDownLeft = down,
             eyeLookInRight = 0f, eyeLookOutRight = 0f, eyeLookUpRight = up, eyeLookDownRight = down,
-            eyeBlinkLeft = 0.05f, eyeBlinkRight = 0.05f, headYaw = 0f, headPitch = 0f, headRoll = 0f, headZ = 45f,
-            faceX = 0f, faceY = 0f, irisDiameterPx = 12f, faceLuma = Float.NaN, qualityFlags = QualityFlags.NONE,
+            eyeBlinkLeft = 0.05f, eyeBlinkRight = 0.05f, headYaw = if (chinDown) 2.3f else 0f,
+            headPitch = if (chinDown) -5.7f else 0f, headRoll = 0f, headZ = if (chinDown) 43.9f else 45f,
+            faceX = if (chinDown) 0.01f else 0f, faceY = if (chinDown) -0.02f else 0f, irisDiameterPx = 12f, faceLuma = Float.NaN, qualityFlags = QualityFlags.NONE,
         )
     }
 }
@@ -184,7 +192,7 @@ class AppRig(
     val scope = CoroutineScope(
         SupervisorJob() + StandardTestDispatcher(test.testScheduler) + CoroutineExceptionHandler { _, e -> uncaught += e },
     )
-    val app = AppController(phrases, settings, disk, bellPort, voice, camera, 16f, clock, scope, log)
+    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log)
     val state: AppUiState get() = app.state.value
 
     fun open(permission: Boolean = true) {

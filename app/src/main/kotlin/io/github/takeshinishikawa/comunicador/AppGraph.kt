@@ -5,7 +5,6 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import android.view.Surface
@@ -57,7 +56,6 @@ class AppGraph(context: Context) {
         bell = bell,
         voice = voice,
         camera = camera,
-        screenLongSideCm = screenLongSideCm(),
         clock = clock,
         scope = scope,
         log = log,
@@ -101,17 +99,8 @@ class AppGraph(context: Context) {
         else -> 0
     }
 
-    @Suppress("DEPRECATION") // maximumWindowMetrics só existe a partir da API 30
-    private fun screenLongSideCm(): Float {
-        val display = displays?.getDisplay(Display.DEFAULT_DISPLAY) ?: return Float.NaN
-        val m = DisplayMetrics().also { display.getRealMetrics(it) }
-        if (!(m.xdpi > 0f && m.ydpi > 0f)) return Float.NaN
-        return maxOf(m.widthPixels / m.xdpi, m.heightPixels / m.ydpi) * CM_PER_INCH
-    }
-
     private companion object {
         const val SETTINGS_WAIT_MILLIS = 2_000L
-        const val CM_PER_INCH = 2.54f
     }
 }
 

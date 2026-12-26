@@ -20,11 +20,11 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.CueKind
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.gaze.AppDirectionReading
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
 import io.github.takeshinishikawa.comunicador.gaze.CalibrationGuide
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCodec
-import io.github.takeshinishikawa.comunicador.gaze.PoseCompensationParams
 import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
 import io.github.takeshinishikawa.comunicador.interaction.TalkSession
@@ -56,8 +56,6 @@ interface CameraPort : FeatureSource {
  * Quem é lento (disco, voz, câmera) suspende.
  *
  * **Se algo falhar, o toque e a campainha seguem:** nada aqui espera câmera, voz ou disco para responder ao toque.
- *
- * @param screenLongSideCm lado maior da tela, para a compensação de pose; `NaN` = desconhecido.
  */
 class AppController(
     phrases: PhraseRepository,
@@ -66,7 +64,6 @@ class AppController(
     private val bell: BellPort,
     voice: VoiceOutput,
     private val camera: CameraPort,
-    private val screenLongSideCm: Float,
     private val clock: Clock,
     private val scope: CoroutineScope,
     private val log: SafeLog,
@@ -87,7 +84,7 @@ class AppController(
     val restCorrection: StateFlow<Boolean> = correction.asStateFlow()
 
     private val desk = VoiceDesk(voice, scope, log) { session.state.settings.speechRate }
-    private val guide = CalibrationGuide(GuideOutput())
+    private val guide = CalibrationGuide(GuideOutput(), CalibrationGuide.Config(variant = AppDirectionReading.VARIANT))
     private val tracking = TrackingController(camera, { camera.isFailing }, clock, scope, log, ::onFrame)
     private val visible = MutableStateFlow(false)
 
@@ -247,14 +244,28 @@ class AppController(
                 if (stored != null) known[new] = stored
                 if (stored != null || !ready) use(stored)
                 refreshAvailability()
-                if (stored != null) return@launch
+                if (stored != null) {
+                    warnIfWeak(stored)
+                    return@launch
+                }
             }
         }
     }
 
+    /**
+     * A gravada pode ser de quando os blendshapes decidiam o lado fraco. Vale a regra da coleta: só o de baixo fraco, usa e avisa;
+     * outro, [read] a recusa. Aqui o aviso é só por voz: a tela da coleta deixaria a pessoa sem o olhar a cada abertura.
+     */
+    private fun warnIfWeak(stored: DirectionCalibration) {
+        if (AppDirectionReading.weakSides(stored).isEmpty() || guide.isActive) return
+        desk.guide("Na calibração guardada, olhar para baixo está fraco. Para refazer, abra Ritmo e toque em Calibrar o olhar de novo.")
+    }
+
+    /** `null` também para a que a leitura do app não aceita: é como não haver, e a tela convida a calibrar. */
     private suspend fun read(new: CalibrationKey): DirectionCalibration? =
         try {
             withTimeoutOrNull(LOAD_LIMIT_MILLIS) { calibrations.load(new) }?.let(DirectionCalibrationCodec::decode)
+                ?.takeIf { CalibrationGuide.isUsable(AppDirectionReading.weakSides(it)) }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             log.event(EventCode.APP_ERROR)
@@ -263,19 +274,7 @@ class AppController(
 
     private fun use(calibration: DirectionCalibration?) {
         ready = true
-        estimator = calibration?.let {
-            CalibratedDirectionEstimator(
-                it,
-                it.primaryVariant,
-                CalibratedDirectionEstimator.Config(
-                    enter = 0.5f,
-                    exit = 0.3f,
-                    poseCompensation = true,
-                    poseParams = PoseCompensationParams.forScreen(screenLongSideCm, rotation),
-                    restCentering = if (correction.value) RestCenteringParams() else null,
-                ),
-            )
-        }
+        estimator = calibration?.let { AppDirectionReading.estimator(it, restCorrection = correction.value) }
         // Outra calibração, outra leitura: o que o olhar já tinha juntado não vale mais.
         feed { onGazeAvailability(GazeAvailability.Starting) }
     }

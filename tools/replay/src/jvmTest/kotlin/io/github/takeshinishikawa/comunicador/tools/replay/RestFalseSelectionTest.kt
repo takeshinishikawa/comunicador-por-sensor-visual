@@ -4,8 +4,6 @@ import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
-import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
-import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -18,11 +16,11 @@ import kotlin.test.assertTrue
 class RestFalseSelectionTest {
     private val horizontalYesNo = AppSettings(yesNo = YesNoMapping.LEFT_YES)
 
-    private fun hour(seed: Int, profile: RestNoise, config: CalibratedDirectionEstimator.Config = CORRECTED_CONFIG) =
+    private fun hour(seed: Int, profile: RestNoise, config: GazeReading = CORRECTED_CONFIG) =
         directions(seed, profile.copy(bias = if (seed % 2 == 0) profile.bias else -profile.bias), 60, config)
 
     /** 5 horas de cada perfil do A56, nas mesmas séries, com e sem a correção do descanso. */
-    private fun hours(config: CalibratedDirectionEstimator.Config) =
+    private fun hours(config: GazeReading) =
         A56_PROFILES.mapIndexed { p, noise -> "ABC"[p] to each(5) { hour(100 * p + it, noise, config) } }.toMap()
     private val restHours by lazy { hours(CORRECTED_CONFIG) }
     private val fixedHours by lazy { hours(FIXED_CONFIG) }
@@ -118,7 +116,7 @@ class RestFalseSelectionTest {
     @Test
     fun wanderingRestIsNoWorseThanWithTheCalibratedCenterExceptInTheWideProfile() {
         for ((p, noise) in A56_PROFILES.withIndex()) {
-            fun tracks(config: CalibratedDirectionEstimator.Config) = each(4) {
+            fun tracks(config: GazeReading) = each(4) {
                 val seed = 200 + 10 * p + it
                 directions(seed, noise, 60, config, wanderingRest(seed, 60, if (it % 2 == 0) noise.bias else -noise.bias))
             }
@@ -138,7 +136,7 @@ class RestFalseSelectionTest {
     @Test
     fun readingAndSuddenChangesDoNotSpeakNorRing() {
         for ((label, script) in SURPRISES) {
-            fun run(screen: AppScreen, config: CalibratedDirectionEstimator.Config) =
+            fun run(screen: AppScreen, config: GazeReading) =
                 each(200) { runScript(400 + it, RestNoise(0.0, if (it % 2 == 0) 0.08 else 0.16), script, screen, config, openAt = 56_000) }
             val before = run(AppScreen.QUICK_PANEL, FIXED_CONFIG).count { it.speeches.isNotEmpty() }
             val after = run(AppScreen.QUICK_PANEL, CORRECTED_CONFIG).count { it.speeches.isNotEmpty() }
@@ -154,7 +152,7 @@ class RestFalseSelectionTest {
     @Test
     fun noSideLosesAnswersNorTheBellAfterSkewedRest() {
         for ((p, noise) in A56_PROFILES.withIndex()) for (reach in listOf(1.0, 0.8)) for (skewed in listOf(true, false)) for (bell in listOf(false, true)) {
-            fun share(config: CalibratedDirectionEstimator.Config) =
+            fun share(config: GazeReading) =
                 each(200) { answerOnSide(300 + it, noise, skewed, reach, false, config, bell) }.count { it != null && it <= 3_000 } / 200.0
             val (before, after) = share(FIXED_CONFIG) to share(CORRECTED_CONFIG)
             val what = "perfil ${"ABC"[p]} a $reach, lado ${if (skewed) "do desvio" else "oposto"}, ${if (bell) "campainha" else "sim ou não"}"
@@ -169,7 +167,7 @@ class RestFalseSelectionTest {
     fun repeatedAnswersKeepWorking() {
         val people = listOf(Triple(RestNoise(0.0, 0.08), 1.0, 0.92), Triple(RestNoise(0.0, 0.08), 0.8, 0.0), Triple(A56_PROFILES[2], 1.0, 0.0))
         for ((noise, reach, floor) in people) for ((dwell, pause) in listOf(2_500L to 1_500L, 2_500L to 2_000L, 4_000L to 1_500L, 4_000L to 3_000L)) {
-            fun shares(config: CalibratedDirectionEstimator.Config): List<Double> {
+            fun shares(config: GazeReading): List<Double> {
                 val runs = each(40) { repeatedYes(500 + it, noise, dwell, pause, config, reach = reach) }
                 return (0 until 20).chunked(5).map { group -> runs.sumOf { run -> group.count { run[it] } } / 200.0 }
             }
@@ -184,7 +182,7 @@ class RestFalseSelectionTest {
     @Test
     fun readingBetweenAnswersNeverWearsTheAnswerOut() {
         for ((sigma, reading, reach) in READINGS) for (bell in listOf(false, true)) {
-            fun thirds(config: CalibratedDirectionEstimator.Config): List<Double> {
+            fun thirds(config: GazeReading): List<Double> {
                 val runs = each(100) { readThenAnswer(810_000 + it, sigma, reading, reach, bell, config) }
                 return (0 until 12).chunked(4).map { g -> runs.sumOf { run -> g.count { run[it] } } / 400.0 }
             }
@@ -229,7 +227,7 @@ class RestFalseSelectionTest {
                     else -> GazeTarget(1.0, 0.0)
                 }
             }
-            val estimator = CalibratedDirectionEstimator(restCalibration, SignalVariant.BLENDSHAPES, config)
+            val estimator = config.estimator()
             val session = sessionAt(AppScreen.PHRASES, AppSettings(dwellMillis = dwell))
             var millis = 0L
             val start = 1_000_000_000L

@@ -28,6 +28,9 @@ class CalibrationGuideTest {
 
         /** Alcance do olhar em cada lado; 0 = a pessoa não chega lá. */
         val reach = mutableMapOf(Direction.UP to 1f, Direction.DOWN to 1f, Direction.LEFT to 1f, Direction.RIGHT to 1f)
+
+        /** O mesmo só na íris, na vertical: 0 = os blendshapes veem o lado e a íris não. */
+        val irisReach = mutableMapOf<Direction, Float>()
         val lookedAt = mutableListOf<Direction>()
         private var speaking: Pair<Int, Long?>? = null
 
@@ -62,10 +65,11 @@ class CalibrationGuideTest {
             if (!face) return FaceFeatures.noFace(ts)
             val noise = if (millis / 33 % 2 == 0L) 0.002f else -0.002f
             val r = reach[at] ?: 0f
+            val iris = irisReach[at] ?: r
             return face(
                 ts,
                 irisX = noise + when (at) { Direction.LEFT -> -0.15f * r; Direction.RIGHT -> 0.15f * r; else -> 0f },
-                irisY = noise + when (at) { Direction.UP -> 0.15f * r; Direction.DOWN -> -0.15f * r; else -> 0f },
+                irisY = noise + when (at) { Direction.UP -> 0.15f * iris; Direction.DOWN -> -0.15f * iris; else -> 0f },
                 up = 0.1f + noise + if (at == Direction.UP) 0.4f * r else 0f,
                 down = 0.1f + if (at == Direction.DOWN) 0.4f * r else 0f,
             )
@@ -203,6 +207,38 @@ class CalibrationGuideTest {
         room.run(10_000) { !room.guide.isActive }
         assertEquals(listOf("De novo. Olhe para a direita.", "Pronto."), room.said.drop(prompts))
         assertEquals(emptySet(), room.results.single().weakSides())
+    }
+
+    /** O lado fraco é o da leitura que o app usa: sem ela pedida, segue a principal (blendshapes). */
+    @Test
+    fun theWeakSideIsDecidedByTheReadingThatWillBeUsed() {
+        fun room(side: Direction, variant: SignalVariant?) = Room(CalibrationGuide.Config(variant = variant)).apply {
+            irisReach[side] = 0f
+            calibrate()
+        }
+        for (side in listOf(Direction.UP, Direction.DOWN)) {
+            val byDefault = room(side, null)
+            assertEquals(1, byDefault.results.size)
+            assertFalse(byDefault.waiting)
+        }
+        val up = room(Direction.UP, SignalVariant.IRIS_ONLY)
+        assertEquals(1, up.said.count { it == "De novo. Olhe para cima." })
+        assertTrue(assertNotNull(up.guide.ui).failed)
+        assertEquals(setOf(Direction.UP), up.guide.ui?.weakSides)
+        assertTrue(up.results.isEmpty())
+
+        val down = room(Direction.DOWN, SignalVariant.IRIS_ONLY)
+        assertEquals(setOf(Direction.DOWN), down.guide.ui?.weakSides)
+        assertFalse(assertNotNull(down.guide.ui).failed)
+        assertEquals(setOf(Direction.DOWN), AppDirectionReading.weakSides(down.results.single()))
+    }
+
+    @Test
+    fun onlyNoWeakSideOrJustDownIsUsable() {
+        assertTrue(CalibrationGuide.isUsable(emptySet()) && CalibrationGuide.isUsable(setOf(Direction.DOWN)))
+        for (side in listOf(Direction.UP, Direction.LEFT, Direction.RIGHT)) {
+            assertFalse(CalibrationGuide.isUsable(setOf(side)) || CalibrationGuide.isUsable(setOf(side, Direction.DOWN)))
+        }
     }
 
     @Test
