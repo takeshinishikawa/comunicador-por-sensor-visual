@@ -126,6 +126,20 @@ class GroupedKeyboardTest {
         assertEquals("Voltar às frases", unloaded.labels(DOWN).single())
     }
 
+    /** Só é oferecida depois de escrita inteira, e já com o acento: o que se aprende é a palavra certa. */
+    @Test
+    fun aSensitiveWordTypedToTheEndIsWrittenWithItsAccent() {
+        assertEquals("peni", empty.type("peni").labels(RIGHT).single())
+        val word = empty.type("penis").look(RIGHT)
+        assertEquals("Pênis", word.text)
+        assertEquals(setOf("pênis"), loadedPredictor().learn(word.text).words.keys)
+        // Também quando há sugestões e ela está em "Outras palavras"; depois de aprendida, não aparece duas vezes.
+        predictor.learn("penisular")
+        assertTrue("@palavra:pênis" in reachable(empty.refreshed().type("penis")).keys)
+        predictor.learn("pênis")
+        assertEquals(setOf("@palavra:pênis", "@palavra:penisular"), reachable(empty.refreshed().type("penis")).keys.filter { it.startsWith("@palavra:") }.toSet())
+    }
+
     @Test
     fun otherWordsHoldTheNextThreeAndTheTypedOne() {
         val keyboard = empty.type("me")

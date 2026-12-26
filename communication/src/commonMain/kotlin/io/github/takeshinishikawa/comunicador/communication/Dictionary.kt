@@ -10,6 +10,11 @@ internal class Following(val total: Int, val next: Map<String, Int>)
 
 /** Dicionário embutido. @property entries da mais comum para a mais rara; as sensíveis no fim. @property following por palavra anterior. */
 internal class Dictionary(val entries: List<Entry>, val following: Map<String, Following>) {
+    private val sensitive: Map<String, String> = entries.filter { it.sensitive }.associate { it.key to it.word }
+
+    /** A palavra sensível que [typed] já é por inteiro, com o acento dela; `null` = nenhuma. */
+    fun sensitiveSpelling(typed: String): String? = sensitive[typed]
+
     companion object {
         val EMPTY = Dictionary(emptyList(), emptyMap())
 

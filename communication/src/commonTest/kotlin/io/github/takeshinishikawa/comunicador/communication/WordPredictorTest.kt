@@ -140,7 +140,10 @@ class WordPredictorTest {
             val key = typedForm(word)
             for (length in 0..key.length) previous.forEach { assertFalse(word in suggest(key.take(length), it, 50)) }
         }
-        val word = sensitive.first()
+        assertEquals(emptyList(), split("sexual burro burros bunda estúpido maldito").filter { it !in sensitive })
+        // Palavra de cuidado não se esconde.
+        assertEquals(emptyList(), split("bumbum xixi cocô fralda nádegas menstruação peito gostosa").filter { word -> words.none { it[0] == word } || word in sensitive })
+        val word = "pênis"
         // Dá para escrever inteira, e ela sai com o acento.
         assertEquals("pênis", predictor.model.complete("penis", "^"))
         predictor.learn(word)
