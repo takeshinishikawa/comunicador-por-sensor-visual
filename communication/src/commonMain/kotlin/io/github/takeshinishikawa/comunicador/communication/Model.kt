@@ -64,7 +64,7 @@ internal class Model(private val dictionary: Dictionary, private val learned: Le
     }
 
     companion object {
-        /** O mesmo que o gerador do dicionário dá a uma palavra de todo dia (`TIER_WEIGHT[3]`). */
+        /** Um quinto do que o gerador do dicionário soma a uma palavra de todo dia (`TIER_WEIGHT[3]`, 300): cinco usos a igualam. */
         const val WORD_USE: Int = 60
         const val PAIR_USE: Double = 0.4
     }

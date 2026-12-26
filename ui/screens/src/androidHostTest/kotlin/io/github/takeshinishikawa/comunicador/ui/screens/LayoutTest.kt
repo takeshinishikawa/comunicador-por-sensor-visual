@@ -136,7 +136,7 @@ class LayoutTest : UiHostTest() {
         "teclado" to home("Quero ir ao banh", "banheiro", "banho", "banheira"),
         "teclado com palavras de 20 letras" to home("Instituciona", longWord, longWord, longWord),
         "letras em grupos" to keyboard("Qu", side(Direction.LEFT, "a"), side(Direction.UP, *letters('b'..'h')), side(Direction.RIGHT, *letters('i'..'m')), back),
-        "duas letras" to keyboard("Qu", side(Direction.LEFT, "p"), side(Direction.UP, "q"), back),
+        "duas letras" to keyboard("Qu", side(Direction.LEFT, "p"), side(Direction.RIGHT, "q"), back),
         "falar e mais" to keyboard("Oi", side(Direction.LEFT, "Falar"), side(Direction.UP, "Outras palavras", longWord, "banho"), side(Direction.RIGHT, "Apagar"), back),
         "outras palavras" to keyboard("Oi", side(Direction.LEFT, longWord), side(Direction.UP, longWord, "Limpar", "instituciona"), side(Direction.RIGHT, longWord), back),
         "limpar" to keyboard("Oi", side(Direction.LEFT, "Limpar tudo"), side(Direction.RIGHT, "Não limpar"), back),

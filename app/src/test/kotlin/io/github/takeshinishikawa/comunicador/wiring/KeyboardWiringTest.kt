@@ -228,6 +228,20 @@ class KeyboardWiringTest {
         assertTrue(app.measurement.value.gazeMillis > 0)
     }
 
+    /** O dicionário só é lido onde mandaram: parado ali, a sugestão é a palavra digitada, sem acento. */
+    @Test
+    fun theDictionaryIsReadInTheBackground() {
+        for ((background, offered) in listOf(stuck to "voce", null to "você")) {
+            val check: suspend AppRig.() -> Unit = {
+                open()
+                app.act(UiAction.OpenKeyboard)
+                type("voce")
+                assertEquals(offered, suggestion())
+            }
+            if (background == null) appTest(body = check) else appTest(background = background, body = check)
+        }
+    }
+
     @Test
     fun aVoiceThatFailsTeachesNothingAndShowsTheText() {
         val words = FakeLearnedWordsRepository()

@@ -1,6 +1,12 @@
 package io.github.takeshinishikawa.comunicador.communication
 
 import io.github.takeshinishikawa.comunicador.core.model.LearnedWords
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.launch
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -76,6 +82,22 @@ class WordPredictorTest {
     }
 
     private val dictionary = Dictionary.parse(KeyboardData.PALAVRAS_PT_BR, KeyboardData.PARES_PT_BR)
+
+    /** Quem chama (a tela) não espera nem trabalha: nada chega antes de a outra thread ler. */
+    @Test
+    fun theDictionaryIsReadOnlyWhereItWasToldTo() {
+        val waiting = ArrayDeque<Runnable>()
+        val background = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = waiting.addLast(block)
+        }
+        val late = WordPredictor()
+        val loading = CoroutineScope(Dispatchers.Unconfined).launch { late.load(background) }
+        assertEquals(1, waiting.size)
+        assertEquals(emptyList(), late.model.suggest("voc", "^", 4))
+        waiting.removeFirst().run()
+        assertTrue(loading.isCompleted)
+        assertEquals("você", late.model.suggest("voc", "^", 4).first())
+    }
 
     @Test
     fun learningCountsWordsAndPairsButNeverTheSentence() {
