@@ -161,7 +161,7 @@ internal data class KeyTree(
         )
 
         private fun keys(letters: String): Menu = when (letters.length) {
-            2 -> menu(Key(letters[0]), Key(letters[1]), null)
+            2 -> menu(Key(letters[0]), null, Key(letters[1]))
             else -> menu(Key(letters[0]), Key(letters[1]), Key(letters[2]))
         }
 
