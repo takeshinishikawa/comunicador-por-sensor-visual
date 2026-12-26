@@ -315,6 +315,26 @@ class KeyboardSessionTest {
         assertNull(d.state.highlightText)
     }
 
+    /** O que a voz não disse nas frases não vai para cima do que se escreve. A falha que chega já no teclado aparece. */
+    @Test
+    fun anOldHighlightDoesNotFollowThePersonIntoTheKeyboard() {
+        val d = driver(keyboard = FakeKeyboard("ab"))
+        fun fail() = d.session.onSpeech(SpeechUpdate.Failed("fala a"))
+        d.touch(UiAction.SelectItem("a"))
+        fail()
+        assertEquals("fala a", d.state.highlightText)
+        d.choose(RIGHT) // Escrever
+        assertEquals(AppScreen.KEYBOARD to "ab", d.state.screen to d.text)
+        assertNull(d.state.highlightText)
+        d.touch(UiAction.Back)
+        d.touch(UiAction.SelectItem("a"))
+        d.touch(UiAction.OpenKeyboard)
+        fail()
+        assertEquals("fala a", d.state.highlightText)
+        d.session.onWordsChanged()
+        assertEquals("fala a", d.state.highlightText, "só sai com a próxima escolha")
+    }
+
     /** Sugestão que muda com [word], como quando o dicionário acaba de carregar. */
     private class Changing(private val inner: Keyboard, private val word: () -> String) : Keyboard by inner {
         private val shown = word()

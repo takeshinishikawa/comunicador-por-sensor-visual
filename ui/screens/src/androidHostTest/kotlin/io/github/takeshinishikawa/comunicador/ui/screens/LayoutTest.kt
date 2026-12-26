@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -43,6 +44,7 @@ import kotlin.test.assertTrue
 @Config(qualifiers = "w1000dp-h1000dp-xhdpi")
 class LayoutTest : UiHostTest() {
     private val available = GazeAvailability.Available
+    private val noFace = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)
 
     private fun regions(labels: List<String>, titles: List<String>) =
         listOf(Direction.LEFT, Direction.RIGHT, Direction.UP).mapIndexed { i, direction ->
@@ -142,7 +144,31 @@ class LayoutTest : UiHostTest() {
         "pede o meio, com campainha" to home("Quero ir ao banheiro", "agora", "e", "de").copy(bellHold = BellHold(0.4f)),
         "falando" to home("Quero ir ao banheiro", "eu", "não", "você").copy(speaking = "Quero ir ao banheiro"),
         "a voz falhou" to home("Quero ir ao banheiro", "eu", "não", "você").copy(highlightText = "Quero ir ao banheiro"),
+        "a voz falhou sem rosto" to home("Quero ir ao banheiro", "eu", "não", "você").copy(highlightText = "Quero ir ao banheiro", gaze = noFace),
+        "a voz falhou com campainha" to home("Quero ir ao banheiro", "eu", "não", "você").copy(highlightText = "Quero ir ao banheiro", bellHold = BellHold(0.4f)),
+        "uma frase falhou" to home("Quero ir ao banheiro", "eu", "não", "você").copy(highlightText = "Preciso de ajuda"),
+        "uma frase falhou sem rosto" to home("Quero ir ao banheiro", "eu", "não", "você").copy(highlightText = "Preciso de ajuda", gaze = noFace),
     )
+
+    /** A voz falhou no teclado: o texto aparece em destaque, com o estado do olhar que houver, e nunca passa pelo rascunho. */
+    @Test
+    fun aFailedSpeechIsHighlightedOnTheKeyboardAndNeverHidesTheDraft() {
+        for ((name, case) in keyboardCases.filterKeys { "falhou" in it }) forEachCase(mapOf(name to case), scales = listOf(1f, 1.3f, 2f)) {
+            val problems = mutableListOf<String>()
+            fun within(tag: String) = onNode(hasText("", substring = true) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+            if (within(HIGHLIGHT_TAG) != case.highlightText) problems += "destaque: ${within(HIGHLIGHT_TAG)}"
+            val middle = within(DRAFT_TAG)
+            if (!"Quero ir ao banheiro".endsWith(middle.removePrefix("…"))) problems += "no meio: $middle"
+            val calm = case.gaze == available && case.bellHold == null
+            val other = case.highlightText != case.draft?.text
+            val written = onAllNodesWithContentDescription("Texto escrito: ", substring = true).fetchSemanticsNodes()
+                .flatMap { it.config[SemanticsProperties.ContentDescription] }
+            if (written.any { it != "Texto escrito: Quero ir ao banheiro" }) problems += "anunciado: $written"
+            if (calm && other && written.size != 1) problems += "rascunho fora da faixa"
+            problems
+        }
+    }
 
     @Test
     fun everyLevelOfTheKeyboardIsWholeAndTouchable() = forEachCase(keyboardCases, scales = listOf(1f, 1.3f, 2f)) { readingProblems() }

@@ -400,7 +400,10 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private fun show(target: AppScreen) {
         if (screen != target) cuesSinceArmed = 0
         if (target == AppScreen.PHRASES || target == AppScreen.KEYBOARD) talking = target
-        if (target == AppScreen.KEYBOARD && screen != target) desk?.toRoot()
+        if (target == AppScreen.KEYBOARD && screen != target) {
+            desk?.toRoot()
+            highlight = null // o de uma fala antiga não cobre o que se vai escrever
+        }
         screen = target
         contextChanged()
     }

@@ -1,5 +1,6 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -63,10 +67,11 @@ fun ComunicadorScreen(
     }
     val toggleNotice = { noticeOpen = !noticeOpen }
 
-    // O teclado precisa da altura toda e já mostra o texto na faixa de cima: ali o destaque não aumenta faixa nenhuma.
+    // O teclado precisa da altura toda: ali o destaque não aumenta faixa nenhuma, toma o lugar de outra e ganha fundo.
     val typing = state.screen == AppScreen.KEYBOARD && !noticeOpen
     // A faixa de estado só diria que está tudo bem.
     val calm = state.gaze == GazeAvailability.Available && state.bellHold == null
+    val highlighted = state.highlightText != null
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
         val landscape = maxWidth > maxHeight
@@ -81,13 +86,18 @@ fun ComunicadorScreen(
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().height(if (state.highlightText == null || typing) 48.dp else 72.dp),
+                        modifier = Modifier.fillMaxWidth().height(if (!highlighted || typing) 48.dp else 72.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         NoticeStrip(toggleNotice)
-                        Status(state, act, Modifier.weight(1f).fillMaxHeight())
-                        if (!typing) Highlight(state.highlightText, Modifier.weight(1.4f).fillMaxHeight())
-                        PathAndStop(state, act, pathModifier = Modifier.weight(if (typing && calm) 1.4f else 0.6f).fillMaxHeight())
+                        if (!typing || !highlighted || !calm) Status(state, act, Modifier.weight(1f).fillMaxHeight())
+                        val wide = if (typing && !calm) 0.7f else 1.4f
+                        Highlight(state.highlightText, Modifier.weight(wide).fillMaxHeight(), card = typing)
+                        PathAndStop(
+                            state, act, pathModifier = Modifier.weight(if (typing && calm) 1.4f else 0.6f).fillMaxHeight(),
+                            // O mesmo texto duas vezes só o deixaria menor; se é outro, o escrito também está no meio.
+                            showDraft = !highlighted || (calm && state.highlightText != state.draft?.text),
+                        )
                     }
                     content(Modifier.fillMaxWidth().weight(1f))
                 }
@@ -99,17 +109,18 @@ fun ComunicadorScreen(
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NoticeStrip(toggleNotice)
-                    PathAndStop(state, act, pathModifier = Modifier.weight(1f).fillMaxHeight())
+                    val instead = typing && highlighted && !calm // a faixa de baixo está ocupada; o escrito está no meio
+                    if (instead) Highlight(state.highlightText, Modifier.weight(1f).fillMaxHeight(), card = true)
+                    PathAndStop(state, act, pathModifier = Modifier.weight(1f).fillMaxHeight(), showDraft = !instead)
                 }
                 // O texto em destaque toma o lugar da faixa quando ela só diria que está tudo bem. A altura do conjunto é a
                 // mesma com e sem faixa: perder o rosto ou começar o gesto não pode mexer os alvos.
-                val highlighted = state.highlightText != null
                 Column(
                     modifier = Modifier.fillMaxWidth().height(if (highlighted && !typing) 120.dp else 52.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (!highlighted || !calm) Status(state, act, Modifier.fillMaxWidth().height(52.dp))
-                    if (highlighted && (calm || !typing)) Highlight(state.highlightText, Modifier.fillMaxWidth().weight(1f))
+                    if (highlighted && (calm || !typing)) Highlight(state.highlightText, Modifier.fillMaxWidth().weight(1f), card = typing)
                 }
                 content(Modifier.fillMaxWidth().weight(1f))
                 Row(Modifier.fillMaxWidth().height(68.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -170,30 +181,36 @@ private fun Status(state: AppUiState, onAction: (UiAction) -> Unit, modifier: Mo
     )
 }
 
-/** Letra grande para quem cuida ler, principalmente quando a voz falha. */
+/**
+ * Letra grande para quem cuida ler, principalmente quando a voz falha.
+ * @param card no teclado: faixa baixa, com fundo de aviso, porque ali a letra não cresce o bastante para chamar a atenção.
+ */
 @Composable
-private fun Highlight(text: String?, modifier: Modifier) {
+private fun Highlight(text: String?, modifier: Modifier, card: Boolean = false) {
     if (text == null) return
+    val tone = if (card) Tone.WARNING else Tone.SCREEN
+    val place = if (card) modifier.background(Color(tone.background), RoundedCornerShape(12.dp)).padding(horizontal = 6.dp) else modifier
     FitText(
         text = text,
-        tone = Tone.SCREEN,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+        tone = tone,
+        modifier = place.testTag(HIGHLIGHT_TAG).semantics { liveRegion = LiveRegionMode.Assertive },
         maxSp = 44,
-        floorDp = 22,
+        floorDp = if (card) 16 else 22,
     )
 }
 
-/** Caminho aberto, ou o texto escrito no teclado, e, durante a fala, "Parar". */
+internal const val HIGHLIGHT_TAG = "destaque"
+
+/** Caminho aberto, ou, com [showDraft], o texto escrito no teclado, e, durante a fala, "Parar". */
 @Composable
-private fun PathAndStop(state: AppUiState, onAction: (UiAction) -> Unit, pathModifier: Modifier) {
+private fun PathAndStop(state: AppUiState, onAction: (UiAction) -> Unit, pathModifier: Modifier, showDraft: Boolean) {
     if (state.screen == AppScreen.PHRASES && state.breadcrumb.isNotEmpty()) {
         val path = state.breadcrumb.joinToString(" › ")
         FitText(path, Tone.SCREEN, pathModifier.semantics(mergeDescendants = true) { contentDescription = "Você está em: $path" }, maxSp = 18)
         if (needsBackButton(state)) BarButton("Voltar", { onAction(UiAction.Back) }, Modifier.width(80.dp).fillMaxHeight())
     }
-    if (state.screen == AppScreen.KEYBOARD) {
-        // Inteiro, para quem conversa ler; em paisagem é também o lugar do texto em destaque.
-        val text = state.highlightText ?: state.draft?.text.orEmpty()
+    if (state.screen == AppScreen.KEYBOARD && showDraft) {
+        val text = state.draft?.text.orEmpty() // inteiro, para quem conversa ler
         if (text.isEmpty()) {
             Spacer(pathModifier)
         } else {
