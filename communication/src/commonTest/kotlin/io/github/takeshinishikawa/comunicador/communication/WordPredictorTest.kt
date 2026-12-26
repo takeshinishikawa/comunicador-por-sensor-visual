@@ -99,30 +99,45 @@ class WordPredictorTest {
         assertEquals(1, saved.pairs.getValue("oi").getValue("joaquim"))
     }
 
+    /** Memória cheia: [LearnedWords.MAX_WORDS] palavras e [LearnedWords.MAX_PAIRS] pares, todos com [uses] usos, menos o primeiro. */
+    private fun full(uses: Int) = LearnedWords(
+        (1..LearnedWords.MAX_WORDS).associate { "w$it" to if (it == 1) 9 else uses },
+        mapOf("^" to (1..LearnedWords.MAX_PAIRS).associate { "w$it" to if (it == 1) 9 else uses }),
+    )
+
     @Test
-    fun learningKeepsTheMostUsedWithinTheLimits() {
-        val full = LearnedWords(
-            (1..LearnedWords.MAX_WORDS).associate { "w$it" to if (it == 1) 5 else 1 },
-            mapOf("^" to (1..LearnedWords.MAX_PAIRS).associate { "w$it" to if (it == 1) 5 else 1 }),
-        )
-        predictor.restore(full)
-        predictor.learn("w2") // usada de novo: deixa de ser a mais antiga
+    fun aFullMemoryMakesRoomByForgettingTheLeastUsedAndOldest() {
+        predictor.restore(full(uses = 1))
+        assertEquals(LearnedWords.MAX_WORDS, predictor.learn("w2").words.size, "cheia, mas nada novo: ninguém sai")
         val saved = predictor.learn("nova palavra")
-        assertEquals(LearnedWords.MAX_WORDS, saved.words.size)
-        assertEquals(LearnedWords.MAX_PAIRS, saved.pairs.values.sumOf { it.size })
-        assertTrue(listOf("w1", "w2", "nova", "palavra").all { it in saved.words })
-        assertTrue(listOf("w3", "w4").none { it in saved.words })
+        val room = LearnedWords.MAX_WORDS / 10
+        assertEquals(LearnedWords.MAX_WORDS - room, saved.words.size)
+        assertEquals(LearnedWords.MAX_PAIRS * 9 / 10, saved.pairs.values.sumOf { it.size })
+        assertTrue(listOf("w1", "w2", "nova", "palavra").all { it in saved.words }) // a mais usada, a repetida e as de agora
+        // 1.002 palavras, saem as 102 mais antigas de 1 uso; w2, usada de novo, não está entre elas.
+        assertEquals((3..104).map { "w$it" }, (1..LearnedWords.MAX_WORDS).map { "w$it" }.filter { it !in saved.words })
         assertEquals(1, saved.pairs.getValue("nova").getValue("palavra"))
         assertFalse("w3" in saved.pairs.getValue("^"))
     }
 
+    /** Tudo com 2 usos ou mais: a palavra nova tem de ficar e crescer, mesmo com outras novas entre um uso e outro. */
     @Test
-    fun amongEquallyUsedWordsTheOneUnusedForLongestLeaves() {
-        val counts = LearnedCounts(LearnedWords((1..LearnedWords.MAX_WORDS).associate { "w$it" to if (it == 2) 1 else 2 }))
-        counts.add("w2") // empata com as outras, mas é a mais recente
-        counts.add(LearnedWords(mapOf("x" to 9, "y" to 9)))
-        val kept = counts.toLearnedWords().words
-        assertEquals(listOf("w1", "w3"), (1..LearnedWords.MAX_WORDS).map { "w$it" }.filter { it !in kept })
+    fun aFullMemoryStillLearnsNewWords() {
+        predictor.restore(full(uses = 2))
+        repeat(3) { day ->
+            assertEquals(day + 1, predictor.learn("oi joaquim").words["joaquim"])
+            repeat(10) { predictor.learn("outra x${day}y$it") }
+        }
+        val saved = predictor.learn("")
+        assertEquals(3, saved.words["joaquim"])
+        assertEquals(3, saved.pairs["oi"]?.get("joaquim"))
+        assertEquals("joaquim", suggest("", "oi").first())
+    }
+
+    @Test
+    fun aTextLongerThanTheMemoryStaysWithinTheLimits() {
+        val saved = predictor.learn((1..2_500).joinToString(" ") { "w$it" })
+        assertTrue(saved.words.size <= LearnedWords.MAX_WORDS && saved.pairs.values.sumOf { it.size } <= LearnedWords.MAX_PAIRS)
     }
 
     @Test
