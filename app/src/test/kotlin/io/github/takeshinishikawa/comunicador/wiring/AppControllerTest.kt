@@ -351,6 +351,39 @@ class AppControllerTest {
     }
 
     @Test
+    fun aStoredCalibrationThatWasSlowOrFailedToLoadIsFoundLater() {
+        val stored = FakeDisk()
+        appTest(stored) { open(); calibrate(); pass(100) }
+        listOf<FakeDisk.(Boolean) -> Unit>(
+            { bad -> delayMillis = if (bad) 5_000 else 0 },
+            { bad -> failure = if (bad) ({ IllegalStateException() }) else null },
+        ).forEach { trouble ->
+            val disk = FakeDisk().apply { this.stored += stored.stored; trouble(true) }
+            appTest(disk) {
+                open()
+                pass(3_500)
+                assertEquals(off(GazeUnavailableReason.NOT_CALIBRATED), state.gaze)
+                disk.trouble(false)
+                assertTrue(passUntil(15_000) { state.gaze == GazeAvailability.Available } < 15_000)
+
+                disk.trouble(true)
+                app.onRotation(90) // aqui não há nada gravado: as tentativas acabam
+                pass(120_000)
+                assertEquals(off(GazeUnavailableReason.NOT_CALIBRATED), state.gaze)
+                disk.stored += disk.stored.mapKeys { (key, _) -> key.copy(rotationDegrees = 90) }
+                disk.trouble(false)
+                pass(60_000)
+                assertEquals(off(GazeUnavailableReason.NOT_CALIBRATED), state.gaze)
+                app.onVisible(false)
+                pass(300)
+                app.onVisible(true) // reabrir procura de novo
+                pass(1_500)
+                assertEquals(GazeAvailability.Available, state.gaze)
+            }
+        }
+    }
+
+    @Test
     fun theBellRingsByGazeOnEveryScreenWhereTheGazeCounts() = appTest {
         open()
         calibrate()
@@ -388,6 +421,20 @@ class AppControllerTest {
         }
     }
 
+    @Test
+    fun askingForTheBellBetweenRepetitionsAlwaysReachesIt() = appTest {
+        open()
+        calibrate()
+        fun waiting() { bell.state.value = BellState(BellPhase.SILENT_WAIT, 1_000L); pass(10) }
+        waiting()
+        app.act(UiAction.RingBell)
+        assertEquals(BellPhase.RINGING, bell.state.value.phase)
+        waiting()
+        look(Direction.CENTER, 1_000)
+        look(Direction.UP, 4_500)
+        assertEquals(BellPhase.RINGING, bell.state.value.phase)
+    }
+
     // Voz
 
     @Test
@@ -408,7 +455,7 @@ class AppControllerTest {
     }
 
     @Test
-    fun guidanceNeverTalksOverThePhraseAndIsSilentWhileTheBellRings() = appTest {
+    fun guidanceNeverTalksOverThePhraseAndTheCenterReminderIsSilentWhileTheBellRings() = appTest {
         open()
         app.act(UiAction.SelectItem("dor-cabeca"))
         app.act(UiAction.StartCalibration)
