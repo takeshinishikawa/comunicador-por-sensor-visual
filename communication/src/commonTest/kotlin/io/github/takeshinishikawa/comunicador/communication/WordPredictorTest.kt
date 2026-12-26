@@ -45,7 +45,7 @@ class WordPredictorTest {
         val shown = everyday.count { (previous, word) -> word in suggest(typedForm(word).take(2), previous) }
         val alone = everyday.count { (_, word) -> word in suggest(typedForm(word).take(2)) }
         println("Do dia a dia, com 2 letras, entre as 4 sugestões: $shown de ${everyday.size} na frase, $alone como 1ª palavra")
-        assertTrue(shown >= 30, "$shown de ${everyday.size}")
+        assertTrue(shown >= 38 && alone >= 36, "$shown na frase e $alone como 1ª palavra, de ${everyday.size}")
     }
 
     @Test

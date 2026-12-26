@@ -82,8 +82,8 @@ class EffortTest {
         val without = perWord(withoutSuggestions)
         val with = perWord(withSuggestions)
         println("Seleções por palavra, contando Falar: ${without.shown()} sem sugestão, ${with.shown()} com")
-        assertTrue(without <= 15.4, "$without")
-        assertTrue(with <= 8.3, "$with")
+        assertTrue(without <= 15.3, "$without")
+        assertTrue(with <= 8.05, "$with")
     }
 
     @Test
@@ -91,8 +91,8 @@ class EffortTest {
         val long = frequent.filter { it.length >= 6 }
         val saved = long.map { cost(withoutSuggestions, it) - cost(withSuggestions, it) }
         println("Economia nas ${long.size} palavras de 6+ letras: média ${saved.average().shown()}, menor ${saved.min()}")
-        assertTrue(saved.average() >= 2.0, "${saved.average()}")
-        assertTrue(saved.min() >= 0, "${saved.min()}")
+        assertTrue(saved.average() >= 11.4, "${saved.average()}")
+        assertTrue(saved.min() >= 2, "${saved.min()}")
     }
 
     private fun Double.shown(): String = ((this * 100).roundToInt() / 100.0).toString()
