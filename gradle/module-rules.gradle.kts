@@ -19,10 +19,12 @@ val allowedModules: Map<String, Set<String>> = mapOf(
     ":interaction" to setOf(":core"),
     ":safety" to setOf(":core"),
     ":data" to setOf(":core"),
+    ":communication" to setOf(":core"),
     ":ui:designsystem" to setOf(":core"),
     ":ui:screens" to setOf(":core", ":ui:designsystem"),
     ":app" to setOf(
-        ":core", ":vision", ":gaze", ":interaction", ":voice", ":g2p", ":safety", ":data", ":ui:designsystem", ":ui:screens",
+        ":core", ":vision", ":gaze", ":interaction", ":voice", ":g2p", ":safety", ":data", ":communication",
+        ":ui:designsystem", ":ui:screens",
     ),
     ":lab:f0" to setOf(":core", ":vision", ":gaze", ":g2p", ":voice"),
     ":tools:replay" to setOf(":core", ":core:testing", ":gaze", ":g2p", ":interaction"),

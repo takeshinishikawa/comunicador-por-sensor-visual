@@ -20,7 +20,8 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 | `:g2p` P | texto em português → fonemas → IDs da voz Piper | `G2p` | `:core` |
 | `:interaction` P | máquina do app: olhar, toque e tempo → `AppUiState` e `AppEffect` | `interaction/AGENTS.md` | `:core` |
 | `:safety` P | campainha e sua retomada | `safety/AGENTS.md` | `:core` |
-| `:data` P | frases padrão, ajustes e calibração gravados | `data/AGENTS.md` | `:core` |
+| `:data` P | frases padrão, ajustes, calibração e palavras aprendidas gravados | `data/AGENTS.md` | `:core` |
+| `:communication` P | teclado pelo olhar, sugestão de palavras e dicionário | `communication/AGENTS.md` | `:core` |
 | `:vision` | câmera frontal + MediaPipe → `FaceFeatures`; único que vê quadros | `CameraFeatureSource` | `:core` |
 | `:voice` | fala offline em cadeia, "nunca mudo" | `SpeechOrchestrator` | `:core`, `:g2p` |
 | `:ui:designsystem` | tema e peças das telas (Compose Multiplatform) | `ComunicadorTheme` | `:core` |
