@@ -13,7 +13,7 @@ data class GazeMeasurement(
     /** Parte dos quadros com |v| < [GazeMeter.CENTER_LIMIT], 0..1. */
     val centerShare: Float? = null,
     val fps: Float? = null,
-    /** A mesma mediana e a mesma parte no centro depois de o app refazer o centro em repouso: é o que decide as escolhas. */
+    /** A mesma mediana e a mesma parte no centro depois de o app descontar o descanso torto: é o que decide as escolhas. */
     val medianVerticalUsed: Float? = null,
     val centerShareUsed: Float? = null,
 )
@@ -38,8 +38,9 @@ class GazeMeter {
 
     /**
      * Um quadro com o olhar valendo; mais de [MAX_GAP_NANOS] sem chamar não conta como tempo. [horizontal] e [vertical] são
-     * frações do extremo calibrado, a partir do centro **calibrado** (a medida do A56 em 25/12); [verticalUsed], a partir do
-     * centro refeito em repouso. `NaN` = olho fechado ou sem sinal: conta no tempo, não na posição.
+     * frações do extremo calibrado, a partir do centro **calibrado** (a medida do A56 em 25/12); [verticalUsed], com o
+     * descanso torto descontado (igual a [vertical] com a correção desligada). `NaN` = olho fechado ou sem sinal: conta no
+     * tempo, não na posição.
      */
     fun onFrame(tsNanos: Long, horizontal: Float, vertical: Float, verticalUsed: Float) {
         val gap = lastNanos?.let { tsNanos - it } ?: 0L

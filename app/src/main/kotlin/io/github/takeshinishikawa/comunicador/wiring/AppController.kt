@@ -81,6 +81,11 @@ class AppController(
     /** Atualizada só com a tela Ritmo aberta. */
     val measurement: StateFlow<GazeMeasurement> = measured.asStateFlow()
 
+    private val correction = MutableStateFlow(REST_CORRECTION)
+
+    /** O descanso torto é descontado ([RestCenteringParams])? Só para o teste no aparelho: em RAM, nunca gravado. */
+    val restCorrection: StateFlow<Boolean> = correction.asStateFlow()
+
     private val desk = VoiceDesk(voice, scope, log) { session.state.settings.speechRate }
     private val guide = CalibrationGuide(GuideOutput())
     private val tracking = TrackingController(camera, { camera.isFailing }, clock, scope, log, ::onFrame)
@@ -150,6 +155,18 @@ class AppController(
         meter.reset()
         measured.value = meter.summary()
     }
+
+    /** Liga ou desliga a correção do descanso, na mesma calibração. Trocar zera a medição: ela nunca mistura as duas. */
+    fun setRestCorrection(on: Boolean) = guarded {
+        if (on == correction.value) return@guarded
+        correction.value = on
+        key?.let { known[it] }?.let(::use)
+        resetMeasurement()
+        refreshAvailability()
+    }
+
+    /** Aberto de novo, e não só de volta à frente ou refeito num giro: a correção do descanso volta ao padrão. */
+    fun onReopened() = setRestCorrection(REST_CORRECTION)
 
     // endregion
 
@@ -255,7 +272,7 @@ class AppController(
                     exit = 0.3f,
                     poseCompensation = true,
                     poseParams = PoseCompensationParams.forScreen(screenLongSideCm, rotation),
-                    restCentering = RestCenteringParams(),
+                    restCentering = if (correction.value) RestCenteringParams() else null,
                 ),
             )
         }
@@ -376,6 +393,7 @@ class AppController(
     }
 
     private companion object {
+        const val REST_CORRECTION = true
         const val NANOS_PER_MILLI = 1_000_000L
         const val TICK_MILLIS = 200L
         const val MEASURE_TICKS = 5

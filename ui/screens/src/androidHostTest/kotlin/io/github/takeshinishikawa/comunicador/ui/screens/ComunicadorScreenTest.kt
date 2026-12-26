@@ -318,9 +318,17 @@ class ComunicadorScreenTest : UiHostTest() {
         }
         onNodeWithText("Entendi").performClick()
         assertTrue(onAllNodesWithText("Zerar a medição").fetchSemanticsNodes().isEmpty())
-        measurement = TestMeasurement(listOf("Escolhas pelo olhar: 3")) { resets++ }
+        val asked = mutableListOf<Boolean>()
+        measurement = TestMeasurement(listOf("Escolhas pelo olhar: 3"), true, { asked += it }) { resets++ }
         onNodeWithText("Escolhas pelo olhar: 3").performScrollTo().assertIsDisplayed()
         onNodeWithText("Zerar a medição").performScrollTo().performClick()
         assertEquals(1, resets)
+        onNodeWithText("Correção do descanso: ligada (escolhido)").performScrollTo().performClick() // já é: não zera nada
+        onNodeWithText("Correção do descanso: desligada").performScrollTo().performClick()
+        assertEquals(listOf(false), asked)
+        measurement = TestMeasurement(emptyList(), false, { asked += it }) { resets++ }
+        onNodeWithText("Correção do descanso: desligada (escolhido)").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Correção do descanso: ligada").performScrollTo().performClick()
+        assertEquals(listOf(false, true), asked)
     }
 }

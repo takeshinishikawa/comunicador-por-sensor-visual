@@ -545,28 +545,84 @@ class AppControllerTest {
 
     // Medição de teste
 
-    /** TK-082: o centro é refeito em repouso, a medição mostra os dois números e o sim (CIMA) e o não (BAIXO) seguem valendo. */
-    @Test
-    fun skewedRestIsCorrectedShownAndStillAnswers() = appTest {
-        open()
-        calibrate()
+    /** A medição de um minuto descansando em 0,4 do extremo, no sim ou não. */
+    private fun AppRig.restSkewed(): GazeMeasurement {
         app.act(UiAction.OpenQuickPanel)
         app.resetMeasurement()
         camera.skew = 0.4f
         look(Direction.CENTER, 60_000)
         app.act(UiAction.OpenPace)
         pass(1_500)
-        val m = app.measurement.value
-        assertEquals(0.4f, assertNotNull(m.medianVertical), 0.05f)
-        assertTrue(assertNotNull(m.medianVerticalUsed) < 0.1f, "$m")
-        assertTrue(assertNotNull(m.centerShareUsed) > assertNotNull(m.centerShare), "$m")
-        assertEquals(0, m.selections, "$m")
+        return app.measurement.value
+    }
+
+    /** Sim (CIMA) e depois não (BAIXO), com o mesmo descanso torto entre eles; devolve o que o app falou. */
+    private fun AppRig.answerYesThenNo(): List<String> {
         app.act(UiAction.OpenQuickPanel)
-        listOf(Direction.UP to "Sim", Direction.DOWN to "Não").forEach { (side, answer) ->
+        val before = voice.texts.size
+        listOf(Direction.UP, Direction.DOWN).forEach { side ->
+            camera.skew = 0.4f
             look(Direction.CENTER, 2_500)
+            camera.skew = 0f // só o descanso é torto
             look(side, 1_600)
-            assertEquals(answer, voice.texts.last())
         }
+        return voice.texts.drop(before)
+    }
+
+    /** TK-082: o descanso torto é descontado, a medição mostra os dois números e o sim e o não seguem valendo. */
+    @Test
+    fun skewedRestIsCorrectedShownAndStillAnswers() = appTest {
+        open()
+        calibrate()
+        val m = restSkewed()
+        assertEquals(0.4f, assertNotNull(m.medianVertical), 0.05f)
+        assertTrue(assertNotNull(m.medianVerticalUsed) < 0.36f, "$m")
+        assertTrue(assertNotNull(m.centerShareUsed) > 0.9f && assertNotNull(m.centerShare) < 0.1f, "$m")
+        assertEquals(0, m.selections, "$m")
+        assertEquals(listOf("Sim", "Não"), answerYesThenNo())
+    }
+
+    /** O interruptor do teste: vale na hora, na mesma calibração, zera a medição só se mudar, e reabrir volta ao padrão. */
+    @Test
+    fun theRestCorrectionSwitchesOffInMemoryAndComesBackOnReopening() = appTest {
+        open()
+        calibrate()
+        look(Direction.CENTER, 5_000)
+        app.act(UiAction.OpenPace)
+        pass(1_500)
+        assertTrue(app.restCorrection.value)
+        app.setRestCorrection(true)
+        assertTrue(app.measurement.value.gazeMillis > 0, "não mudou nada: a medição fica")
+        val saved = disk.stored.toMap()
+
+        app.setRestCorrection(false)
+        assertEquals(GazeMeasurement(), app.measurement.value)
+        assertEquals(GazeAvailability.Available, state.gaze)
+        val off = restSkewed()
+        assertEquals(assertNotNull(off.medianVertical), off.medianVerticalUsed)
+        assertEquals(off.centerShare, off.centerShareUsed)
+        assertFalse("Não" in answerYesThenNo(), "o defeito de antes: o descanso torto prende o olhar em CIMA")
+
+        app.onVisible(false)
+        pass(5_000)
+        app.onVisible(true)
+        pass(1_500)
+        assertFalse(app.restCorrection.value, "ida e volta no meio do teste não troca")
+        app.onReopened()
+        assertTrue(app.restCorrection.value)
+        assertEquals(GazeMeasurement(), app.measurement.value)
+        assertTrue(assertNotNull(restSkewed().centerShareUsed) > 0.9f)
+        assertEquals(saved, disk.stored.toMap(), "nada disto é gravado")
+    }
+
+    /** Trocar antes de haver calibração vale para a que vier. */
+    @Test
+    fun theRestCorrectionChosenBeforeCalibratingApplies() = appTest {
+        open()
+        app.setRestCorrection(false)
+        calibrate()
+        val m = restSkewed()
+        assertEquals(assertNotNull(m.medianVertical), m.medianVerticalUsed)
     }
 
     @Test

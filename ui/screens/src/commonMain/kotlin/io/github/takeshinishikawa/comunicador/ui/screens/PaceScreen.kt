@@ -24,8 +24,17 @@ import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 
-/** Números do teste no aparelho, já em texto. */
-class TestMeasurement(val lines: List<String>, val onReset: () -> Unit)
+/**
+ * Teste no aparelho: os números, já em texto, e o interruptor da correção do descanso, para comparar com e sem ela.
+ *
+ * @param onRestCorrection trocar zera a medição.
+ */
+class TestMeasurement(
+    val lines: List<String>,
+    val restCorrection: Boolean,
+    val onRestCorrection: (Boolean) -> Unit,
+    val onReset: () -> Unit,
+)
 
 /** Ritmo: tela do cuidador, só por toque. Cada mudança vale na hora. */
 @Composable
@@ -84,6 +93,16 @@ internal fun PaceContent(
             Title("Medição de teste")
             measurement.lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
             BarButton("Zerar a medição", measurement.onReset, button)
+            listOf(true to "ligada", false to "desligada").forEach { (on, label) ->
+                val chosen = on == measurement.restCorrection
+                BarButton(
+                    text = "Correção do descanso: $label" + if (chosen) " (escolhido)" else "",
+                    onClick = { if (!chosen) measurement.onRestCorrection(on) },
+                    modifier = button.semantics { selected = chosen },
+                    tone = if (chosen) Tone.YES else Tone.QUIET,
+                )
+            }
+            Text("Trocar zera a medição. Não fica gravado: volta ao padrão ao reabrir o app.", style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

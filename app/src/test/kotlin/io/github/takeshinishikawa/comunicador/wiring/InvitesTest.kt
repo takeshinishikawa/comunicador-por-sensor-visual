@@ -33,9 +33,9 @@ class InvitesTest {
         assertEquals("Escolhas pelo olhar: 7; falas: 2; campainhas: 1", lines[1])
         assertEquals("Distância do meio (0 = meio, 1 = borda): vertical 0,31, horizontal 0,05", lines[2])
         assertEquals("Quadros perto do meio na vertical: 49%", lines[3])
-        assertEquals("Depois da correção do repouso: vertical 0,08; perto do meio 97%", lines[4])
+        assertEquals("Depois da correção do descanso: vertical 0,08; perto do meio 97%", lines[4])
         assertEquals("Quadros por segundo: 28,5", lines[5])
-        assertEquals("Depois da correção do repouso: vertical –; perto do meio –", GazeMeasurement().lines()[4])
+        assertEquals("Depois da correção do descanso: vertical –; perto do meio –", GazeMeasurement().lines()[4])
         assertEquals("Quadros por segundo: –", GazeMeasurement().lines()[5])
     }
 
