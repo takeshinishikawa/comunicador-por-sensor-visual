@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) graph.app.onReopened()
         enableEdgeToEdge()
         // Quem usa o olhar não toca na tela: sem isto ela apagaria no meio de uma frase.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity() {
     private fun Screen() {
         val state by graph.app.state.collectAsState()
         val measurement by graph.app.measurement.collectAsState()
+        val restCorrection by graph.app.restCorrection.collectAsState()
         val preview by graph.camera.preview.collectAsState()
         // O convite é da abertura. Depois do primeiro toque ou do olhar funcionando, a faixa de estado basta.
         var invited by rememberSaveable { mutableStateOf(false) }
@@ -98,7 +100,9 @@ class MainActivity : ComponentActivity() {
                     },
                     versionLabel = BuildConfig.VERSION_NAME,
                     invite = invite?.let { kind -> Invite(kind.message, kind.action, onAccept = { accept(kind) }, onDismiss = { invited = true }) },
-                    measurement = remember(measurement) { TestMeasurement(measurement.lines(), graph.app::resetMeasurement) },
+                    measurement = remember(measurement, restCorrection) {
+                        TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, graph.app::resetMeasurement)
+                    },
                 )
             }
         }

@@ -32,7 +32,7 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 
 ## A medir no aparelho
 - **`MIN_STRENGTH` = 0,75:** quem só sustenta 0,74 do extremo calibrado nunca escolhe pelo olhar; o progresso para em 0,99, sem
-  aviso. O valor saiu de repouso simulado; falta ver no aparelho a força de quem olha de propósito, principalmente com fadiga.
+  aviso. O valor saiu de repouso simulado; falta ver no aparelho a força de quem olha de propósito, principalmente com fadiga. Mudou aqui, mude `RestCenteringParams.requiredStrength` em `:gaze`.
 
 ## Regras
 - Depende só de `:core`. Sem Compose, sem Android, sem corrotina própria: quem chama dá o tempo (`Clock` ou carimbo).

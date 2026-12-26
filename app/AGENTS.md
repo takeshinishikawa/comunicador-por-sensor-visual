@@ -7,12 +7,12 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 
 | Onde | O quê |
 | :--- | :--- |
-| `wiring/AppController` | liga quadros, toque, tempo, voz, campainha e disco à `TalkSession`; dono da calibração da posição atual |
+| `wiring/AppController` | liga quadros, toque, tempo, voz, campainha e disco à `TalkSession`; dono da calibração da posição atual e do interruptor da correção do descanso (`setRestCorrection`: só em RAM, **desligada por padrão**, trocar zera a medição) |
 | `wiring/TrackingController` | uma coleta da câmera só com o app à frente e permissão; estados e novas tentativas espaçadas |
 | `wiring/VoiceDesk` | quem fala agora: a frase da pessoa ganha da orientação |
 | `wiring/VoiceChain` | voz do sistema → texto e bipe; refaz o motor que morreu e mantém cada motor na thread dele |
 | `wiring/VisibleScreens` | app à frente = alguma Activity à frente, em qualquer ordem de `onStart`/`onStop` |
-| `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM); convites da abertura e textos da medição |
+| `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM; vertical a partir do centro calibrado e o que o app usou, igual com a correção do descanso desligada); convites da abertura e textos da medição |
 | `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo |
 | `AndroidCamera`, `AndroidVoice` | câmera (`:vision`) e voz do sistema (`:voice`) atrás de `CameraPort` e `VoiceOutput` |
 | `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente |

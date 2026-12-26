@@ -38,11 +38,14 @@ fun GazeMeasurement.lines(): List<String> {
         "Tempo com o olhar valendo: ${seconds / 60} min ${seconds % 60} s",
         "Escolhas pelo olhar: $selections; falas: $spoken; campainhas: $bells",
         "Distância do meio (0 = meio, 1 = borda): vertical ${decimal(medianVertical, 100)}, horizontal ${decimal(medianHorizontal, 100)}",
-        "Quadros perto do meio na vertical: ${centerShare?.let { "${(it * 100).roundToInt()}%" } ?: "–"}",
+        "Quadros perto do meio na vertical: ${percent(centerShare)}",
+        "Depois da correção do descanso: vertical ${decimal(medianVerticalUsed, 100)}; perto do meio ${percent(centerShareUsed)}",
         "Quadros por segundo: ${decimal(fps, 10)}",
         "Conta desde o último Zerar, só nas frases, no sim ou não e na pausa. Não é gravada: some ao fechar o app.",
     )
 }
+
+private fun percent(share: Float?): String = share?.let { "${(it * 100).roundToInt()}%" } ?: "–"
 
 /** Com vírgula e 1 ou 2 casas ([scale] 10 ou 100), igual em qualquer idioma do celular. */
 private fun decimal(value: Float?, scale: Int): String {

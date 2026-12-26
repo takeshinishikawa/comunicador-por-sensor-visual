@@ -25,6 +25,7 @@ import io.github.takeshinishikawa.comunicador.gaze.CalibrationGuide
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCodec
 import io.github.takeshinishikawa.comunicador.gaze.PoseCompensationParams
+import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
 import io.github.takeshinishikawa.comunicador.interaction.TalkSession
 import kotlinx.coroutines.CoroutineScope
@@ -79,6 +80,11 @@ class AppController(
 
     /** Atualizada só com a tela Ritmo aberta. */
     val measurement: StateFlow<GazeMeasurement> = measured.asStateFlow()
+
+    private val correction = MutableStateFlow(REST_CORRECTION)
+
+    /** O descanso torto é descontado ([RestCenteringParams])? Desligado por padrão; só para o teste no aparelho: em RAM, nunca gravado. */
+    val restCorrection: StateFlow<Boolean> = correction.asStateFlow()
 
     private val desk = VoiceDesk(voice, scope, log) { session.state.settings.speechRate }
     private val guide = CalibrationGuide(GuideOutput())
@@ -150,6 +156,18 @@ class AppController(
         measured.value = meter.summary()
     }
 
+    /** Liga ou desliga a correção do descanso, na mesma calibração. Trocar zera a medição: ela nunca mistura as duas. */
+    fun setRestCorrection(on: Boolean) = guarded {
+        if (on == correction.value) return@guarded
+        correction.value = on
+        key?.let { known[it] }?.let(::use)
+        resetMeasurement()
+        refreshAvailability()
+    }
+
+    /** Aberto de novo, e não só de volta à frente ou refeito num giro: a correção do descanso volta ao padrão. */
+    fun onReopened() = setRestCorrection(REST_CORRECTION)
+
     // endregion
 
     private suspend fun tickForever() {
@@ -187,7 +205,8 @@ class AppController(
         meter.onFrame(
             features.tsNanos,
             horizontal = if (seen) estimator.lastNormalizedHorizontal else Float.NaN,
-            vertical = if (seen) estimator.lastNormalizedVertical else Float.NaN,
+            vertical = if (seen) estimator.lastVerticalFromCalibration else Float.NaN,
+            verticalUsed = if (seen) estimator.lastNormalizedVertical else Float.NaN,
         )
         if (effects.isNotEmpty()) {
             val spoke = effects.any { it is AppEffect.Speak }
@@ -253,6 +272,7 @@ class AppController(
                     exit = 0.3f,
                     poseCompensation = true,
                     poseParams = PoseCompensationParams.forScreen(screenLongSideCm, rotation),
+                    restCentering = if (correction.value) RestCenteringParams() else null,
                 ),
             )
         }
@@ -373,6 +393,8 @@ class AppController(
     }
 
     private companion object {
+        /** Desligada até o aparelho decidir: ajuda quem descansa torto, mas quem descansa muito trêmulo fala sozinho mais vezes. */
+        const val REST_CORRECTION = false
         const val NANOS_PER_MILLI = 1_000_000L
         const val TICK_MILLIS = 200L
         const val MEASURE_TICKS = 5

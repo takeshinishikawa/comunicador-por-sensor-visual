@@ -145,4 +145,22 @@ class MainActivityTest {
         assertEquals(listOf("Dor"), state.breadcrumb)
         assertTrue(assertNotNull(activity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
+
+    /** O interruptor do teste sobrevive a um giro e volta ao padrão numa abertura nova, mesmo com o processo ainda vivo. */
+    @Test
+    fun theRestCorrectionComesBackOnAFreshOpeningOnly() {
+        val app = application.graph.app
+        runAndroidComposeUiTest<MainActivity> {
+            onNodeWithText("Entendi").performClick()
+            onNodeWithText("Agora não, usar o toque").performClick()
+            onNodeWithText("Ritmo").performClick()
+            onNodeWithText("Correção do descanso: ligada").performScrollTo().performClick()
+            onNodeWithText("Correção do descanso: ligada (escolhido)").assertIsDisplayed()
+            assertNotNull(activity).recreate()
+            waitForIdle()
+            assertEquals(true, app.restCorrection.value)
+        }
+        Robolectric.buildActivity(MainActivity::class.java).create()
+        assertEquals(false, app.restCorrection.value)
+    }
 }

@@ -545,6 +545,89 @@ class AppControllerTest {
 
     // Medição de teste
 
+    /** A medição de um minuto descansando em 0,4 do extremo, no sim ou não. */
+    private fun AppRig.restSkewed(): GazeMeasurement {
+        app.act(UiAction.OpenQuickPanel)
+        app.resetMeasurement()
+        camera.skew = 0.4f
+        look(Direction.CENTER, 60_000)
+        app.act(UiAction.OpenPace)
+        pass(1_500)
+        return app.measurement.value
+    }
+
+    /** Sim (CIMA) e depois não (BAIXO), com o mesmo descanso torto entre eles; devolve o que o app falou. */
+    private fun AppRig.answerYesThenNo(): List<String> {
+        app.act(UiAction.OpenQuickPanel)
+        val before = voice.texts.size
+        listOf(Direction.UP, Direction.DOWN).forEach { side ->
+            camera.skew = 0.4f
+            look(Direction.CENTER, 2_500)
+            camera.skew = 0f // só o descanso é torto
+            look(side, 1_600)
+        }
+        return voice.texts.drop(before)
+    }
+
+    /** TK-082, ligada: o descanso torto é descontado, a medição mostra os dois números e o sim e o não seguem valendo. */
+    @Test
+    fun skewedRestIsCorrectedShownAndStillAnswers() = appTest {
+        open()
+        calibrate()
+        app.setRestCorrection(true)
+        val m = restSkewed()
+        assertEquals(0.4f, assertNotNull(m.medianVertical), 0.05f)
+        assertTrue(assertNotNull(m.medianVerticalUsed) < 0.36f, "$m")
+        assertTrue(assertNotNull(m.centerShareUsed) > 0.9f && assertNotNull(m.centerShare) < 0.1f, "$m")
+        assertEquals(0, m.selections, "$m")
+        assertEquals(listOf("Sim", "Não"), answerYesThenNo())
+    }
+
+    /** O interruptor do teste: desligado por padrão, vale na hora, na mesma calibração, zera a medição só se mudar, e reabrir desliga. */
+    @Test
+    fun theRestCorrectionStartsOffSwitchesInMemoryAndGoesOffOnReopening() = appTest {
+        open()
+        calibrate()
+        look(Direction.CENTER, 5_000)
+        app.act(UiAction.OpenPace)
+        pass(1_500)
+        assertFalse(app.restCorrection.value)
+        app.setRestCorrection(false)
+        assertTrue(app.measurement.value.gazeMillis > 0, "não mudou nada: a medição fica")
+        val saved = disk.stored.toMap()
+        fun assertUncorrected() = restSkewed().let {
+            assertEquals(assertNotNull(it.medianVertical), it.medianVerticalUsed)
+            assertEquals(it.centerShare, it.centerShareUsed)
+        }
+        assertUncorrected()
+        assertFalse("Não" in answerYesThenNo(), "o defeito de antes: o descanso torto prende o olhar em CIMA")
+
+        app.setRestCorrection(true)
+        assertEquals(GazeMeasurement(), app.measurement.value)
+        assertEquals(GazeAvailability.Available, state.gaze)
+        assertTrue(assertNotNull(restSkewed().centerShareUsed) > 0.9f)
+
+        app.onVisible(false)
+        pass(5_000)
+        app.onVisible(true)
+        pass(1_500)
+        assertTrue(app.restCorrection.value, "ida e volta no meio do teste não troca")
+        app.onReopened()
+        assertFalse(app.restCorrection.value)
+        assertEquals(GazeMeasurement(), app.measurement.value)
+        assertUncorrected()
+        assertEquals(saved, disk.stored.toMap(), "nada disto é gravado")
+    }
+
+    /** Trocar antes de haver calibração vale para a que vier. */
+    @Test
+    fun theRestCorrectionChosenBeforeCalibratingApplies() = appTest {
+        open()
+        app.setRestCorrection(true)
+        calibrate()
+        assertTrue(assertNotNull(restSkewed().centerShareUsed) > 0.9f)
+    }
+
     @Test
     fun theMeasurementTakesOneScreenAtATimeAndReadingItAddsNothing() = appTest {
         open()
