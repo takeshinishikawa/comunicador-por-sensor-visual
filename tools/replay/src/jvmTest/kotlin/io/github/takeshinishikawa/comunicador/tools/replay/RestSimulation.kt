@@ -18,6 +18,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
+import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
 import io.github.takeshinishikawa.comunicador.interaction.TalkSession
@@ -50,6 +51,9 @@ internal val A56_PROFILES = listOf(
     RestNoise(bias = 0.37, sigma = 0.26),
     RestNoise(bias = 0.35, sigma = 0.16),
 )
+
+/** O estimador como o app o liga. A compensação de pose fica de fora: aqui a cabeça não se mexe. */
+internal val APP_CONFIG = CalibratedDirectionEstimator.Config(restCentering = RestCenteringParams())
 
 /** Pior que o medido: |v| mediano 0,5. */
 internal val WORSE_PROFILE = RestNoise(bias = 0.50, sigma = 0.16)
@@ -139,16 +143,30 @@ internal class RestSeries(
     }
 }
 
+/** Repouso cujo desvio muda aos poucos: AR(1) de 60 s, desvio-padrão 0,2, em torno de [bias]. */
+internal fun wanderingRest(seed: Int, minutes: Int, bias: Double): (Long) -> GazeTarget? {
+    val rng = SplitMix64(seed + 5_551L)
+    val keep = 1 / (1 + 1 / 60.0)
+    var x = rng.nextGaussian()
+    val bySecond = DoubleArray(minutes * 60 + 2) {
+        x = keep * x + sqrt(1 - keep * keep) * rng.nextGaussian()
+        bias + 0.2 * x
+    }
+    return { ms -> GazeTarget(null, bySecond[(ms / 1_000).toInt()]) }
+}
+
 /**
  * TK-089, cuidador em pé: além do ruído, a pessoa olha para cima (perto do extremo) 6 vezes por minuto, em instantes
  * sorteados, por 0,3 a [maxGlanceMillis] ms. A duração das olhadas é suposição.
  */
-internal fun standingCaregiver(seed: Int, noise: RestNoise, minutes: Int, maxGlanceMillis: Int): DirectionTrack {
+internal fun standingCaregiver(seed: Int, noise: RestNoise, minutes: Int, maxGlanceMillis: Int,
+    config: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
+): DirectionTrack {
     val rng = SplitMix64(seed + 991L)
     val starts = LongArray(minutes * 6) { it * 10_000L + rng.nextInt(5_000) }
     val ends = LongArray(starts.size) { starts[it] + 300 + rng.nextInt(maxGlanceMillis - 300) }
     val up = GazeTarget(0.0, 0.95)
-    return directions(seed, noise, minutes, CalibratedDirectionEstimator.Config()) { ms ->
+    return directions(seed, noise, minutes, config) { ms ->
         val i = (ms / 10_000).toInt()
         if (i < starts.size && ms in starts[i]..ends[i]) up else null
     }
@@ -290,5 +308,34 @@ internal fun intentional(
             // O último lado enchendo é o escolhido.
             return Intentional((millis - lookAt).takeIf { before == side }, wrong = before != side)
         }
+    }
+}
+
+/**
+ * "Sim" (CIMA) ou "Não" (BAIXO) no Painel rápido, ou a campainha na pausa, depois de um minuto de repouso com o desvio
+ * inteiro: tempo do estimador para se ajustar à pessoa, e o caso difícil para o olhar armar. Diferente de [intentional], que
+ * começa o olhar quase no centro.
+ *
+ * @param biasStays o desvio do repouso também se soma ao olhar de propósito (mudou a posição) ou não (só o descanso é torto).
+ * @return ms do movimento do olho até a resposta; `null` = não veio em 6 s, veio outra ou veio antes.
+ */
+internal fun answerAfterRest(
+    seed: Int, noise: RestNoise, side: Direction, reach: Double, biasStays: Boolean,
+    config: CalibratedDirectionEstimator.Config, bell: Boolean = false,
+): Long? {
+    val lookAt = 60_000L
+    val goal = GazeTarget(0.0, (if (side == Direction.UP) reach else -reach) + if (biasStays) noise.bias else 0.0)
+    val series = RestSeries(seed * 31L + side.ordinal + 77, noise) { if (it >= lookAt) goal else null }
+    val estimator = CalibratedDirectionEstimator(restCalibration, SignalVariant.BLENDSHAPES, config)
+    val session = sessionAt(if (bell) AppScreen.PAUSE else AppScreen.QUICK_PANEL, AppSettings())
+    val answer = if (side == Direction.UP) "Sim" else "Não"
+    while (true) {
+        val sample = estimator.update(series.next())
+        val millis = (sample.tsNanos - T0) / 1_000_000L - lookAt
+        if (millis < -4_000) continue // a sessão só abre 4 s antes
+        if (millis > 6_000) return null
+        val effects = session.onGaze(sample)
+        val done = if (bell) AppEffect.RingBell in effects else effects.any { it is AppEffect.Speak }
+        if (done) return millis.takeIf { it >= 0 && (bell || session.state.speaking == answer) }
     }
 }

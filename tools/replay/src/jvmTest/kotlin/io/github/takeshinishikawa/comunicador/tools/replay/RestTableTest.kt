@@ -5,6 +5,7 @@ import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
+import java.util.stream.IntStream
 import kotlin.test.Test
 
 /**
@@ -107,6 +108,57 @@ class RestTableTest {
                 intentional(it, a56Noise(it), Direction.UP, 1.0, stays, AppSettings(), CalibratedDirectionEstimator.Config(), screen, bell = true)
             }
             println("|$screen|$stays|${summary(runs, 3_000)}|")
+        }
+    }
+
+    private fun <T> each(n: Int, run: (Int) -> T): List<T> = IntStream.range(0, n).parallel().mapToObj { run(it) }.toList()
+
+    /**
+     * Antes e depois de refazer o centro em repouso. As sementes a partir de 50.000 são de **conferência**: os parâmetros foram
+     * escolhidos com as de 1.000 em diante. Quem mudar parâmetro escolhe com umas e relata as outras.
+     */
+    @Test
+    fun printCentering() {
+        if (System.getenv("REPOUSO_TABELA") != "1") return
+        val first = System.getenv("REPOUSO_SEMENTE")?.toInt() ?: 50_000
+        val hours = 24
+        val models = listOf<Pair<String, (RestNoise) -> RestNoise>>(
+            "base" to { it },
+            "tremor rápido" to { it.copy(tremorTauSeconds = 0.1, driftShare = 0.2) },
+            "lento" to { it.copy(tremorTauSeconds = 1.0, driftShare = 0.8, driftTauSeconds = 10.0) },
+            "desvio que muda" to { it },
+        )
+        println("|centro|ruído|perfil|frases: fala/h|frases: seleção/h|painel: fala/h|campainha/h (pior tela)|")
+        for ((name, config) in listOf("antes" to CalibratedDirectionEstimator.Config(), "depois" to APP_CONFIG)) {
+            for ((model, change) in models) for ((profile, noise) in listOf("A", "B", "C").zip(A56_PROFILES)) {
+                val counts = each(hours) { hour ->
+                    val n = bothSides(change(noise))(hour)
+                    val target = if (model == "desvio que muda") wanderingRest(first + hour, 60, n.bias) else { _ -> null }
+                    val track = directions(first + hour, n, 60, config, target)
+                    listOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE).map { countFalse(track, it, AppSettings()) }
+                }
+                val (phrases, panel, pause) = List(3) { screen -> counts.map { it[screen] }.reduce(FalseCounts::plus) }
+                println(
+                    "|$name|$model|$profile|%.1f|%.1f|%.1f|%.2f|".format(
+                        phrases.speeches / 24f, phrases.selections / 24f, panel.speeches / 24f,
+                        maxOf(phrases.bells, panel.bells, pause.bells) / 24f,
+                    ),
+                )
+            }
+        }
+        println("|centro|perfil|desvio soma no alvo|alcance|sim/não em 3 s|mediana ms|p95 ms|campainha em 3 s|mediana ms|p95 ms|")
+        for ((name, config) in listOf("antes" to CalibratedDirectionEstimator.Config(), "depois" to APP_CONFIG)) {
+            for ((profile, noise) in listOf("A", "B", "C").zip(A56_PROFILES)) for (stays in listOf(false, true)) for (reach in listOf(1.0, 0.8)) {
+                fun row(bell: Boolean): String {
+                    val runs = each(600) { i ->
+                        val side = if (bell || i % 2 == 0) Direction.UP else Direction.DOWN
+                        answerAfterRest(first + i, bothSides(noise)(i / 2), side, reach, stays, config, bell)
+                    }
+                    val ok = runs.filterNotNull().sorted()
+                    return "%.0f%%|%s|%s".format(100f * ok.count { it <= 3_000 } / runs.size, ok.getOrNull(ok.size / 2), ok.getOrNull(ok.size * 95 / 100))
+                }
+                println("|$name|$profile|$stays|$reach|${row(false)}|${row(true)}|")
+            }
         }
     }
 }

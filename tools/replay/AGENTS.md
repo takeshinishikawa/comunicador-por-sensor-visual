@@ -35,36 +35,54 @@ FIM quadros=570 eventos=20
 
 ## Repouso ruidoso (só em `jvmTest`)
 `RestSimulation` gera repouso com os números do A56 (25/12), passa pelo `CalibratedDirectionEstimator` e pela `TalkSession` e conta
-campainhas, falas e seleções falsas. `RestFalseSelectionTest` trava a meta na CI; a tabela inteira sai com:
+campainhas, falas e seleções falsas. `RestFalseSelectionTest` trava a meta na CI; as tabelas saem com
+(`REPOUSO_SEMENTE=1000` = as sementes que escolheram os parâmetros):
 ```bash
 REPOUSO_TABELA=1 ./gradlew :tools:replay:jvmTest --tests '*RestTableTest*' -i | grep '|'
 ```
-Padrões do estimador (entra 0,5, sai 0,3), 8 h por perfil, por hora. Perfis = as três partes medidas (|v| mediano; quadros no centro):
+Sim = cima, permanência de 1.000 ms, 24 h por linha, por hora. **Antes** = centro só da calibração; **depois** = centro refeito em
+repouso (`RestCentering` de `:gaze`, ligado no app). Sementes de conferência, fora das que escolheram os parâmetros. Perfis = as três
+partes medidas (|v| mediano; quadros no centro):
 
-| Permanência | Perfil | Campainha | Fala nas frases | Seleção nas frases | Fala, sim = cima | Fala, sim = esquerda |
-| ---: | :--- | ---: | ---: | ---: | ---: | ---: |
-| 600 | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
-| 600 | B | 7,3 | 38,4 | 42,9 | 85,9 | 0,0 |
-| 600 | C | 0,0 | 0,4 | 1,0 | 3,4 | 0,0 |
-| 800 | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
-| 800 | B | 6,5 | 28,4 | 34,3 | 65,3 | 0,0 |
-| 800 | C | 0,0 | 0,0 | 0,4 | 1,8 | 0,0 |
-| 1000 | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
-| 1000 | B | 6,1 | 22,4 | 26,4 | 51,0 | 0,0 |
-| 1000 | C | 0,0 | 0,0 | 0,3 | 1,3 | 0,0 |
-| 1500 | A | 0,0 | 0,0 | 0,0 | 0,0 | 0,0 |
-| 1500 | B | 4,9 | 13,4 | 16,9 | 32,9 | 0,0 |
-| 1500 | C | 0,0 | 0,0 | 0,3 | 0,9 | 0,0 |
+| Ruído | Perfil | Fala nas frases | Seleção nas frases | Fala no painel | Campainha |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| base | A | 0,0 → 0,0 | 0,0 → 0,0 | 0,0 → 0,0 | 0,0 → 0,0 |
+| base | B | 24,9 → 0,0 | 27,5 → 0,2 | 55,8 → 0,3 | 6,8 → **0,04** |
+| base | C | 0,2 → 0,0 | 0,6 → 0,0 | 1,5 → 0,0 | 0,0 → 0,0 |
+| lento | B | 18,6 → 1,3 | 21,3 → 2,3 | 41,4 → **3,8** | 10,6 → **0,5** |
+| lento | C | 1,2 → 0,2 | 2,4 → 0,5 | 4,6 → **1,4** | 0,8 → 0,0 |
+| desvio que muda | A | 3,5 → 0,0 | 4,9 → 0,1 | 9,3 → 0,4 | 2,5 → 0,0 |
+| desvio que muda | B | 30,7 → 0,7 | 34,3 → 1,5 | 67,0 → **2,8** | 15,1 → **0,1** |
+| desvio que muda | C | 7,0 → 0,0 | 9,2 → 0,2 | 18,1 → 0,3 | 4,1 → 0,0 |
 
-Tempo de escolher de propósito com o mesmo ruído (mediana / p95): 600 → 0,78 / 1,2 s; 800 → 0,98 / 1,4 s; 1.000 → 1,18 / 1,7 s;
-1.500 → 1,68 / 2,2 s.
+Resposta depois de 1 min de repouso torto: parte que sai certa em até 3 s (p95 das que saíram, em s). "Só o descanso" = de propósito,
+a pessoa olha para o extremo calibrado; "posição mudou" = o desvio também se soma ao olhar de propósito:
 
-- **A meta cabe em A e, com sim/não na horizontal, em C; não cabe em B** (vertical deslocado e largo o tempo todo), em nenhuma
-  permanência. Subir `enter`/`exit` não ajuda.
-- **Lacuna também em C:** com sim = cima, o padrão do app, C passa da meta de 1 fala por hora: 1,3 a 1.000 ms (só cabe a 1.500).
-- **Sim/não na horizontal não falou nenhuma vez** em perfil nenhum; na vertical, sim.
-- Refazer o centro (desvio a 1/3) derruba B de 51 para 3 falas por hora no painel e de 6 para 0,1 campainha.
-- A correlação do ruído no tempo é **suposição** (tremor 0,25 s, deriva 5 s): mais lento, C chega a 5 falas por hora com sim = cima.
+| Perfil | Desvio | Extremo | Sim/não | Campainha, da pausa |
+| :--- | :--- | ---: | ---: | ---: |
+| A | só o descanso | 100% | 62% (1,5) → 100% (1,5) | 40% → 63% |
+| A | só o descanso | 80% | 56% (3,4) → 92% (1,7) | 23% → 49% |
+| A | posição mudou | 100% | 31% (1,4) → 100% (1,5) | 20% → 63% |
+| A | posição mudou | 80% | 31% (1,4) → 96% (1,8) | 20% → 54% |
+| B | só o descanso | 100% | 80% (2,2) → 79% (2,7) | 48% → **40%** |
+| B | só o descanso | 80% | 62% (4,8) → **56%** (2,9) | 26% → 32% |
+| B | posição mudou | 100% | 63% (4,0) → 97% (1,7) | 36% → 57% |
+| B | posição mudou | 80% | 48% (4,2) → 82% (3,4) | 30% → 33% |
+| C | só o descanso | 100% | 88% (1,5) → 98% (1,7) | 57% → 58% |
+| C | só o descanso | 80% | 70% (4,3) → 71% (1,7) | 28% → 36% |
+| C | posição mudou | 100% | 62% (4,0) → 100% (1,5) | 34% → 62% |
+| C | posição mudou | 80% | 45% (1,7) → 93% (2,0) | 31% → 47% |
+
+- **A meta cabe nos três perfis com o ruído base (menos a campainha rara em B) e com tremor rápido; em negrito, onde não cabe:** B e C com ruído lento, B com desvio
+  que muda, e a pessoa do perfil B que só descansa torta e alcança pouco (o repouso dela quase encosta no olhar de propósito).
+- Campainha sozinha no perfil B com ruído base: 1 em 24 h aqui, 2 em 72 h somando outras sementes. A meta é 0; a CI confere 15 h.
+- A campainha de propósito passa de 3 s em mais de um terço das vezes, antes e depois: é o ruído e a piscada no meio do gesto (calmo
+  e sem piscar, sempre ≤ 3 s).
+- **Medido e deixado de fora:** permanência 1,4 a 1,6 vez maior no vertical do painel (mais lento para todos; não reduz mais que a
+  margem do ruído); só descontar o desvio, sem mexer na escala (zera os falsos, mas quem descansa torto perde aquele lado); escala
+  fixa, sem olhar o ruído da pessoa (B volta a 28 falas por hora).
+- A correlação do ruído no tempo e o desvio que muda são **suposição**; o A56 só deu medianas e frações.
+- Sem refazer o centro, nenhuma permanência de 600 a 1.500 ms faz B caber na meta, nem subir `enter`/`exit`.
 
 ## Como testar
 `./gradlew :tools:replay:allTests` (`ReplayTest`: série sintética de exemplo com calibração, direita/cima/esquerda e uma

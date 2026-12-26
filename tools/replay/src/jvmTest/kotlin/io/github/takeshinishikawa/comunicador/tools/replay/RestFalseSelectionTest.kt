@@ -11,19 +11,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Repouso ruidoso do estimador real até a `TalkSession`: o critério mais importante do app. **Sanidade, não evidência:** a
- * correlação do ruído no tempo é suposição; quem decide é o aparelho. Tabelas completas em [RestTableTest].
+ * Repouso ruidoso do estimador como o app o liga ([APP_CONFIG]) até a `TalkSession`: o critério mais importante do app.
+ * **Sanidade, não evidência:** a correlação do ruído no tempo é suposição; quem decide é o aparelho. Tabelas completas em [RestTableTest].
  */
 class RestFalseSelectionTest {
     private val horizontalYesNo = AppSettings(yesNo = YesNoMapping.LEFT_YES)
 
-    private fun hour(seed: Int, profile: RestNoise) = directions(seed, profile.copy(bias = if (seed % 2 == 0) profile.bias else -profile.bias), 60)
+    private fun hour(seed: Int, profile: RestNoise, config: CalibratedDirectionEstimator.Config = APP_CONFIG) =
+        directions(seed, profile.copy(bias = if (seed % 2 == 0) profile.bias else -profile.bias), 60, config)
 
-    /** 6 horas de cada perfil em que a meta cabe (A e C): 12 sementes. */
-    private val quietHours by lazy { listOf(0, 2).associate { p -> "AxC"[p] to List(6) { hour(it, A56_PROFILES[p]) } } }
-
-    /** O perfil mais largo do A56 e o pior que ele. */
-    private val wideHours by lazy { List(4) { hour(it, A56_PROFILES[1]) } }
+    /** 5 horas de cada perfil do A56: 15 sementes. */
+    private val restHours by lazy { A56_PROFILES.mapIndexed { p, noise -> "ABC"[p] to List(5) { hour(100 * p + it, noise) } }.toMap() }
     private val worseHours by lazy { List(4) { hour(it, WORSE_PROFILE) } }
 
     private fun count(tracks: List<DirectionTrack>, screen: AppScreen, settings: AppSettings = AppSettings()) =
@@ -53,11 +51,11 @@ class RestFalseSelectionTest {
         assertTrue(centered.min() < 0.27f && centered.max() > 0.45f, "as séries cobrem a faixa medida (23% a 49%): $centered")
     }
 
-    /** 0 campainha, ≤ 1 fala por hora e ≤ 1 seleção a cada 10 min. O painel entra com sim/não na horizontal; ver a lacuna abaixo. */
+    /** 0 campainha, ≤ 1 fala por hora e ≤ 1 seleção a cada 10 min, em todas as telas, com o padrão do app: sim = CIMA. */
     @Test
-    fun restMeetsTheGoalInTheNarrowProfiles() {
-        for ((name, tracks) in quietHours) for (screen in listOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE)) {
-            val c = count(tracks, screen, horizontalYesNo)
+    fun restMeetsTheGoalInEveryMeasuredProfile() {
+        for ((name, tracks) in restHours) for (screen in listOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE)) {
+            val c = count(tracks, screen)
             println("repouso perfil $name $screen, ${tracks.size} h: $c")
             assertEquals(0, c.bells, "$name $screen: campainhas")
             assertTrue(c.speeches <= tracks.size, "$name $screen: ${c.speeches} falas em ${tracks.size} h")
@@ -65,33 +63,66 @@ class RestFalseSelectionTest {
         }
     }
 
+    /** Prova que a meta acima vem do centro refeito, e não de uma série fácil. */
+    @Test
+    fun withoutCenteringTheWideProfileSpeaksByItself() {
+        val fixed = List(2) { hour(100 + it, A56_PROFILES[1], CalibratedDirectionEstimator.Config()) }
+        assertTrue(count(fixed, AppScreen.QUICK_PANEL).speeches > 20 * fixed.size)
+    }
+
     @Test
     fun yesNoOnTheHorizontalNeverSpeaksByItself() {
-        for (tracks in quietHours.values + listOf(wideHours, worseHours)) {
+        for (tracks in restHours.values + listOf(worseHours)) {
             assertEquals(0, count(tracks, AppScreen.QUICK_PANEL, horizontalYesNo.copy(dwellMillis = 600)).speeches)
         }
     }
 
     /**
-     * **Lacuna conhecida, não meta.** Com CIMA = Sim, o perfil C passa um pouco da meta (1,3 fala por hora em 8 h); com o
-     * vertical deslocado e largo o tempo todo (perfil B e o pior), o repouso ainda fala e chama sozinho. Os tetos só impedem
-     * que piore; sem exigir olhar forte (`GazeStrength`) eram centenas por hora.
+     * **Lacuna conhecida, não meta:** com o desvio do repouso mudando aos poucos, B ainda passa de 1 fala por hora (2,8 na
+     * tabela). O teto só impede que piore.
      */
     @Test
-    fun verticalYesNoAndWideNoiseAreAKnownGapThatMustNotGetWorse() {
-        for (tracks in quietHours.values) assertTrue(count(tracks, AppScreen.QUICK_PANEL).speeches <= 2 * tracks.size)
-        for (tracks in listOf(wideHours, worseHours)) {
-            val panel = count(tracks, AppScreen.QUICK_PANEL)
-            println("repouso largo, ${tracks.size} h: painel $panel, frases ${count(tracks, AppScreen.PHRASES)}")
-            assertTrue(panel.speeches <= 60 * tracks.size, "$panel")
-            assertTrue(count(tracks, AppScreen.PAUSE).bells <= 10 * tracks.size)
+    fun wanderingRestIsAKnownGapThatMustNotGetWorse() {
+        val tracks = List(4) { directions(200 + it, A56_PROFILES[1], 60, APP_CONFIG, wanderingRest(200 + it, 60, if (it % 2 == 0) 0.37 else -0.37)) }
+        val panel = count(tracks, AppScreen.QUICK_PANEL)
+        println("repouso com desvio que muda, ${tracks.size} h: $panel")
+        assertTrue(panel.speeches <= 7 * tracks.size, "$panel")
+        assertTrue(count(tracks, AppScreen.PAUSE).bells <= tracks.size)
+    }
+
+    /**
+     * O outro lado da troca: depois de descansar torta, a pessoa ainda responde, e em até 3 s. Os pisos ficam pouco abaixo da
+     * tabela. Sem refazer o centro, o perfil A respondia em 62% (só o descanso torto) e 31% (posição mudada).
+     */
+    @Test
+    fun answersComeWithinThreeSecondsAfterSkewedRest() {
+        fun share(profile: Int, reach: Double, stays: Boolean): Double {
+            val noise = A56_PROFILES[profile]
+            val runs = List(400) { i ->
+                val n = if (i / 2 % 2 == 0) noise else noise.copy(bias = -noise.bias)
+                answerAfterRest(300 + i, n, if (i % 2 == 0) Direction.UP else Direction.DOWN, reach, stays, APP_CONFIG)
+            }
+            val ok = runs.filterNotNull().sorted()
+            val p95 = ok[ok.size * 95 / 100]
+            if (reach == 1.0) assertTrue(p95 <= 3_000, "perfil $profile, desvio soma $stays: p95 $p95 ms")
+            return ok.count { it <= 3_000 } / runs.size.toDouble()
+        }
+        val floors = listOf( // só o descanso torto a 100% e a 80% do extremo; posição mudada a 100% e a 80%
+            listOf(0.97, 0.82, 0.97, 0.88),
+            listOf(0.68, 0.45, 0.90, 0.70),
+            listOf(0.92, 0.60, 0.97, 0.84),
+        )
+        for ((profile, floor) in floors.withIndex()) {
+            val got = listOf(share(profile, 1.0, false), share(profile, 0.8, false), share(profile, 1.0, true), share(profile, 0.8, true))
+            println("resposta em 3 s, perfil ${"ABC"[profile]}: $got")
+            assertTrue(got.zip(floor).all { (g, f) -> g >= f }, "perfil ${"ABC"[profile]}: $got, piso $floor")
         }
     }
 
     @Test
     fun intentionalSelectionStaysFastUnderTheSameNoise() {
         for (side in listOf(Direction.LEFT, Direction.RIGHT, Direction.UP)) {
-            val runs = List(120) { intentional(it, a56Noise(it), side, 1.0, false, AppSettings(), CalibratedDirectionEstimator.Config()) }
+            val runs = List(120) { intentional(it, a56Noise(it), side, 1.0, false, AppSettings(), APP_CONFIG) }
             val fast = runs.count { (it.millis ?: Long.MAX_VALUE) <= 1_500 }
             assertTrue(fast >= 0.88 * runs.size, "$side: $fast de ${runs.size} em até 1,5 × permanência, piscadas incluídas")
             assertTrue(runs.count { it.wrong } <= 0.02 * runs.size, "$side: escolhas erradas")
@@ -113,7 +144,7 @@ class RestFalseSelectionTest {
                     else -> GazeTarget(1.0, 0.0)
                 }
             }
-            val estimator = CalibratedDirectionEstimator(restCalibration, SignalVariant.BLENDSHAPES)
+            val estimator = CalibratedDirectionEstimator(restCalibration, SignalVariant.BLENDSHAPES, APP_CONFIG)
             val session = sessionAt(AppScreen.PHRASES, AppSettings(dwellMillis = dwell))
             var millis = 0L
             val start = 1_000_000_000L
@@ -133,7 +164,7 @@ class RestFalseSelectionTest {
         for (screen in listOf(AppScreen.PAUSE, AppScreen.PHRASES)) {
             val hours = List(8) { s ->
                 val p = A56_PROFILES[if (s % 4 < 2) 0 else 2]
-                standingCaregiver(s, p.copy(bias = if (s % 2 == 0) p.bias else -p.bias), 60, maxGlanceMillis = 2_000)
+                standingCaregiver(s, p.copy(bias = if (s % 2 == 0) p.bias else -p.bias), 60, maxGlanceMillis = 2_000, APP_CONFIG)
             }
             val bells = hours.sumOf { countFalse(it, screen, AppSettings()).bells }
             println("cuidador em pé $screen, ${hours.size} h com 360 olhadas cada: $bells campainhas")
@@ -145,11 +176,11 @@ class RestFalseSelectionTest {
     fun bellIsWithinThreeSecondsFromPause() {
         val calm = RestNoise(bias = 0.0, sigma = 0.08)
         val times = List(60) {
-            intentional(it, calm, Direction.UP, 1.0, false, AppSettings(), CalibratedDirectionEstimator.Config(), AppScreen.PAUSE, bell = true, blinksPerMinute = 0).millis
+            intentional(it, calm, Direction.UP, 1.0, false, AppSettings(), APP_CONFIG, AppScreen.PAUSE, bell = true, blinksPerMinute = 0).millis
         }
         assertTrue(times.all { it != null && it <= 3_000 }, "do movimento do olho à campainha, sem piscar: $times")
         val noisy = List(120) {
-            intentional(it, a56Noise(it), Direction.UP, 1.0, false, AppSettings(), CalibratedDirectionEstimator.Config(), AppScreen.PAUSE, bell = true).millis
+            intentional(it, a56Noise(it), Direction.UP, 1.0, false, AppSettings(), APP_CONFIG, AppScreen.PAUSE, bell = true).millis
         }
         assertTrue(noisy.count { it != null } >= 0.98 * noisy.size, "com ruído e piscadas a campainha ainda vem")
         assertTrue(noisy.filterNotNull().sorted()[noisy.size / 2] <= 3_000, "mediana com ruído e piscadas")
