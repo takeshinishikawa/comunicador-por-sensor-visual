@@ -54,17 +54,18 @@ import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCollector
 import io.github.takeshinishikawa.comunicador.gaze.DirectionSignals
-import io.github.takeshinishikawa.comunicador.gaze.GridTestProtocol
+import io.github.takeshinishikawa.comunicador.gaze.EightWayRuns
 import io.github.takeshinishikawa.comunicador.gaze.GuidedOrientationProtocol
 import io.github.takeshinishikawa.comunicador.gaze.HorizontalSource
 import io.github.takeshinishikawa.comunicador.gaze.LongBlinkTrial
+import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
 import io.github.takeshinishikawa.comunicador.gaze.PoseCompensationParams
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceProbe
 
-private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, GRID, BENCH, LONG_SETUP, LONG, LATENCY }
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, LOOK, BENCH, LONG_SETUP, LONG, LATENCY }
 
 /** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
@@ -106,7 +107,7 @@ private const val CALIBRATION_LEAD_IN_NANOS = 1_000_000_000L
  * rotação atual.
  *
  * Compensação de movimento (TK-222): interruptor, ligada ao abrir, vale só para a direção mostrada aqui e na latência; os
- * testes guiado e da grade seguem sem ela. Trocar recria os estimadores, sem religar a câmera.
+ * testes guiado e do olhar seguem sem ela. Trocar recria os estimadores, sem religar a câmera.
  *
  * Modo leve (TK-039): interruptor que troca para [CameraFeatureSource.LITE_CONFIG] (320×240, teto 15 fps, CPU).
  */
@@ -162,8 +163,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     val scope = rememberCoroutineScope()
     var guided by remember { mutableStateOf<GuidedSession?>(null) }
 
-    // Teste da grade 3×4 (TK-064): idem.
-    var grid by remember { mutableStateOf<GridSession?>(null) }
+    // Teste do olhar (TK-228): idem. A soma das 8 direções entre execuções vive só aqui, em RAM, até o Lab fechar.
+    var look by remember { mutableStateOf<LookSession?>(null) }
+    val eightWayRuns = remember { EightWayRuns() }
 
     // Benchmark (TK-039): força a configuração da câmera (ou a desliga na pausa) sem criar outra fonte nem outro
     // Landmarker; a coleta abaixo recomeça a cada troca. A sonda conta coletas e resultados para quem mede.
@@ -236,9 +238,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         guided = null
         mode = LabMode.LIVE
     }
-    fun exitGrid() {
-        grid?.close()
-        grid = null
+    fun exitLook() {
+        look?.close()
+        look = null
         mode = LabMode.LIVE
     }
     fun perfSnapshot() = PerfSnapshot(
@@ -251,7 +253,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     DisposableEffect(Unit) {
         onDispose {
             guided?.close()
-            grid?.close()
+            look?.close()
         }
     }
     // Segundo plano pausa o roteiro (a câmera desliga); girar não pausa: o roteiro decide pela orientação.
@@ -259,7 +261,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 guided?.pause()
-                grid?.pause()
+                look?.pause()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -267,7 +269,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     }
     LaunchedEffect(rotation) {
         guided?.onRotation(rotation)
-        grid?.onRotation(rotation)
+        look?.onRotation(rotation)
     }
 
     fun startCalibration() {
@@ -370,9 +372,9 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         val primary = if (blendEstimator.isCalibrated && f.hasBlendshapes) b.direction else i.direction
                         latencyProbe.onFrame(f.tsNanos, collectNanos, SystemClock.elapsedRealtimeNanos() - collectNanos, primary)
                     }
-                    // No benchmark, na latência e na grade o painel fica coberto: sem recompor a cada quadro (menos ruído na
+                    // No benchmark, na latência e no teste do olhar o painel fica coberto: sem recompor a cada quadro (menos ruído na
                     // medida; na latência, a recomposição atrasaria a coleta e o desenho do marcador).
-                    if (mode != LabMode.BENCH && mode != LabMode.LATENCY && mode != LabMode.GRID) reading = LiveReading(
+                    if (mode != LabMode.BENCH && mode != LabMode.LATENCY && mode != LabMode.LOOK) reading = LiveReading(
                         features = f,
                         rawH = if (f.facePresent) DirectionSignals.horizontal(f) else Float.NaN,
                         rawHBlend = if (f.facePresent) DirectionSignals.horizontalBlendshapes(f) else Float.NaN,
@@ -385,13 +387,13 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     if (mode == LabMode.CALIBRATING) onCalibrationFrame(f)
                     if (mode == LabMode.BLINK) onBlinkFrame(f)
                     if (mode == LabMode.GUIDED) guided?.onFrame(f)
-                    if (mode == LabMode.GRID) grid?.onFrame(f)
+                    if (mode == LabMode.LOOK) look?.onFrame(f)
                 }
             } catch (e: FeatureSourceException) {
                 failure = "Falha: ${e.code.name} (${e.code.code})"
                 // As telas dos testes cobrem o painel: sem isto a falha ficaria invisível.
                 guided?.pause(GuidedOrientationProtocol.PauseReason.NO_FRAMES)
-                grid?.pause(GridTestProtocol.PauseReason.NO_FRAMES)
+                look?.pause(LookTestProtocol.PauseReason.NO_FRAMES)
             } finally {
                 collectionProbe.onCollectionEnd()
             }
@@ -441,10 +443,10 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = {
                         notice = null
-                        grid?.close()
-                        grid = GridSession(context, scope, rotation) { perfSnapshot() }
-                        mode = LabMode.GRID
-                    }) { Text("Teste da grade") }
+                        look?.close()
+                        look = LookSession(context, scope, rotation, eightWayRuns) { perfSnapshot() }
+                        mode = LabMode.LOOK
+                    }) { Text("Teste do olhar") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { startCalibration() }) { Text(if (calibration == null) "Calibrar" else "Recalibrar") }
                     Spacer(Modifier.width(8.dp))
@@ -614,8 +616,8 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             guided?.let { session -> GuidedTestScreen(session, deviceLine(specs), onExit = { exitGuided() }) }
         }
 
-        if (mode == LabMode.GRID) {
-            grid?.let { session -> GridTestScreen(session, specs, onExit = { exitGrid() }) }
+        if (mode == LabMode.LOOK) {
+            look?.let { session -> LookTestScreen(session, specs, onExit = { exitLook() }) }
         }
 
         if (mode == LabMode.BLINK_SUMMARY) {

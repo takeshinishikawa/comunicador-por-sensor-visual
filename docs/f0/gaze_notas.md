@@ -126,7 +126,7 @@ Erro por alvo contra onde o olho de fato olhou, mediana das previsões, 12 centr
   `DriftCorrection.correct(model, samples)` aceita **várias fixações** (média dos deslocamentos) e o critério virou
   absoluto: erro corrigido ≤ meia célula (`GridCriteria`). A TK-064 mede 1 × 3 fixações nos mesmos alvos.
 
-## Teste da grade (TK-064, `GridTestProtocolTest`)
+## Teste da grade (TK-064; roteiro substituído pelo do olhar em 26/12/2026, números guardados)
 - Esperas de um teste sem erro, com fala instantânea: **75 s** (o teste trava em ≤ 80 s).
 - Deriva no roteiro (20 sementes, 5 pontos, blendshapes): teste 0,60 cm; depois de mexer a cabeça, 1,96 cm sem corrigir,
   0,75 cm com 1 fixação e 0,65 cm com a média de 3.

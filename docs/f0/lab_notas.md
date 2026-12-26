@@ -24,8 +24,16 @@ fazer cada teste: [`lab_roteiro.md`](lab_roteiro.md). Guia do código: [`lab/f0/
 - **Teste de acerto (removido):** a tela não guiada saiu porque confundia com o Teste guiado, que já mede o acerto das duas
   variantes em retrato e paisagem com voz. `DirectionAccuracyTrial` de `:gaze` continua (o guiado usa).
 
-## Teste da grade
-Tocar em qualquer lugar pausa porque um botão cobriria uma célula. Números sintéticos: [`gaze_notas.md`](gaze_notas.md).
+## Teste do olhar (TK-228)
+- Tocar em qualquer lugar pausa porque um botão cobriria um alvo. Com o celular na mão o toque não pausa: segurar encosta na tela.
+- **Duração simulada**, com fala a 19 caracteres/s (≈ 1,3×): 150 s (trava em 170). 9 pontos 14; 24 alvos 33; mão 23 (15 de fala e de pegar); devolver
+  7; 12 alvos 16; setas 37 + 8 de fala. No aparelho, somar o que a pessoa demorar para devolver o celular.
+- **O celular anda depois dos 24 alvos**, não antes: sozinha, a pessoa não o devolve ao mesmo lugar, e devolvê-lo já serve de "mexer".
+- **Seta em vez de voz por alvo:** a voz custaria ~25 s a mais.
+- **Na 2ª tentativa com o celular na mão** valem as duas juntas ou a 2ª sozinha: os quadros quase parados da 1ª encolhem a faixa p10–p90 e
+  esconderiam um movimento bom.
+
+Números sintéticos: [`gaze_notas.md`](gaze_notas.md).
 
 ## Modo leve (TK-039)
 O dono só tem aparelhos médios/topo. O modo leve **aproxima** um aparelho de entrada, **não o substitui**: CPU, RAM, térmica,

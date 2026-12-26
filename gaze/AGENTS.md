@@ -24,7 +24,8 @@ se vê num arquivo só.
 | `HeadMotion` → `HeadEffect`, `Homography`, `LookTrial` → `LookResult` | teste do olhar (só Lab): quadros do celular andando ensinam quanto a cabeça mexe na íris; 6 modelos sobre as mesmas amostras; só agregados |
 | `EightWay`, `EightWayTrial` | 8 direções além da borda, só do Lab; canto = soma dos lados, `ClosedEyes` diz se o alvo seria lido fechado |
 | `LookCriteria` | vereditos do teste do olhar; valores escritos antes do teste, **não mudam depois do resultado** |
-| `GuidedOrientationProtocol` (retrato × paisagem), `GridTestProtocol` (grade) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`GridTestOutput` |
+| `GuidedOrientationProtocol` (retrato × paisagem), `LookTestProtocol` (olhar) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`LookTestOutput`. As falas do olhar estão em `LookPrompt` |
+| `LookSummary`, `EightWayRuns` | textos do resumo do teste do olhar e soma das 8 direções (anterior + atual, só RAM) |
 | `MovementPlan` → `GuidedOrientationProtocol(movement = …)` | teste de movimento no mesmo roteiro: uma calibração, a medida parada e uma por movimento; um `OrientationResult.movement` por etapa (4 leituras, deslocamento do centro medido × previsto) |
 | `DirectionAccuracyTrial`, `LongBlinkTrial` | contam acertos, erros e falsos dentro dos testes |
 
@@ -46,20 +47,22 @@ se vê num arquivo só.
   o app usa `closedEyes`: mudar os limites dele pede as tabelas de `tools/replay/AGENTS.md` ("Olhos fechados").
 - **Olho fechado congela** o estado do estimador (saída `UNKNOWN`) por até 300 ms (500 ms no app); acima disso, ou sem rosto ou sinal, zera.
 - **A calibração guarda 5 números da pose do neutro** (`neutralPose`: yaw, pitch, z, `faceX`, `faceY`), nada mais do rosto.
-  Sem eles, ou com a compensação desligada, a saída é idêntica à de antes. Os testes guiado e da grade rodam sem ela e sem o centro refeito.
+  Sem eles, ou com a compensação desligada, a saída é idêntica à de antes. Os testes guiado e do olhar rodam sem ela e sem o centro refeito.
 - **Teste de movimento não compara com o neutro:** o alvo começa com o olhar *parado* (`StillGaze`), igual nas 4 leituras; quem
   já lia a direção pedida antes do alvo não acerta. A espera pelo movimento tem limite (10 s) e giro depois da 1ª medida
   repete a etapa com a mesma calibração, só na rotação dela.
 - **Tempo da coleta = `tsNanos` dos quadros; tempo do roteiro = `Clock`.** As bases podem ser diferentes: só valem
-  diferenças dentro de cada uma. Não entregar quadros pausa a coleta (é assim que se fala entre alvos da grade).
+  diferenças dentro de cada uma. Não entregar quadros pausa a coleta (é assim que se fala entre alvos).
 - **Os roteiros nunca colhem durante a fala nem com texto novo na tela:** coleta só 200 ms depois do fim da fala (30 s sem o
-  aviso do fim contam como fim). Fala inaudível pausa (`NO_VOICE`): no guiado, só nas etapas de coleta; na grade, em todas.
+  aviso do fim contam como fim). Fala inaudível pausa (`NO_VOICE`): no guiado, só nas etapas de coleta; no do olhar, em todas.
 - **Os roteiros não ficam presos nem perdem o que já está pronto:** a espera por orientação e rosto tem limite (guiado 60 s;
-  grade 45 s, 20 s com o teste feito), 3 s sem quadros na coleta pausam (`NO_FRAMES`; o guiado também avisa por voz) e sair na
-  pausa mostra o resultado (`endEarly`: guiado com 1 parte ou etapa pronta, grade com os 24 alvos).
-- **Recomeços:** calibração que falha tem teto (guiado 3×, grade 1×); giro e pausa, não. Pausa numa etapa de movimento repete
+  olhar 45 s, 20 s com os alvos parados prontos), 3 s sem quadros na coleta pausam (`NO_FRAMES`; o guiado também avisa por voz) e sair na
+  pausa mostra o resultado (`endEarly`: guiado com 1 parte ou etapa pronta, olhar com os 24 alvos parados).
+- **Recomeços:** calibração que falha tem teto (guiado 3×, olhar 1×); giro e pausa, não. Pausa numa etapa de movimento repete
   o pedido e a etapa inteira, com a mesma calibração. Giro na calibração ou no teste
-  (inclusive 90° ↔ 270°) refaz a calibração da parte; na grade com o teste feito, só a deriva.
+  (inclusive 90° ↔ 270°) refaz a calibração da parte.
+- **No teste do olhar nada mistura posições nem perde etapa pronta** (`restartStage`): pausa ou giro nos 9 pontos ou nos 24 alvos volta
+  aos 9 pontos; depois, refaz só a etapa. Com a mão no celular o toque não pausa (`onTouch`), e o 3º giro larga a etapa.
 - **O efeito da cabeça é só inclinação:** o centro dos quadros em que foi aprendido não entra na correção (recentraria de carona). Sem
   6° de variação de `H − K` nos dois eixos não há inclinação, e a mudança 1 fica "não medida".
 - Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.
@@ -87,7 +90,7 @@ se vê num arquivo só.
 `./gradlew :gaze:allTests`, por replay de séries de características (`.ffs` sintético) e `FakeClock`; nunca quadros.
 - `DirectionGoldenTest` quebra se a saída de direção mudar (estimador, filtros, coleta ou gerador) e imprime as linhas
   novas; atualize `DirectionGoldens` **só com justificativa no PR**.
-- `GridTestProtocolTest` e `GuidedOrientationProtocolTest` travam a duração dos roteiros (velocidade é princípio do
+- `LookTestProtocolTest` e `GuidedOrientationProtocolTest` travam a duração dos roteiros (velocidade é princípio do
   produto).
 
 Abra [`docs/f0/gaze_notas.md`](../docs/f0/gaze_notas.md) antes de mudar limiar, regularização, piscada, compensação de pose ou correção de deriva

@@ -13,7 +13,7 @@ exportação. Fica para depois: menu de experimentos. **Não há gravador de `.f
 | Ao vivo: câmera, painel, calibração, modo leve, resolução; hospeda todas as outras, menos a de voz | `MainActivity`, `LiveScreen` (`LabMode`), `LabResolution`, `CalibrationStore`, `TargetOverlay` | `CameraFeatureSource` |
 | Teste guiado retrato × paisagem (roteiro principal da F0) | `GuidedTestScreen`, `GuideVoice` | `GuidedOrientationProtocol` |
 | Teste de movimento (TK-221): mesma sessão e tela do guiado, com outras falas e outro resumo | `MovementTestScreen`, `GuidedTestScreen` | `GuidedOrientationProtocol` com `MovementPlan` |
-| Teste da grade 3×4, só retrato (TK-064) | `GridTestScreen`, `GuideVoice` | `GridTestProtocol` |
+| Teste do olhar, só retrato (TK-228), no lugar do teste da grade | `LookTestScreen`, `GuideVoice` | `LookTestProtocol`, `LookSummary` |
 | Teste de piscada (TK-036) | `BlinkTestScreen` | `LongBlinkTrial` |
 | Benchmark de 5 configurações (TK-039) | `BenchmarkScreen`, `CameraControl` | `pipelineWindow` de `:vision` |
 | Sessão longa, 1 linha por minuto (TK-041) | `LongSessionScreen`, `LongSession` | idem |
@@ -33,14 +33,15 @@ CSV, bateria, PSS e térmica: `PerfExport`. Rotação: `DisplayRotation`.
   90° ↔ 270°; a mudança de configuração não pega.
 - **Calibração guardada por rotação** (0°, 90°, 180°, 270°), a mesma nos modos padrão e leve. Com lado `FRACO` não é salva
   direto: a pessoa decide. A do teste guiado nunca é salva.
-- **Sem texto a ler durante a coleta guiada:** instrução por voz, resultado só no fim (o teste guiado tem bipe de acerto/erro; a
-  grade, não). Fala que cai em texto + bipe na coleta pausa o roteiro.
+- **Sem texto a ler durante a coleta guiada:** instrução por voz, resultado só no fim (o teste guiado tem bipe de acerto/erro; o
+  do olhar, não). Fala que cai em texto + bipe na coleta pausa o roteiro.
 - **Direção mostrada = variante principal:** blendshapes quando calibrados e presentes no quadro, senão só íris.
 - **Compensação de movimento** (interruptor da tela ao vivo, ligada ao abrir): vale para a direção mostrada ali e na latência;
-  nunca para os testes guiado e da grade. O de movimento não olha o interruptor: pontua sempre com e sem.
-- **Nada por quadro no painel** em benchmark, latência e grade: recompor a tela mexe na medida.
+  nunca para os testes guiado e do olhar. O de movimento não olha o interruptor: pontua sempre com e sem.
+- **Nada por quadro no painel** em benchmark, latência e teste do olhar: recompor a tela mexe na medida.
 - **Resolução não muda durante um teste** (no benchmark, só de uma configuração para outra); os resumos mostram a pedida e a
   recebida (a câmera pode entregar outra).
+- **8 direções do teste do olhar:** a soma de duas execuções vive em `LiveScreen` (`EightWayRuns`), só em RAM; fechar o Lab zera.
 - **Meta de falsos da piscada** só fica verde com ≥ 30 min efetivos somados em condições iguais (só em RAM).
 - O modo leve (320×240, teto 15 fps, CPU) **aproxima** um aparelho de entrada, não o substitui: nenhum número dele vale como E1.
 

@@ -5,7 +5,7 @@ participa, condições (distância, luz, postura) e critérios de parada: [`prot
 assim: [`lab_notas.md`](lab_notas.md). Guia do código: [`lab/f0/AGENTS.md`](../../lab/f0/AGENTS.md).
 
 Todos os testes: celular num suporte, volume alto, rotação automática ligada. Nada da câmera é gravado. **Nos testes guiado, de
-movimento e de piscada, os resultados ficam só na tela final: fotografe ou anote antes de sair.** Grade, benchmark e latência só viram
+movimento, do olhar e de piscada, os resultados ficam só na tela final: fotografe ou anote antes de sair.** Benchmark e latência só viram
 arquivo se você tocar em **Exportar CSV**; a sessão longa grava sozinha um CSV, uma linha por minuto. Diga também como apoiou
 o celular.
 
@@ -20,7 +20,7 @@ anterior antes**; isso apaga calibrações, escolhas e o contador de execuções
    descartes por taxa subindo. Anote o diâmetro da íris (px) junto com fps/p95.
 3. Desligue e confira que volta a 640×480 e 30 fps sem erro nem "em voo" preso em 1.
 
-**Resolução 640×480 / 480×360** (TK-042, só no modo padrão): escolha antes dos testes. Os resumos do teste guiado, da grade e
+**Resolução 640×480 / 480×360** (TK-042, só no modo padrão): escolha antes dos testes. Os resumos do teste guiado, do olhar e
 da piscada mostram **pedido e recebido**, com aviso quando a câmera entregou outra resolução (ela escolhe a suportada mais
 próxima; 480×360 pode não existir e virar 640×480: confira no resumo).
 
@@ -105,22 +105,32 @@ na orientação em que o celular estiver.
 teste guiado; **Continuar** depois de um movimento pede o movimento de novo e repete a etapa. Giro depois
 da 1ª medida: volte à posição de antes e a etapa é repetida; em 60 s sem voltar, acaba com as etapas prontas. **Uma sessão de uma pessoa não decide o ganho nem o limite.**
 
-## Teste da grade 3×4 (botão Teste da grade, TK-064)
-Em **retrato**, por voz, **~1 min e meio** (75 s de pontos + ~15 s de fala a 1,3×). Uma regra só: "a cada bipe acende um
-ponto: olhe para ele até o próximo". Etapas: calibração de 9 pontos, 24 alvos (2 por célula), "mexa a cabeça", 5 pontos de
-deriva, 12 alvos. **Tocar em qualquer lugar pausa**; Continuar recomeça a fase; Sair com os 24 alvos prontos mostra o
-resultado. Nenhum bipe de acerto/erro: resultados só no fim.
+## Teste do olhar (botão Teste do olhar, TK-228)
+Em **retrato**, tudo por voz, **~2 min e meio**. Mede se dá para saber o ponto da tela, e não só a direção. Uma pessoa sozinha faz.
+Celular em pé num suporte, a ~40 cm, com espaço livre ao lado. No lugar do teste da grade.
 
-**O que anotar** (fotografe; ou **Exportar CSV**, só agregados, uma linha por modelo × fase), para 5 e 9 pontos, com
-blendshapes e só íris:
-- acertos/24 (estritos; "com borda" ao lado), acerto e erro em cm por linha, 2 linhas de cima × 1,5 cm, fração dos quadros na
-  célula, viés;
-- deriva sem corrigir × cada uma das 3 fixações × média delas, contra meia célula;
-- pose da cabeça antes e depois (houve deriva de fato?); duração.
-- **Confira a área da grade com uma régua:** os cm vêm de `xdpi`/`ydpi` do aparelho, que podem estar errados (atenção a
-  Samsung com resolução de tela reduzida, como o Note10+ em FHD+). O percentual de acerto quase não depende disso.
+| Etapa | O que fazer | Toque na tela |
+| :--- | :--- | :--- |
+| 9 pontos e 24 alvos | só **olhar** cada ponto que acender; cabeça parada | pausa |
+| Celular na mão | **pegar** o celular pelas laterais; no bipe, olhar o ponto do meio e deslizar o celular: lados, depois cima e baixo, sem girar nem inclinar | não pausa |
+| Devolver | pôr no suporte **meio palmo ao lado** e soltar; o teste espera parar (até 10 s) | não pausa |
+| 12 alvos | só **olhar** cada ponto | pausa |
+| Setas (3 rodadas de ponto do meio + 8) | olhar **para fora do celular**, para onde a seta aponta; no ponto, olhar o ponto | pausa |
 
-**Sem prova ainda:** a DoD pede um aparelho de entrada (E1) e a TK-065, três voluntários. Uma sessão não decide a grade.
+O gesto ou botão **voltar** e sair do app pausam sempre. **Continuar** refaz só a etapa interrompida (nos 9 pontos ou nos 24 alvos,
+volta aos 9 pontos). Girou o celular: a voz avisa; volte para em pé. Se faltar movimento, a voz pede uma vez mais e segue. **Sair**
+na pausa com os 24 alvos prontos mostra o que houver.
+
+**Faça duas execuções, sem fechar o Lab:** as 8 direções somam a execução anterior com a atual (nunca mais de duas). **Zerar soma**, na
+tela inicial do teste, ou fechar o Lab recomeça.
+
+**O que fotografar:** o resumo inteiro, em 1 ou 2 fotos. Na ordem: vereditos (verde passou, vermelho não passou, amarelo não medido e
+por quê), erro dos 6 modelos, números por eixo, cabeça, acertos por direção, incidentes e régua. Os números 1, 2 e 3 são os das mudanças
+do estudo: efeito da cabeça, 8 direções e recentrar.
+- **Régua:** meça o quadrado do fim com uma régua. Deve ter **4,0 cm** de lado; se não tiver, anote a medida (os cm vêm de
+  `xdpi`/`ydpi` do aparelho, que podem estar errados; atenção a Samsung com resolução reduzida, como o Note10+ em FHD+).
+- Os critérios foram escritos antes ([`gaze_notas.md`](gaze_notas.md), `LookCriteria`) e não mudam depois do resultado. **8 direções
+  PASSOU** ainda depende de outro teste: 2 min de descanso sem nenhuma escolha.
 
 ## Teste de piscada (botão Teste de piscada, TK-036)
 Calibre antes na mesma rotação (sem calibração vale um limite fixo, com aviso na tela). Escolha: fase natural **10 min** (ou
