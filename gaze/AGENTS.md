@@ -15,7 +15,7 @@ se vê num arquivo só.
 | `CalibrationGuide`, `DirectionCalibrationCodec` | o roteiro por voz da calibração do **app** (≤ 20 s, toda espera com limite, lado fraco refeito uma vez) e a ida e volta para `StoredCalibration`, só agregados |
 | `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) e compensação de pose opcionais, desligados por padrão |
 | `PoseCompensationParams`, `NeutralPose` | compensação de pose (`Config.poseCompensation`): desconta do neutro a mudança de ângulo, posição do rosto e distância desde a calibração; `forScreen` dá o centro da tela em relação à câmera; `lastPoseShift*` = o que foi descontado |
-| `RestCenteringParams` | centro vertical refeito em repouso (`Config.restCentering`, `null` = desligado; só o app liga); `lastVerticalFromCalibration` = o valor sem isso |
+| `RestCenteringParams` | descanso torto descontado do vertical (`Config.restCentering`, `null` = desligado; só o app liga). **Só enfraquece o sinal**, nunca fortalece; esquece depois de 10 s sem ver os olhos; `lastVerticalFromCalibration` = o valor sem isso |
 | `LongBlinkDetector` | `update` → `SwitchEvent(LONG_BLINK)` **ao reabrir** o olho |
 | `GridCalibrationCollector` → `GridRegression.fitBoth` → `CalibrationModel` | medianas por alvo → `predict` → `ScreenPoint` em cm (não limitado à tela) ou `null`; `DriftCorrection` só translada |
 | `GridScore`, `GridCriteria` | acerto por célula e critérios da Fase 0 da grade |

@@ -40,9 +40,9 @@ import kotlin.math.abs
  *   ([PoseCompensation]). Exige [DirectionCalibration.neutralPose]; sem ela, a saída é a de sempre. Zera e congela junto
  *   com os filtros.
  *
- * - **Centro refeito em repouso, opcional (TK-082), desligado por padrão:** [Config.restCentering] acompanha o desvio lento do
- *   vertical de quem não olha exatamente para o centro calibrado ([RestCentering]). Diferente dos filtros, atravessa piscada
- *   e perda de rosto; só [reset] o apaga.
+ * - **Centro refeito em repouso, opcional (TK-082), desligado por padrão:** [Config.restCentering] desconta o descanso torto do
+ *   vertical ([RestCentering]); só enfraquece o sinal. Atravessa piscada e perda curta de rosto; ausência longa
+ *   ([RestCenteringParams.forgetMillis]) e [reset] o apagam.
  *
  * Fora deste recorte: modos 2/3 e só vertical.
  * Uma thread por vez; sem alocação além do [GazeSample] devolvido.
@@ -126,6 +126,7 @@ class CalibratedDirectionEstimator(
     private val pose: PoseCompensation? =
         if (config.poseCompensation && calibration != null) PoseCompensation(calibration, variant, config) else null
     private val rest: RestCentering? = config.restCentering?.let(::RestCentering)
+    private val restForgetNanos = (config.restCentering?.forgetMillis ?: 0L) * 1_000_000L
     private var lastRestNanos = NONE
     private val freezeMaxNanos = config.filterFreezeMaxMillis * 1_000_000L
 
@@ -217,8 +218,10 @@ class CalibratedDirectionEstimator(
         }
         lastVerticalFromCalibration = vRaw
         if (rest != null) {
-            val dt = if (lastRestNanos == NONE) 0L else (f.tsNanos - lastRestNanos).coerceIn(0L, MAX_FRAME_NANOS)
+            val gap = if (lastRestNanos == NONE) 0L else f.tsNanos - lastRestNanos
             lastRestNanos = f.tsNanos
+            if (gap > restForgetNanos) rest.reset()
+            val dt = gap.coerceIn(0L, MAX_FRAME_NANOS)
             if (abs(hRaw) < config.enter) rest.update(vRaw, dt)
             vRaw = rest.correct(vRaw)
         }

@@ -1,86 +1,109 @@
 package io.github.takeshinishikawa.comunicador.gaze
 
 import kotlin.math.abs
+import kotlin.math.sign
 
 /**
  * Parâmetros do [RestCentering], em frações do extremo vertical calibrado. Valores escolhidos em repouso **simulado**
  * (`tools/replay/AGENTS.md`), não no aparelho.
  */
 data class RestCenteringParams(
-    /** Velocidade máxima do centro, por segundo: 0,4 de desvio leva ~4 s; uma escolha de 1 s quase não o move. */
+    /** Velocidade máxima com que o descanso aprendido anda, por segundo. */
     val ratePerSecond: Float = 0.1f,
-    /** Olhar mais longe do centro atual do que isto é tratado como escolha: não move o centro nem entra no ruído. */
-    val window: Float = 0.5f,
-    /** Desvio máximo do centro em relação ao calibrado. */
-    val maxShift: Float = 0.5f,
-    /** Tempo acumulado fora da [window] a partir do qual é mudança de posição, não escolha, e o centro anda assim mesmo. */
-    val farMillis: Long = 8_000L,
-    /** O extremo exigido fica a pelo menos isto × o ruído do repouso; menor alcança mais fácil e aciona mais sozinho. */
-    val noiseMargin: Float = 5.5f,
+    /** Só quadros a até isto do centro **calibrado** ensinam: mais longe é escolha, gesto ou outra coisa que não é descanso. */
+    val window: Float = 0.6f,
+    /** O máximo do descanso torto que é descontado. */
+    val maxShift: Float = 0.22f,
     /** Fração do extremo que quem recebe a direção exige para escolher (`MIN_STRENGTH` de `:interaction`). */
     val requiredStrength: Float = 0.75f,
-    /** Memória do ruído, e o ruído suposto antes de haver medida. */
+    /** Teto do quanto essa exigência sobe, só do lado do desvio. */
+    val maxExtraStrength: Float = 0.2f,
+    /** Descanso muito torto: a exigência sobe [extraPerSkew] por unidade além de [plainSkew]. */
+    val plainSkew: Float = 0.42f,
+    val extraPerSkew: Float = 2f,
+    /** Descanso trêmulo: sobe [extraPerNoise] por unidade de ruído (distância média do descanso) além de [quietNoise]. */
+    val quietNoise: Float = 0.1f,
+    val extraPerNoise: Float = 1f,
     val noiseMemorySeconds: Float = 20f,
-    val initialNoise: Float = 0.15f,
+    /**
+     * Parte dos quadros recentes dentro de [window]. Abaixo de [minRestShare] a pessoa descansa além do que dá para corrigir
+     * (o celular saiu do lugar: é caso de calibrar de novo), e nada mais é descontado até ela passar de [backRestShare].
+     * Quem responde sem parar fica acima.
+     */
+    val minRestShare: Float = 0.15f,
+    val backRestShare: Float = 0.3f,
+    val shareMemorySeconds: Float = 60f,
+    /** Sem ver os olhos abertos por mais que isto (rosto ausente, app em segundo plano), esquece o que aprendeu. */
+    val forgetMillis: Long = 10_000L,
 ) {
     init {
-        require(ratePerSecond > 0f && window > 0f && farMillis >= 0L) { "velocidade, janela ou espera inválida" }
-        require(maxShift >= 0f && maxShift < requiredStrength && requiredStrength <= 1f) { "maxShift deve ficar abaixo de requiredStrength" }
-        require(noiseMargin >= 0f && noiseMemorySeconds > 0f && initialNoise >= 0f) { "ruído inválido" }
+        require(ratePerSecond > 0f && window > 0f && noiseMemorySeconds > 0f && shareMemorySeconds > 0f && forgetMillis >= 0L) { "velocidade, janela ou memória inválida" }
+        require(maxShift > 0f && maxShift < requiredStrength) { "maxShift deve ficar entre 0 e requiredStrength" }
+        require(maxExtraStrength >= 0f && requiredStrength + maxExtraStrength <= 1f) { "a exigência não pode passar do extremo calibrado" }
+        require(plainSkew >= 0f && extraPerSkew >= 0f && quietNoise >= 0f && extraPerNoise >= 0f) { "descanso ou ruído inválido" }
+        require(minRestShare in 0f..backRestShare && backRestShare < 1f) { "parte de descanso inválida" }
     }
 }
 
 /**
- * Refaz o centro **vertical** com o olhar em repouso (TK-082): quem descansa um pouco acima ou abaixo do centro calibrado
- * fica perto do limiar o tempo todo e aciona sozinho. Só o sinal normalizado entra; ficam dois números em RAM.
+ * Aprende para onde a pessoa **descansa** na vertical e o desconta (TK-082). Quem descansa um pouco acima ou abaixo do centro
+ * calibrado fica perto do limiar o tempo todo: o olhar custa a armar (a resposta não sai) e às vezes escolhe sozinho. Só o
+ * sinal normalizado entra; ficam três números em RAM.
  *
- * - **Centro** ([shift]): anda devagar para o meio dos quadros de repouso (mediana, não média, para a piscada mal
- *   detectada e a olhada curta pesarem pouco).
- * - **Escala do lado do desvio:** descontar o desvio e mais nada tornaria inalcançável o extremo para o qual a pessoa já
- *   descansa inclinada. Desse lado a escala encolhe até a exigência valer, no sinal calibrado, o mesmo que sem
- *   correção; encolhe menos se o repouso dela for ruidoso ([RestCenteringParams.noiseMargin]). Assim o lado do desvio nunca
- *   fica mais fácil do que era. O outro lado conta a partir do centro novo.
+ * **Só enfraquece, nunca fortalece:** o valor corrigido é zero ou do mesmo lado do calibrado, e nunca maior que ele. Um
+ * descanso aprendido errado (leitura de um lado, mudança de posição) não deixa nenhum lado mais fácil do que era.
+ *
+ * - **Do lado do descanso:** zero até [RestCenteringParams.maxShift]; daí cresce em linha reta até valer
+ *   [RestCenteringParams.requiredStrength] na exigência desta pessoa, que é a de sempre ou, com descanso muito torto ou
+ *   trêmulo, até [RestCenteringParams.maxExtraStrength] acima dela, sempre aquém do extremo calibrado.
+ * - **Do outro lado:** igual ao calibrado.
  */
 internal class RestCentering(private val params: RestCenteringParams) {
-    var shift = 0f
-        private set
+    /** Onde a pessoa descansa, a partir do centro calibrado. */
+    private var rest = 0f
 
-    /** Distância média do centro em repouso. */
-    private var noise = params.initialNoise
-    private var farNanos = 0L
+    /** Distância média de [rest] nos quadros de descanso. */
+    private var noise = params.quietNoise
+
+    /** Parte dos quadros recentes que era descanso. */
+    private var share = 1f
+    private var tooFar = false
 
     fun reset() {
-        shift = 0f
-        noise = params.initialNoise
-        farNanos = 0L
+        rest = 0f
+        noise = params.quietNoise
+        share = 1f
+        tooFar = false
     }
 
-    /** Vertical normalizado [v] visto do centro atual; ainda 1 = extremo. */
+    /** Vertical normalizado [v] (1 = extremo) com o descanso descontado. */
     fun correct(v: Float): Float {
-        val d = v - shift
-        return d / scale(d)
+        if (v * rest <= 0f || tooFar) return v
+        val skew = abs(rest)
+        val shift = minOf(skew, params.maxShift)
+        val beyond = abs(v) - shift
+        if (beyond <= 0f) return 0f
+        val extra = params.extraPerSkew * (skew - params.plainSkew).coerceAtLeast(0f) +
+            params.extraPerNoise * (noise - params.quietNoise).coerceAtLeast(0f) * (shift / params.maxShift)
+        val required = params.requiredStrength + extra.coerceAtMost(params.maxExtraStrength)
+        return sign(v) * minOf(abs(v), beyond * params.requiredStrength / (required - shift))
     }
-
-    private fun scale(d: Float): Float =
-        if (d * shift <= 0f) 1f else maxOf(1f - abs(shift) / params.requiredStrength, params.noiseMargin * noise).coerceAtMost(1f)
 
     /** Um quadro de olho aberto que não é olhar para o lado, [dtNanos] depois do anterior. */
     fun update(v: Float, dtNanos: Long) {
-        val d = v - shift
         val seconds = dtNanos / 1e9f
-        if (abs(d) > minOf(params.window, params.requiredStrength * scale(d))) {
-            farNanos += dtNanos
-            if (farNanos < params.farMillis * 1_000_000L) return
-        } else {
-            farNanos = (farNanos - dtNanos).coerceAtLeast(0L)
-            noise += (abs(d) - noise) * (seconds / params.noiseMemorySeconds).coerceAtMost(1f)
-        }
-        val step = params.ratePerSecond * seconds * (d / SOFT_ZONE).coerceIn(-1f, 1f)
-        shift = (shift + step).coerceIn(-params.maxShift, params.maxShift)
+        val resting = abs(v) <= params.window
+        share += ((if (resting) 1f else 0f) - share) * (seconds / params.shareMemorySeconds).coerceAtMost(1f)
+        tooFar = share < if (tooFar) params.backRestShare else params.minRestShare
+        if (!resting) return
+        val d = v - rest
+        noise += (abs(d) - noise) * (seconds / params.noiseMemorySeconds).coerceAtMost(1f)
+        // Passo limitado, e não média: fica no meio dos quadros, e olhada curta ou piscada mal detectada pesam pouco.
+        rest += params.ratePerSecond * seconds * (d / SOFT_ZONE).coerceIn(-1f, 1f)
     }
 
     private companion object {
-        /** Perto do centro o passo diminui, para ele não tremer. */
+        /** Perto do descanso o passo diminui, para ele não tremer. */
         const val SOFT_ZONE = 0.1f
     }
 }
