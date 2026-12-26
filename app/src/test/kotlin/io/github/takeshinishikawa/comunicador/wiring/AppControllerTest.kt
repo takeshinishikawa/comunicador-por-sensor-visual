@@ -677,6 +677,30 @@ class AppControllerTest {
         return app.measurement.value
     }
 
+    /** TK-225, pela ligação de verdade: a pálpebra da calibração, a mais fechada vista e a parte do tempo fechada; zerar apaga tudo. */
+    @Test
+    fun theMeasurementShowsHowFarTheLidsWent() = appTest {
+        open()
+        calibrate()
+        app.act(UiAction.OpenQuickPanel)
+        app.resetMeasurement()
+        look(Direction.CENTER, 8_000)
+        camera.shut = 0.1f to 0.6f
+        look(Direction.DOWN, 4_000)
+        camera.shut = null
+        look(Direction.CENTER, 8_000)
+        app.act(UiAction.OpenPace)
+        pass(1_500)
+        val m = app.measurement.value
+        val (open, blink) = assertNotNull(m.openness) to assertNotNull(m.eyeBlink)
+        listOf(0.3f to open.center, 0.3f to open.down, 0.1f to open.mostClosed, 0.05f to blink.center, 0.05f to blink.down, 0.6f to blink.mostClosed)
+            .forEach { (expected, seen) -> assertEquals(expected, assertNotNull(seen), 0.001f, "$m") }
+        assertEquals(0.2f, assertNotNull(m.closedShare), 0.02f, "$m")
+        assertEquals(0, m.selections + m.spoken + m.bells, "$m")
+        app.resetMeasurement()
+        assertEquals(GazeMeasurement(), app.measurement.value)
+    }
+
     /** Sim (CIMA) e depois não (BAIXO), com o mesmo descanso torto entre eles; devolve o que o app falou. */
     private fun AppRig.answerYesThenNo(): List<String> {
         app.act(UiAction.OpenQuickPanel)

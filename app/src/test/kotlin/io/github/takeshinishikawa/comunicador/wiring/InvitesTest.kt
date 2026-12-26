@@ -1,11 +1,19 @@
 package io.github.takeshinishikawa.comunicador.wiring
 
+import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.testing.SyntheticParams
+import io.github.takeshinishikawa.comunicador.core.testing.SyntheticSeries
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
+import io.github.takeshinishikawa.comunicador.gaze.AxisCalibration
+import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
+import io.github.takeshinishikawa.comunicador.gaze.VariantCalibration
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class InvitesTest {
     private fun off(reason: GazeUnavailableReason) = AppUiState(AppScreen.PHRASES, gaze = GazeAvailability.Unavailable(reason))
@@ -28,6 +36,7 @@ class InvitesTest {
         val lines = GazeMeasurement(
             125_900, 7, 2, 1, medianVertical = 0.31f, medianHorizontal = 0.05f, centerShare = 0.494f, fps = 28.46f,
             medianVerticalUsed = 0.08f, centerShareUsed = 0.971f,
+            openness = LidLevels(0.304f, 0.18f, 0.05f), eyeBlink = LidLevels(0.05f, null, 0.9f), closedShare = 0.117f,
         ).lines()
         assertEquals("Tempo com o olhar valendo: 2 min 5 s", lines[0])
         assertEquals("Escolhas pelo olhar: 7; falas: 2; campainhas: 1", lines[1])
@@ -35,6 +44,10 @@ class InvitesTest {
         assertEquals("Quadros perto do meio na vertical: 49%", lines[3])
         assertEquals("Depois da correção do descanso: vertical 0,08; perto do meio 97%", lines[4])
         assertEquals("Quadros por segundo: 28,5", lines[5])
+        assertEquals("Abertura do olho: meio 0,30, baixo 0,18, mais fechado 0,05", lines[6])
+        assertEquals("Piscar (eyeBlink): meio 0,05, baixo –, mais fechado 0,90", lines[7])
+        assertEquals("Olho lido como fechado: 12% do tempo. Mais fechado = média de 1 s seguido.", lines[8])
+        assertEquals("Abertura do olho: meio –, baixo –, mais fechado –", GazeMeasurement().lines()[6])
         assertEquals("Depois da correção do descanso: vertical –; perto do meio –", GazeMeasurement().lines()[4])
         assertEquals("Quadros por segundo: –", GazeMeasurement().lines()[5])
     }
@@ -55,5 +68,61 @@ class InvitesTest {
         assertEquals(80f / 101, m.centerShareUsed!!, 0.001f)
         assertEquals(199 * 40L, m.gazeMillis)
         assertEquals(25f, m.fps!!, 0.01f)
+    }
+
+    private val axis = AxisCalibration(0f, 0.1f, -0.1f)
+    private val calibration = DirectionCalibration(
+        null, VariantCalibration(axis, axis), neutralOpenness = 0.3f, neutralBlink = 0.05f, downOpenness = 0.18f, downBlink = 0.35f,
+    )
+    private val template = SyntheticSeries.generate(SyntheticParams(durationMillis = 100, blinksPerMinute = 0.0)).first()
+
+    /** Passa [frames] quadros a 25 por segundo com a pálpebra dada, a partir de [from]; devolve o instante do próximo. */
+    private fun GazeMeter.see(from: Long, frames: Int, open: Float, blink: Float, closed: Boolean = false, blendshapes: Boolean = true): Long {
+        repeat(frames) {
+            val f = template.copy(
+                tsNanos = from + it * 40_000_000L, openLeft = open - 0.01f, openRight = open + 0.01f, eyeBlinkLeft = blink, eyeBlinkRight = blink,
+                hasBlendshapes = blendshapes,
+            )
+            onLid(f, onFrame(f.tsNanos, 0f, 0f, 0f), closed)
+        }
+        return from + frames * 40_000_000L
+    }
+
+    @Test
+    fun theMostClosedLidIsASustainedOneAndNotABlink() {
+        val meter = GazeMeter()
+        meter.onCalibration(calibration)
+        var ts = meter.see(0L, 100, 0.3f, 0.05f)
+        ts = meter.see(ts, 8, 0.02f, 0.9f, closed = true) // piscada de 320 ms
+        ts = meter.see(ts, 92, 0.3f, 0.05f)
+        val blinked = meter.summary()
+        assertTrue(blinked.openness!!.mostClosed!! > 0.18f && blinked.eyeBlink!!.mostClosed!! < 0.35f, "$blinked")
+        ts = meter.see(ts, 50, 0.06f, 0.8f, closed = true) // 2 s
+        ts = meter.see(ts, 50, 0.3f, 0.05f)
+        val m = meter.summary()
+        assertEquals(LidLevels(0.3f, 0.18f, 0.06f), m.openness!!.let { it.copy(mostClosed = (it.mostClosed!! * 1_000).roundToInt() / 1_000f) })
+        assertEquals(0.8f, m.eyeBlink!!.mostClosed!!, 0.001f)
+        assertEquals(58f / 299, m.closedShare!!, 0.005f)
+        meter.reset()
+        assertEquals(GazeMeasurement(), meter.summary(), "zerar não deixa nem os números da calibração")
+        meter.see(ts, 60, 0.3f, 0.05f)
+        assertEquals(0.3f, meter.summary().openness!!.mostClosed!!, 0.001f, "nem o mais fechado de antes")
+    }
+
+    /** Rosto que some, câmera parada e sinal ausente não viram pálpebra fechada, nem emendam duas metades de janela. */
+    @Test
+    fun interruptionsAndMissingSignalsAreNotAClosedLid() {
+        val meter = GazeMeter()
+        var ts = meter.see(0L, 24, 0.02f, 0.9f)
+        meter.onLid(FaceFeatures.noFace(ts), meter.onFrame(ts, Float.NaN, Float.NaN, Float.NaN), closed = false)
+        ts = meter.see(ts + 40_000_000L, 20, 0.02f, 0.9f)
+        ts = meter.see(ts + 5_000_000_000L, 20, 0.02f, 0.9f)
+        assertEquals(LidLevels(null, null, null), meter.summary().openness)
+        assertEquals(LidLevels(null, null, null), meter.summary().eyeBlink)
+        meter.see(ts + 5_000_000_000L, 60, 0.1f, 0.9f, blendshapes = false)
+        assertEquals(0.1f, meter.summary().openness!!.mostClosed!!, 0.001f)
+        assertEquals(null, meter.summary().eyeBlink!!.mostClosed)
+        meter.onCalibration(calibration)
+        assertEquals(LidLevels(0.3f, 0.18f, null), meter.summary().openness, "outra calibração: recomeça")
     }
 }

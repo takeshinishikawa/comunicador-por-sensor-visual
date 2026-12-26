@@ -41,9 +41,15 @@ fun GazeMeasurement.lines(): List<String> {
         "Quadros perto do meio na vertical: ${percent(centerShare)}",
         "Depois da correção do descanso: vertical ${decimal(medianVerticalUsed, 100)}; perto do meio ${percent(centerShareUsed)}",
         "Quadros por segundo: ${decimal(fps, 10)}",
+        "Abertura do olho: ${levels(openness)}",
+        "Piscar (eyeBlink): ${levels(eyeBlink)}",
+        "Olho lido como fechado: ${percent(closedShare)} do tempo. Mais fechado = média de 1 s seguido.",
         "Conta desde o último Zerar, só nas frases, no sim ou não e na pausa. Não é gravada: some ao fechar o app.",
     )
 }
+
+private fun levels(lid: LidLevels?): String =
+    "meio ${decimal(lid?.center, 100)}, baixo ${decimal(lid?.down, 100)}, mais fechado ${decimal(lid?.mostClosed, 100)}"
 
 private fun percent(share: Float?): String = share?.let { "${(it * 100).roundToInt()}%" } ?: "–"
 
