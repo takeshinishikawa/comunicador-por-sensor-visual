@@ -18,6 +18,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -118,6 +119,18 @@ class MainActivityTest {
             onNodeWithContentDescription("Tocar a campainha").performClick()
             passUntil("campainha") { state.bell.isActive }
         }
+    }
+
+    /** No Android 11 ou anterior o `onStop` da antiga pode chegar depois do `onStart` da nova. */
+    @Test
+    fun theOldActivityStoppingLateDoesNotTurnTheAppOff() {
+        val old = Robolectric.buildActivity(MainActivity::class.java).create().start()
+        val new = Robolectric.buildActivity(MainActivity::class.java).create().start()
+        old.stop()
+        // Sem o app à frente o estado seria "começando", e não a falta de permissão.
+        assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
+        new.stop()
+        assertEquals<GazeAvailability>(GazeAvailability.Starting, state.gaze)
     }
 
     @Test

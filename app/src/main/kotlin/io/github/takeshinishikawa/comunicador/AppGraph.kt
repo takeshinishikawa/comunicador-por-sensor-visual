@@ -19,6 +19,7 @@ import io.github.takeshinishikawa.comunicador.data.StoredSettingsRepository
 import io.github.takeshinishikawa.comunicador.data.openKeyValueStore
 import io.github.takeshinishikawa.comunicador.safety.androidBell
 import io.github.takeshinishikawa.comunicador.wiring.AppController
+import io.github.takeshinishikawa.comunicador.wiring.VisibleScreens
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ class AppGraph(context: Context) {
     private val store = openKeyValueStore(context)
     private val settings = StoredSettingsRepository(store, scope)
     private val bell = androidBell(context, scope, StoredBellSession(store)) { settings.settings.value.bellCapMinutes }
+    private val screens = VisibleScreens()
     private val voice = AndroidVoice(context, clock, log, scope)
     val camera = AndroidCamera(context, clock)
 
@@ -81,13 +83,15 @@ class AppGraph(context: Context) {
         )
     }
 
-    fun onVisible(isVisible: Boolean, hasCameraPermission: Boolean) {
+    /** @param screen a Activity que apareceu ou sumiu. */
+    fun onVisible(screen: Any, appeared: Boolean, hasCameraPermission: Boolean) {
+        val isVisible = screens.update(screen, appeared)
         app.onRotation(rotationDegrees())
         if (isVisible) camera.onVisible(true)
         app.onCameraPermission(hasCameraPermission)
         app.onVisible(isVisible)
         if (!isVisible) camera.onVisible(false)
-        if (isVisible) scope.launch { voice.refresh() }
+        if (appeared) scope.launch { voice.refresh() }
     }
 
     private fun rotationDegrees(): Int = when (displays?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation) {
