@@ -414,8 +414,11 @@ class AppController(
         val LOAD_WAITS_MILLIS = longArrayOf(0L, 3_000L, 10_000L, 30_000L)
         const val ROTATION_SETTLE_MILLIS = 500L
 
-        /** Onde o olhar escolhe algo: na calibração e no Ritmo ele não comanda, e contar diluiria a taxa. */
-        val MEASURED_SCREENS = setOf(AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE)
+        /**
+         * Na calibração e no Ritmo o olhar não comanda, e contar diluiria a taxa. No teclado ele comanda, mas a medição é a do
+         * descanso no sim ou não e nas frases, como a tela Ritmo diz: escrever no meio a mudaria.
+         */
+        val MEASURED_SCREENS = setOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE)
 
         val NO_PERMISSION = GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION)
         val CAMERA_ERROR = GazeAvailability.Unavailable(GazeUnavailableReason.CAMERA_ERROR)

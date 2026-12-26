@@ -210,6 +210,24 @@ class KeyboardWiringTest {
         assertEquals("Dor", state.draft?.text)
     }
 
+    /** O número do Ritmo é o do descanso nas frases e no sim ou não, como a tela diz. */
+    @Test
+    fun theTestMeasurementDoesNotCountTheKeyboard() = appTest {
+        open()
+        calibrate()
+        app.act(UiAction.OpenKeyboard)
+        app.resetMeasurement()
+        look(Direction.CENTER, 5_000)
+        app.act(UiAction.OpenPace)
+        pass(1_500)
+        assertEquals(0L, app.measurement.value.gazeMillis)
+        app.act(UiAction.OpenQuickPanel)
+        look(Direction.CENTER, 5_000)
+        app.act(UiAction.OpenPace)
+        pass(1_500)
+        assertTrue(app.measurement.value.gazeMillis > 0)
+    }
+
     @Test
     fun aVoiceThatFailsTeachesNothingAndShowsTheText() {
         val words = FakeLearnedWordsRepository()
