@@ -89,11 +89,14 @@ O teste não sabe se a pessoa olhava mesmo para o centro: olhar parado em outro 
 No A56 (26/12/2026) fechar os olhos falou "Não". O critério antigo (`DirectionSignals.eyesClosed`) exige os dois olhos nos dois
 sinais; num fechamento parcial, ou visto por um sinal só, o quadro seguia como olhar, e a íris lida tinha descido. Reproduzido em
 simulação com as peças do app; os valores reais da pálpebra de quem testou **não são conhecidos**.
-- Limites: abertura < 0,7 × BAIXO **ou** `eyeBlink` > BAIXO + 0,25 × (1 − BAIXO), pela média dos dois olhos. Escolhidos por tabela
+- Limites: abertura < 0,7 × BAIXO **ou** `eyeBlink` > BAIXO + 0,25 × (1 − BAIXO), pela média dos dois olhos, **só com a leitura vertical em
+  BAIXO** (≤ −0,3) ou sem ela. Fora disso, o critério antigo: um sinal só em qualquer direção calava a campainha de quem quase não baixa a
+  pálpebra (8% com ela 30% mais baixa que na calibração). Escolhidos por tabela
   (`tools/replay/AGENTS.md`, "Olhos fechados"): mais apertado, quem cansa perde o "Não"; mais frouxo, passa fechamento parcial.
-- Fechado por mais de 500 ms, ou de novo em menos de 400 ms: só volta com a pálpebra acima do meio entre BAIXO e centro por 100 ms, ou
+- Fechado por mais de 500 ms, ou de novo em menos de 400 ms: BAIXO só volta com a pálpebra acima do meio entre BAIXO e centro por 100 ms, ou
   com o olhar fora de BAIXO por 300 ms (senão quem tem a pálpebra cansada ficaria sem olhar).
 - **Limite físico:** pálpebra parada perto da altura do BAIXO dá os mesmos sinais de olhar para baixo.
+- **Limite da regra:** fechamento parcial com a íris lida no lado ou em cima, vertical perto do meio, passa como antes.
 
 ## Regressão da grade (TK-062, `GridRegressionTest`, linhas `GRADE` no log)
 Erro por alvo contra onde o olho de fato olhou, mediana das previsões, 12 centros 3×4, calibração com erro de fixação

@@ -83,11 +83,16 @@ class ClosedEyesTest {
         }
     }
 
-    /** Em qualquer tela e para onde quer que a íris vá: a de cima chamaria, as dos lados escolheriam. */
+    /**
+     * Em qualquer tela. Com a íris descendo, reta ou na diagonal, vale para toda forma de fechar. Se ela fosse para cima ou para o lado
+     * com o vertical no meio, só os dois sinais juntos seguram (o critério de antes): um sinal só ali calava a campainha de propósito.
+     */
     @Test
     fun closingTheEyesChoosesNothingOnAnyScreenWhereverTheIrisGoes() {
         for (screen in listOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE, AppScreen.KEYBOARD)) for ((name, close) in SHAPES) {
-            for ((side, x, y) in listOf(Triple("baixo", 0f, DOWN_Y), Triple("cima", 0f, CENTER_Y + SPAN), Triple("esquerda", -SPAN, CENTER_Y), Triple("direita", SPAN, CENTER_Y))) {
+            val down = listOf(Triple("baixo", 0f, DOWN_Y), Triple("baixo e esquerda", -SPAN, DOWN_Y), Triple("baixo e direita", SPAN, DOWN_Y))
+            val elsewhere = listOf(Triple("cima", 0f, CENTER_Y + SPAN), Triple("esquerda", -SPAN, CENTER_Y), Triple("direita", SPAN, CENTER_Y))
+            for ((side, x, y) in if (name == "completo") down + elsewhere else down) {
                 for (millis in LENGTHS) assertEquals(emptyList(), run(closed(millis, close.copy(gazeY = y), x), screen, 400), "$screen, $name, íris para $side, $millis ms")
             }
         }
@@ -168,10 +173,10 @@ class ClosedEyesTest {
 
     /**
      * O mesmo com tremor nos três sinais e, nas respostas, piscadas (tabelas em [ClosedEyesTableTest]): a metade da altura do BAIXO
-     * nunca escolhe, num sinal só ou nos dois; o "Não" e a campainha de propósito ficam a até 4 pontos dos de antes.
+     * nunca escolhe, num sinal só ou nos dois; o "Não" de propósito fica a até 4 pontos do de antes.
      */
     @Test
-    fun withNoiseTheChosenLimitsStopClosingAndKeepNoAndTheBell() {
+    fun withNoiseTheChosenLimitsStopClosingAndKeepNo() {
         val noise = IRIS_PROFILES[0].copy(bias = 0.0)
         for ((name, lid) in LIDS) {
             for (frac in listOf(0.5, 0.3, 0.0)) {
@@ -181,12 +186,20 @@ class ClosedEyesTest {
                     assertEquals(0, each(40) { closing(700 + it, lid, noise, o, b, -1.1, 3_000, 400, FIXED_CONFIG) }.count { it }, "$name, $frac: $o, $b")
                 }
             }
-            fun share(reading: GazeReading, bell: Boolean) = each(200) {
-                answer(700 + it, lid, noise, if (bell) Direction.UP else Direction.DOWN, 1_000, reading, bell)
-            }.count { it != null && it <= if (bell) 5_000 else 2_000 } / 200.0
-            val before = closedReading(null)
-            assertTrue(share(FIXED_CONFIG, bell = false) >= share(before, bell = false) - 0.04, "$name: não")
-            assertTrue(share(FIXED_CONFIG, bell = true) >= share(before, bell = true) - 0.04, "$name: campainha")
+            fun share(reading: GazeReading) = each(1_000) { answer(90_000 + it, lid, noise, Direction.DOWN, 1_000, reading) }
+                .count { it != null && it <= 2_000 } / 1_000.0
+            assertTrue(share(FIXED_CONFIG) >= share(closedReading(null)) - 0.04, "$name: não")
+        }
+    }
+
+    /** A campainha é o pedido de socorro: em até 5 s, igual à de antes (100%), também com a pálpebra 20% e 30% mais baixa que na calibração. */
+    @Test
+    fun theBellComesAsBeforeWithAnyLidEvenATiredOne() {
+        val noise = IRIS_PROFILES[0].copy(bias = 0.0)
+        for ((name, lid) in LIDS) for (height in listOf(1.0, 0.8, 0.7)) {
+            val rang = each(1_000) { answer(90_000 + it, lid, noise, Direction.UP, 1_000, FIXED_CONFIG, bell = true, tired = height) }
+                .count { it != null && it <= 5_000 }
+            assertTrue(rang >= 990, "$name, altura $height: $rang de 1.000")
         }
     }
 

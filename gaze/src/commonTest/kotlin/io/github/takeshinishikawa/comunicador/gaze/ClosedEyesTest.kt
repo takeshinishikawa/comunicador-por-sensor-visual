@@ -49,6 +49,25 @@ class ClosedEyesTest {
         }
     }
 
+    /** Fora de BAIXO decide o critério de antes: um sinal só não cala a campainha nem os lados, nem quando a pálpebra está baixa. */
+    @Test
+    fun oneSignalCountsOnlyWhileTheGazeReadsDown() {
+        for ((open, blink) in listOf(0.13f to 0.40f, 0.20f to 0.56f, 0.02f to 0.05f)) {
+            eyes.center(1_000)
+            assertEquals(Direction.UP, eyes.see(400, open, blink, y = 0.1f).last(), "$open, $blink")
+            assertEquals(Direction.LEFT, eyes.see(400, open, blink, x = -0.1f).last(), "$open, $blink")
+            assertEquals(Direction.CENTER, eyes.see(400, open, blink, y = -0.029f).last(), "$open, $blink")
+            for (y in listOf(-0.031f, Float.NaN)) {
+                eyes.see(40, open, blink, y = y)
+                assertTrue(eyes.estimator.lastEyesClosed, "$open, $blink, $y: já conta para ficar em BAIXO")
+            }
+        }
+        for (y in listOf(0f, 0.1f)) { // os dois sinais além do neutro (0,15 e 0,62)
+            eyes.center(1_000)
+            assertTrue(eyes.see(80, 0.14f, 0.63f, y = y).allUnknown())
+        }
+    }
+
     /** A média dos dois olhos decide, como na calibração: um olho sempre mais fechado que o outro não cala o app. */
     @Test
     fun oneDroopingEyeIsReadByTheAverage() {
@@ -73,14 +92,15 @@ class ClosedEyesTest {
         assertEquals(Direction.DOWN, eyes.down(400).last())
     }
 
-    /** Quem não ergue mais a pálpebra como na calibração (cansaço) não fica sem olhar: 300 ms fora de BAIXO bastam. */
+    /** Quem não ergue mais a pálpebra como na calibração (cansaço) não fica sem olhar: só BAIXO espera, 300 ms fora dele. */
     @Test
     fun aTiredLidLeavesTheDoubtByLookingAwayFromDown() {
         eyes.center(400)
         eyes.shut(2_000)
-        val center = eyes.see(800, 0.19f, 0.42f)
-        assertTrue(center.take(7).allUnknown() && center.drop(8).all { it == Direction.CENTER }, "$center")
+        assertEquals(Direction.CENTER, eyes.see(200, 0.19f, 0.42f).last())
+        assertTrue(eyes.down(1_000).allUnknown(), "200 ms fora de BAIXO não são prova")
         assertEquals(Direction.UP, eyes.see(400, 0.19f, 0.42f, y = 0.1f).last())
+        assertEquals(Direction.DOWN, eyes.down(400).last())
     }
 
     @Test
@@ -102,8 +122,8 @@ class ClosedEyesTest {
     fun reopeningTakesMoreThanCrossingTheLimitAndProofMoreThanAFlash() {
         eyes.center(400)
         eyes.shut(200)
-        assertTrue(eyes.see(200, 0.145f, 0.40f).allUnknown(), "acima de 0,14, onde fechou, e abaixo de 0,155")
-        assertTrue(eyes.see(200, 0.20f, 0.53f).allUnknown(), "abaixo de 0,55, onde fechou, e acima de 0,5125")
+        assertTrue(eyes.see(200, 0.145f, 0.40f, y = -0.1f).allUnknown(), "acima de 0,14, onde fechou, e abaixo de 0,155")
+        assertTrue(eyes.see(200, 0.20f, 0.53f, y = -0.1f).allUnknown(), "abaixo de 0,55, onde fechou, e acima de 0,5125")
         repeat(10) {
             eyes.shut(200)
             assertTrue(eyes.see(80, 0.30f, 0.05f, y = -0.1f).allUnknown(), "dois quadros abertos no meio do fechamento")

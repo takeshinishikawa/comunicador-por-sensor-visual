@@ -9,7 +9,7 @@ import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
  * @property downOpennessRatio fechado com a abertura abaixo de `isto × abertura no BAIXO` calibrado...
  * @property downBlinkMargin ...**ou** com o `eyeBlink` acima de `BAIXO + isto × (1 − BAIXO)`.
  * @property releaseFraction depois de fechado, reabre só a esta fração do caminho entre o limite e a referência, nos dois sinais.
- * @property longMillis fechamento mais longo que isto não é piscada: a direção só volta com prova de olho aberto.
+ * @property longMillis fechamento mais longo que isto não é piscada: BAIXO só volta com prova de olho aberto.
  * @property againMillis fechar de novo antes disto, sem prova de olho aberto no meio, também não é piscada: é um fechamento que oscila.
  * @property proofMillis prova: a pálpebra acima da metade do caminho entre BAIXO e centro, por este tempo seguido...
  * @property raisedMillis ...ou o olhar fora de BAIXO, sem fechar, por este tempo seguido (quem tem a pálpebra caída ou cansada).
@@ -35,10 +35,13 @@ data class ClosedEyesParams(
  * um fechamento parcial, ou visto por um sinal só, virava "Não" (A56, 26/12/2026).
  *
  * - **Um sinal basta:** a média dos dois olhos da abertura **ou** do `eyeBlink` claramente além do BAIXO calibrado, que já
- *   tem a pálpebra baixa de quem olha para baixo. Vale para qualquer direção.
+ *   tem a pálpebra baixa de quem olha para baixo. **Só com a leitura vertical para BAIXO** (ou sem leitura), que é onde o
+ *   fechamento vira "Não".
+ * - **Fora de BAIXO** vale o critério de antes, [DirectionSignals.eyesClosed] com os dois sinais do neutro: um sinal só, em quem
+ *   quase não baixa a pálpebra ou a tem mais baixa que na calibração, calava a campainha.
  * - **Sem BAIXO calibrado**, a mesma regra de um sinal só, com os limites do neutro ([EyeClosure]); sem neutro, os fixos.
  * - **Piscada:** o quadro fechado não vale, e a direção de antes segue ao reabrir.
- * - **Fechamento longo ou que oscila** ([ClosedEyesParams.longMillis], [ClosedEyesParams.againMillis]): nada vale até haver
+ * - **Fechamento longo ou que oscila** ([ClosedEyesParams.longMillis], [ClosedEyesParams.againMillis]): BAIXO não vale até haver
  *   prova de olho aberto. Rosto perdido no meio não é prova.
  *
  * **Limite físico:** pálpebra parada entre o limite e a altura do BAIXO dá os mesmos sinais de olhar para baixo.
@@ -53,6 +56,9 @@ internal class ClosedEyes(calibration: DirectionCalibration?, private val params
     private val shutBlink: Float
     private val releaseBlink: Float
     private val proofBlink: Float
+
+    private val neutralOpen = calibration?.neutralOpenness ?: Float.NaN
+    private val neutralBlink = calibration?.neutralBlink ?: Float.NaN
 
     init {
         val open = calibration?.neutralOpenness?.takeIf { it > 0f } ?: Float.NaN
@@ -90,14 +96,16 @@ internal class ClosedEyes(calibration: DirectionCalibration?, private val params
 
     /**
      * Um quadro com rosto.
-     * @param looksDown a posição lida passa do limiar de BAIXO, ou não há posição.
+     * @param looksDown a posição lida passa do limiar de entrar em BAIXO, ou não há posição.
+     * @param mayBeDown passa do limiar de **ficar** em BAIXO, mais perto do centro, ou não há posição.
      * @return `true` = não serve como olhar.
      */
-    fun update(f: FaceFeatures, looksDown: Boolean): Boolean {
+    fun update(f: FaceFeatures, looksDown: Boolean, mayBeDown: Boolean): Boolean {
         val ts = f.tsNanos
         val open = DirectionSignals.mean(f.openLeft, f.openRight)
         val blink = if (f.hasBlendshapes) DirectionSignals.mean(f.eyeBlinkLeft, f.eyeBlinkRight) else Float.NaN
-        if (isShut(f, open, blink)) {
+        val closed = if (mayBeDown) isShut(f, open, blink) else DirectionSignals.eyesClosed(f, closure, neutralOpen, neutralBlink)
+        if (closed) {
             if (!shut) {
                 shut = true
                 shutSince = ts
@@ -122,7 +130,7 @@ internal class ClosedEyes(calibration: DirectionCalibration?, private val params
             proven = true
             doubtful = false
         }
-        return doubtful
+        return doubtful && mayBeDown
     }
 
     private fun isShut(f: FaceFeatures, open: Float, blink: Float): Boolean {
