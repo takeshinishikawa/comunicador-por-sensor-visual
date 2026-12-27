@@ -95,6 +95,12 @@ class LookRecordingTest {
         assertEquals(LookEvent.Place(0, 0, 97, 1080, 2340), read(bytes(p.recording)).events.filterIsInstance<LookEvent.Place>().single().copy(t = 0))
     }
 
+    /** O roteiro lê o relógio várias vezes numa chamada; o arquivo só tem um valor. Com leituras 3 ms distantes, um relógio solto não bateria. */
+    @Test
+    fun theClockStandsStillDuringEachCall() {
+        for (seed in 5L..8L) assertReplays(LookPerson(seed, readNanos = 3_000_000L).finish())
+    }
+
     /** O teste gravado é o mesmo teste: gravar não muda tempo, alvo nem resultado. */
     @Test
     fun recordingDoesNotChangeTheTest() {

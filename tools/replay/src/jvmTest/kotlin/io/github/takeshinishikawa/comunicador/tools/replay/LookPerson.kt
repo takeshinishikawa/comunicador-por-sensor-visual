@@ -20,6 +20,7 @@ import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.tan
 import kotlin.random.Random
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -42,12 +43,14 @@ internal class LookPerson(
     private val record: Boolean = true,
     private val charsPerSecond: Double = 60.0,
     private val synchronousSpeech: Boolean = false,
+    /** Quanto o relógio anda a cada leitura. */
+    private val readNanos: Long = 1_237L,
     maxFrames: Int = LookTestRecorder.MAX_FRAMES,
     /** Roda antes de cada quadro: incidentes. */
     private val incident: LookPerson.() -> Unit = {},
 ) : LookTestOutput {
     private var nanos = 7_000_000_000_123L
-    private val clock = Clock { nanos += 1_237; nanos }
+    private val clock = Clock { nanos += readNanos; nanos }
     private val random = Random(seed)
     val recorder = LookTestRecorder(clock, this, seed, initialRotation = 0, maxFrames = maxFrames).apply {
         setPlace(0, 97, 1080, 2340)
@@ -83,7 +86,12 @@ internal class LookPerson(
 
     override fun say(id: Int, prompt: LookPrompt) {
         prompts += prompt
-        if (synchronousSpeech) return recorder.onSpeechDone(id, true)
+        if (synchronousSpeech) {
+            val before = nanos
+            recorder.onSpeechDone(id, true)
+            assertEquals(before, nanos) // só anotado: roda quando a chamada em curso acabar
+            return
+        }
         pending = id
         spokenAt = frameAt
     }
