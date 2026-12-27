@@ -31,9 +31,15 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 | `:tools:replay` | linha de comando JVM: passa um `.ffs` pelos componentes de `:gaze` | `Replay.kt` | `:core`, `:core:testing`, `:gaze`, `:g2p`, `:interaction` |
 
 ## 1. Privacidade (inegociável)
-- Quadros da câmera e landmarks **só em RAM**. Nunca gravar em disco, log, banco, backup, cache ou rede.
+- Quadros da câmera e landmarks **só em RAM**. Nunca gravar em disco, log, banco, backup, cache ou rede (exceção única abaixo).
 - Landmarks nunca saem de `:vision`; o resto do app só vê `FaceFeatures` (escalares). Tipos `MPImage`, `ImageProxy`,
   `NormalizedLandmark` nunca aparecem em API pública.
+- **Exceção única, aprovada pelo dono em 27/12/2026: a gravação do Teste do olhar, só no `:lab:f0`.** Vale com tudo isto junto:
+  só durante esse teste e só com escolha explícita na tela; só o dono testando em si mesmo (outra pessoa exige consentimento
+  escrito e nova decisão dele); só 44 pontos dos olhos, íris e narinas + posição da cabeça e os números de `FaceFeatures` que
+  o teste usa (sem `eyeLook*`), nunca foto nem os 478 pontos; fica na área privada do Lab, sai só quando ele toca em Compartilhar e pode ser apagada na tela;
+  gravação ou trecho dela nunca entra no repositório, em teste, issue, PR ou log. Única porta: `LabFacePoints`, de `:vision`,
+  que `scripts/check-face-points` barra fora de `vision/` e `lab/f0/`. Ampliar é decisão do dono, não da tarefa.
 - `:data` e `:safety` não dependem de `:vision`.
 - Sem telemetria, análise, anúncios ou SDK de rede. Logs só com `EventCode` + números (`SafeLog`).
 
@@ -69,6 +75,7 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 ./gradlew :app:testDebugUnitTest :app:assembleDebug   # testes e APK do app (precisa do SDK)
 ./gradlew :lab:f0:assembleDebug     # APK do laboratório (precisa do Android SDK e de python3 ≥ 3.12 com venv: gera as vozes int8)
 scripts/test/check-permissions-test.sh   # teste do próprio script (fixtures)
+scripts/check-face-points           # pontos do rosto só em vision/ e lab/f0/ (§1); teste: scripts/test/check-face-points-test.sh
 scripts/check-licenses              # licença (POM) de tudo que vai para o binário + nomes proibidos no APK (precisa do SDK e do APK gerado)
 scripts/test/build-rules-test.sh    # prova que as regras entre módulos e de licença reprovam (violações plantadas; `modulos` roda sem SDK)
 scripts/check-permissions           # manifesto mesclado x lista permitida (debug e release; precisa do SDK)
