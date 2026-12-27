@@ -112,7 +112,7 @@ Celular em pé num suporte **firme**, na altura dos olhos, a ~40 cm, com um palm
 
 | Etapa | O que fazer | Toque na tela |
 | :--- | :--- | :--- |
-| Começo | se a voz disser que o celular está baixo, alto, de lado ou torto, arrumar (até 8 s; segue assim mesmo) | não pausa enquanto espera |
+| Começo | se a voz disser que o celular está baixo, alto, de lado ou torto, arrumar (até 15 s; segue assim mesmo) | não pausa enquanto espera |
 | 9 pontos e 24 alvos | só **olhar** cada ponto que acender; cabeça parada. "Saiu da posição da calibração": voltar o celular ou a cabeça para o lugar (até 10 s) | pausa, menos nessa espera |
 | Levar o celular | **deslizar** o celular com o suporte **meio palmo à direita**, sem girar. Bipe mais rápido = mais perto. Soltar quando a voz mandar e esperar parado (até 30 s) | não pausa |
 | 12 alvos | só **olhar** cada ponto | pausa |

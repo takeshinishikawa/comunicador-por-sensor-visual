@@ -184,12 +184,12 @@ class LookTestProtocol(
         val maxConsecutiveSkips: Int = 3,
         /** Conselho de posição: quadros mínimos vistos na preparação; espera, que acaba antes se o celular mexeu e parou por tanto. */
         val adviceMinFrames: Int = 5,
-        val adviceMaxMillis: Long = 8_000L,
+        val adviceMaxMillis: Long = 15_000L,
         val adviceStillMillis: Long = 1_000L,
         /** Fora da posição da calibração por tanto durante os 24 alvos = a execução não vale. */
         val leftPlaceMillis: Long = 1_000L,
         /** Antes dos 24 alvos: de volta ao lugar por tanto, e o limite da espera. */
-        val backMillis: Long = 1_000L,
+        val backMillis: Long = 1_500L,
         val backMaxMillis: Long = 10_000L,
         /** Levar o celular: no lugar por tanto = encaixou; fora por tanto = saiu; parado já sem a mão; e o limite de tudo. */
         val fitMillis: Long = 1_000L,

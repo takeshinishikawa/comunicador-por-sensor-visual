@@ -390,7 +390,7 @@ class LookTestProtocolTest {
 
     // --- posição do celular ---------------------------------------------------------------------------------------
 
-    /** O conselho sai uma vez, antes dos 9 pontos, e nunca impede: quem não arruma espera 8 s; quem arruma e para, menos. */
+    /** O conselho sai uma vez, antes dos 9 pontos, e nunca impede: quem não arruma espera 15 s; quem arruma e para, menos. */
     @Test
     fun thePhoneAdviceIsSaidOnceAndNeverBlocks() {
         fun tilted(degrees: Float, fixes: Boolean) = Harness(
@@ -401,7 +401,7 @@ class LookTestProtocolTest {
         ignores.startTo(Step.CALIBRATION)
         assertEquals(listOf(LookPrompt.PREPARATION, LookPrompt.PHONE_LOW), ignores.prompts)
         val waited = assertNotNull(ignores.stepMillis[Step.ADJUST_PHONE]) / 1_000 - (LookPrompt.PHONE_LOW.text.length / 19.0 * 1_000).toLong()
-        assertTrue(waited in 8_000L..8_400L, "$waited ms")
+        assertTrue(waited in 15_000L..15_400L, "$waited ms")
         assertComplete(ignores.finish())
         assertEquals(1, ignores.count(LookPrompt.PHONE_LOW))
         val fixes = tilted(40f, fixes = true)
