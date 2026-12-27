@@ -221,6 +221,28 @@ class PositionGuardTest {
         assertEquals(pose, new.neutralPose)
     }
 
+    /** Fora do lugar a íris de um olho quase fechado pode ser lida em qualquer lado: na dúvida, fechado, e não vira centro. */
+    @Test
+    fun aHalfShutEyeOrAWanderingOneIsNeverTheMiddle() {
+        val c = Room().calibration
+        val iris = c.irisOnly
+        fun reads(open: Float, blink: Float, vertical: (Int) -> Float): Boolean {
+            val reading = CenterReading(c, 800L, 2f)
+            return (0..90).any { i ->
+                val y = iris.vertical.neutral + vertical(i) * iris.vertical.positiveSpan
+                val f = face(i * FRAME_NANOS_30FPS, irisX = iris.horizontal.neutral, irisY = y, open = open, blink = blink)
+                reading.update(f)
+            }
+        }
+        for (at in listOf(-1.2f, 0f, 1.2f)) {
+            assertTrue(reads(0.3f, 0.05f) { at }, "aberto em $at")
+            assertFalse(reads(0.17f, 0.05f) { at }, "pela abertura em $at")
+            assertFalse(reads(0.3f, 0.5f) { at }, "pelo eyeBlink em $at")
+        }
+        assertFalse(reads(0.3f, 0.05f) { it * 0.03f }, "olhar que anda devagar")
+        assertFalse(reads(0.3f, 0.05f) { if (it / 15 % 2 == 0) 0f else 1f }, "olhar que salta")
+    }
+
     /** Quem não atende, ou olha para outro lugar, nunca recebe o olhar de volta: seria um centro errado, e o app falaria sozinho. */
     @Test
     fun whoDoesNotFollowIsNeverConfirmed() {
@@ -259,11 +281,9 @@ class PositionGuardTest {
         val room = Room()
         room.run(1_000)
         room.move(Shift.PHONE_RIGHT)
-        var asks = 0
         room.looks = { if (it == Direction.UP && room.texts.none { t -> t.startsWith("De novo") }) Direction.CENTER else it ?: Direction.CENTER }
         room.run(40_000) { room.resumed.isNotEmpty() }
-        asks = room.texts.count { "Olhe para o meio." in it }
-        assertEquals(2, asks)
+        assertEquals(2, room.texts.count { "Olhe para o meio." in it })
         assertEquals("Pronto.", room.texts.last())
         assertTrue(room.attentions.isEmpty())
     }
@@ -359,6 +379,32 @@ class PositionGuardTest {
         assertTrue(beeps <= 13 * 125, "$beeps bipes em 25 min")
     }
 
+    /** Celular balançando sem parar: o bipe e as correções têm um tempo por chamado, e um toque o renova. */
+    @Test
+    fun theGuideSoundRunsOutUntilTheNextCallOrTouch() {
+        val room = Room()
+        room.run(1_000)
+        val swing = (0..20).map { room.moveFor(Shift.PHONE_RIGHT, 24f + it) }
+        fun shake(millis: Long) {
+            val from = room.millis
+            while (room.millis - from < millis) {
+                val i = (room.millis / 66 % 40).toInt()
+                room.move(swing[if (i <= 20) i else 40 - i])
+                room.step()
+            }
+        }
+        fun beeps(from: Long) = room.beeps.count { it.first >= from }
+        shake(29_500) // o 1º chamado sai em 1 s e o 2º, 30 s depois de ele acabar
+        assertEquals(1, room.attentions.size)
+        assertTrue(room.beeps.any { it.first > room.attentions[0] + 5_000 })
+        val spent = room.millis
+        shake(3_000)
+        assertEquals(0, beeps(spent), "o tempo do bipe acabou")
+        room.guard.touched(room.now)
+        shake(8_000)
+        assertTrue(beeps(spent) > 0, "depois do toque, o guia volta")
+    }
+
     /** Vira para conversar e volta, muitas vezes: destrava sozinho e não anuncia cada virada. */
     @Test
     fun turningAwayAndBackAnnouncesOnlyTheFirstTime() {
@@ -376,6 +422,18 @@ class PositionGuardTest {
         assertEquals(1, room.said.size, "${room.texts}")
         assertEquals(1, room.beeps.size)
         assertTrue(room.resumed.all { it === room.calibration })
+
+        // Mais demorado, sem parar: três avisos e silêncio. E quem fica fora continua sendo atendido.
+        repeat(10) {
+            room.move(Move(headYawDeg = 30.0))
+            room.run(7_000)
+            room.move(Move())
+            room.run(2_000)
+        }
+        assertTrue(room.said.size <= 4, "${room.said}")
+        room.looks = { it ?: Direction.CENTER }
+        room.move(Shift.PHONE_RIGHT)
+        assertTrue(room.run(60_000) { room.guard.calibration !== room.calibration } <= 30_000)
     }
 
     @Test
@@ -468,6 +526,7 @@ class PositionGuardTest {
             room.run(10_000)
             assertTrue(room.guard.locked && room.resumed.isEmpty(), "$name $look")
             assertNull(assertNotNull(room.guard.scene).look, "$name $look")
+            assertFalse(room.guard.suggestsCalibration, "$name $look")
             room.lose(false)
             val took = room.run(60_000) { room.resumed.isNotEmpty() }
             assertTrue(took <= 12_000, "$name $look $took ${room.texts}")

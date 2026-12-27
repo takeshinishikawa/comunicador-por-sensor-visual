@@ -13,6 +13,7 @@ se vê num arquivo só.
 | `DirectionSignals`, `EyeClosure` | sinais brutos sem calibração (`NaN` = indisponível) e critério de olho fechado |
 | `DirectionCalibrationCollector` → `DirectionCalibration` | coleta guiada (centro, cima, baixo, esquerda, direita); só agregados. `weakSides()` = lados que quem coleta refaz (`redo`) |
 | `CalibrationGuide`, `DirectionCalibrationCodec` | o roteiro por voz da calibração do **app** (≤ 20 s, toda espera com limite, lado fraco refeito uma vez, decidido por `Config.variant`: a leitura que quem usa vai usar) e a ida e volta para `StoredCalibration`, só agregados |
+| `PositionGuard` (`PositionLimits`, `PositionChange`) | a trava do **app**: fora do lugar da calibração o olhar para (`suspended`), a voz avisa, e um olhar no meio + um em cima + a volta ao meio refazem só o centro (`CenterReading`), em RAM; longe demais, chama o cuidador e guia com `PhoneGuide` |
 | `AppDirectionReading` | como o **app** lê o olhar, num lugar só: `IRIS_ONLY`, limiares, olho fechado na dúvida, sem compensação de pose; o motivo medido está no KDoc. O lab não usa |
 | `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) e compensação de pose opcionais, desligados por padrão |
 | `PoseCompensationParams`, `NeutralPose` | compensação de pose (`Config.poseCompensation`): desconta do neutro a mudança de ângulo, posição do rosto e distância desde a calibração; `forScreen` dá o centro da tela em relação à câmera; `lastPoseShift*` = o que foi descontado |
@@ -49,7 +50,7 @@ se vê num arquivo só.
   o app usa `closedEyes`: mudar os limites dele pede as tabelas de `tools/replay/AGENTS.md` ("Olhos fechados").
 - **Olho fechado congela** o estado do estimador (saída `UNKNOWN`) por até 300 ms (500 ms no app); acima disso, ou sem rosto ou sinal, zera.
 - **A calibração guarda 5 números da pose do neutro** (`neutralPose`: yaw, pitch, z, `faceX`, `faceY`), nada mais do rosto.
-  Sem eles, ou com a compensação desligada, a saída é idêntica à de antes. Os testes guiado e do olhar rodam sem ela e sem o centro refeito.
+  Sem eles, ou com a compensação desligada, a saída do estimador é idêntica à de antes. Os testes guiado e do olhar rodam sem ela e sem o centro refeito.
 - **Teste de movimento não compara com o neutro:** o alvo começa com o olhar *parado* (`StillGaze`), igual nas 4 leituras; quem
   já lia a direção pedida antes do alvo não acerta. A espera pelo movimento tem limite (10 s) e giro depois da 1ª medida
   repete a etapa com a mesma calibração, só na rotação dela.
@@ -69,6 +70,9 @@ se vê num arquivo só.
 - **Celular na mão: só se mede parado no lugar**, olhando o ponto do meio, depois do "pare aí"; nada do trajeto entra, e quem sai do lugar perde
   aquela posição inteira. Os 4 lados partem do meio medido **na mão** (a inclinação dela não é a do suporte). Voz e bipe bastam sem ver a
   tela, e a seta desenhada nunca contradiz a última fala. Só a correção falada corre junto com o guia; as outras falas seguram o roteiro.
+- **Fora do lugar o app não lê o olhar** (`PositionGuard`): o centro deslocado já é lido como um lado, e o lado não se prevê. Só um acerto
+  **confirmado** devolve o olhar: sem a volta ao meio, quem não está atendendo o recebia 9 a 16 vezes mais (`tools/replay/AGENTS.md`). Os limites ficam só
+  em `PositionLimits`. Calibração sem `neutralPose` não vale para o app (`CalibrationGuide.isUsable`).
 - **O efeito da cabeça é só inclinação:** o centro dos quadros em que foi aprendido não entra na correção (recentraria de carona). Sem
   6° de variação de `H − K` nos dois eixos **e** os 8 s aceitos que o roteiro exige, a mudança 1 fica "não medida".
 - Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.

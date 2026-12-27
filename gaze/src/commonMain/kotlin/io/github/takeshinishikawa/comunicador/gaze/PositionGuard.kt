@@ -92,9 +92,13 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         val guideMillis: Long = 25_000L,
         /** Silêncio depois de um toque: alguém está mexendo. */
         val touchMillis: Long = 3_000L,
-        /** Quem vira e volta: saiu de novo até [relapseMillis] depois de voltar sozinho, o aviso espera [relapseWaitMillis]. */
+        /**
+         * Quem vira e volta: saiu de novo até [relapseMillis] depois de voltar sozinho, o aviso (e o acerto) espera [relapseWaitMillis];
+         * da 3ª vez seguida em diante, [relapseLongWaitMillis].
+         */
         val relapseMillis: Long = 60_000L,
         val relapseWaitMillis: Long = 4_000L,
+        val relapseLongWaitMillis: Long = 20_000L,
         /** Fala que não termina: desiste dela. Enquanto nenhuma terminar, as próximas só têm [hungSpeechLimitMillis]. */
         val speechLimitMillis: Long = 10_000L,
         val hungSpeechLimitMillis: Long = 3_000L,
@@ -151,6 +155,7 @@ class PositionGuard(private val output: Output, private val config: Config = Con
     private var backSince = NONE
     private var backTo: Place? = null
     private var selfReturnAt = NONE
+    private var relapses = 0
     private val still = StillPose()
     private var stirredAt = NONE
     private var movingAt = NONE
@@ -354,6 +359,7 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         state = State.LOCKED
         step = Step.WAITING
         lockedAt = now
+        relapses = if (lasts(selfReturnAt, now, config.relapseMillis)) relapses + 1 else 0
         quietSince = now
         announced = false
         calls = 0
@@ -396,7 +402,8 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         if (speaking || now < beginAt || lasts(touchedAt, now, config.touchMillis)) return
         val near = seesNow(now) && PositionChange.isWithin(PositionLimits.RECENTER, checkNotNull(lastFrame), checkNotNull(original).pose)
         if (!announced) {
-            if (lasts(selfReturnAt, lockedAt, config.relapseMillis) && now - lockedAt < config.relapseWaitMillis * MILLI) return
+            val wait = if (relapses == 0) 0L else if (relapses <= 2) config.relapseWaitMillis else config.relapseLongWaitMillis
+            if (now - lockedAt < wait * MILLI) return
             if (near) say(MOVED_TEXT, now) else call(now)
             announced = true
             return
@@ -526,7 +533,6 @@ class PositionGuard(private val output: Output, private val config: Config = Con
 
     private fun checkLimits(now: Long) {
         if (speaking || beginAt == NONE) return
-        if (lastFrameAt == NONE || now - lastFrameAt > config.frameGapMillis * MILLI) return abandon()
         if (step == Step.RETURN && !hinted) {
             if (now - beginAt >= config.returnHintMillis * MILLI) {
                 hinted = true
@@ -539,7 +545,8 @@ class PositionGuard(private val output: Output, private val config: Config = Con
 
     /** O olhar não veio, ou veio onde não podia. A primeira vez pede de novo; a segunda, e as seguintes, ficam para o cuidador. */
     private fun fail(now: Long) {
-        if (!retried && calls == 0 && seesNow(now)) {
+        if (!seesNow(now)) return abandon() // sem rosto ou sem câmera não foi o olhar que falhou
+        if (!retried && calls == 0) {
             retried = true
             due = true
             return askCenter("De novo. $ASK_CENTER", now)
@@ -573,7 +580,8 @@ class PositionGuard(private val output: Output, private val config: Config = Con
     private fun endSpeech(readUntil: Long, now: Long) {
         speaking = false
         spokeAt = now
-        if (!cueing) quietSince = now // as correções não adiam o próximo chamado
+        // A correção não adia o próximo chamado, e gasta o tempo do guia.
+        if (cueing) guideLeft -= now - speechAt else quietSince = now
         cueing = false
         beginAt = readUntil + config.afterSpeechMillis * MILLI
     }
