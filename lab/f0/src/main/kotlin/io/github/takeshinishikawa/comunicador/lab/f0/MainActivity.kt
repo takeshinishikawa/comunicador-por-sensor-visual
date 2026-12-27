@@ -82,11 +82,11 @@ class MainActivity : ComponentActivity() {
             PermissionState.GRANTED -> content()
             PermissionState.UNKNOWN -> Message(
                 text = "Este laboratório usa a câmera frontal para medir o olhar. " +
-                    "As imagens ficam só na memória do celular: nada é gravado nem enviado.",
+                    "As imagens ficam só na memória do celular: nenhuma é gravada nem enviada.",
             )
             PermissionState.DENIED -> Message(
                 text = "Sem a câmera, o laboratório não consegue medir o olhar. " +
-                    "As imagens ficam só na memória do celular: nada é gravado nem enviado.",
+                    "As imagens ficam só na memória do celular: nenhuma é gravada nem enviada.",
                 button = "Permitir câmera",
                 onClick = { launcher.launch(Manifest.permission.CAMERA) },
             )

@@ -1,6 +1,7 @@
 package io.github.takeshinishikawa.comunicador.lab.f0
 
 import android.content.Context
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -35,8 +36,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
@@ -55,9 +59,15 @@ import io.github.takeshinishikawa.comunicador.gaze.LookTestResult
 import io.github.takeshinishikawa.comunicador.gaze.ScreenGeometry
 import io.github.takeshinishikawa.comunicador.gaze.Verdict
 import io.github.takeshinishikawa.comunicador.gaze.clockwiseDegrees
+import io.github.takeshinishikawa.comunicador.lab.recording.LookRecordingInfo
+import io.github.takeshinishikawa.comunicador.lab.recording.LookTestRecorder
+import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceSpecs
+import io.github.takeshinishikawa.comunicador.vision.lab.LabFacePoints
+import io.github.takeshinishikawa.comunicador.vision.lab.LabFacePointsApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /** Estado do teste do olhar para a tela; só muda de um alvo ou etapa para o outro, nunca por quadro. */
 internal data class LookUi(
@@ -76,22 +86,29 @@ internal data class LookOutcome(val result: LookTestResult, val eightWay: EightW
 
 /**
  * Teste do olhar (TK-228): liga o [LookTestProtocol] de `:gaze` à voz e aos bipes ([GuideVoice]) e à área da tela. Recebe os
- * quadros da tela ao vivo (mesma câmera e mesmo Landmarker). Só agregados, em RAM; nada é gravado. [runs] sobrevive à sessão.
+ * quadros da tela ao vivo (mesma câmera e mesmo Landmarker). [runs] sobrevive à sessão. Os agregados ficam em RAM; só
+ * [startRecording] liga os pontos do rosto da câmera, e só até o fim, a saída ou o fechamento da tela (TK-230, [LookRecordings]).
  */
 internal class LookSession(
     private val context: Context,
     scope: CoroutineScope,
     initialRotation: Int,
     private val runs: EightWayRuns,
+    private val source: CameraFeatureSource,
+    private val specs: DeviceSpecs,
     private val snapshot: () -> PerfSnapshot,
 ) : LookTestOutput {
     private val clock = Clock { System.nanoTime() }
     val voice = GuideVoice(context, scope, clock)
-    private val protocol = LookTestProtocol(clock, this, seed = System.nanoTime(), initialRotation = initialRotation)
+    private val recorder = LookTestRecorder(clock, this, seed = System.nanoTime(), initialRotation = initialRotation)
 
     var ui by mutableStateOf(LookUi())
         private set
     var outcome by mutableStateOf<LookOutcome?>(null)
+        private set
+
+    /** O arquivo desta execução; `null` = não gravou (ou ainda não acabou). */
+    var save by mutableStateOf<LookSave?>(null)
         private set
 
     /** Há uma execução guardada: as 8 direções desta somam com ela. */
@@ -102,59 +119,84 @@ internal class LookSession(
     fun onStageSize(widthPx: Int, heightPx: Int) {
         // Densidade lida aqui, não ao criar a sessão: ela pode ter sido aberta com o celular deitado.
         val metrics = context.resources.displayMetrics
-        if (widthPx > 0 && heightPx > 0) protocol.screen = ScreenGeometry(widthPx, heightPx, metrics.xdpi, metrics.ydpi)
+        if (widthPx > 0 && heightPx > 0) recorder.setScreen(ScreenGeometry(widthPx, heightPx, metrics.xdpi, metrics.ydpi))
+    }
+
+    /** Canto dessa área dentro de [view]: com o tamanho da tela inteira, diz onde fica a câmera. Só vai para a gravação. */
+    fun onStagePlace(view: View, offset: Offset) {
+        val display = displayMetrics(view) ?: return
+        val corner = IntArray(2).also { view.getLocationOnScreen(it) }
+        recorder.setPlace(corner[0] + offset.x.roundToInt(), corner[1] + offset.y.roundToInt(), display.widthPixels, display.heightPixels)
     }
 
     fun start() {
-        protocol.start()
+        recorder.start()
         refresh()
     }
 
+    /** O mesmo teste, guardando num arquivo os pontos do rosto e tudo o que entrou no roteiro. */
+    @OptIn(LabFacePointsApi::class)
+    fun startRecording() {
+        recorder.startRecording(LabFacePoints.MESH_INDICES) {
+            val perf = snapshot()
+            LookRecordingInfo(BuildConfig.VERSION_NAME, "${specs.manufacturer} ${specs.model}", perf.mode, perf.resolution)
+        }
+        source.facePointsListener = { p ->
+            recorder.onPoints(p.tsNanos, p.facePresent, p.imageWidth, p.imageHeight, p.rotationDegrees, p.points, p.matrix)
+        }
+        refresh()
+    }
+
+    @OptIn(LabFacePointsApi::class)
+    private fun stopPoints() {
+        source.facePointsListener = null
+    }
+
     fun onFrame(f: FaceFeatures) {
-        protocol.onFrame(f)
+        recorder.onFrame(f)
         refresh()
     }
 
     fun onTick() {
-        protocol.onTick()
+        recorder.onTick()
         refresh()
     }
 
     fun onRotation(rotation: Int) {
-        protocol.onRotation(rotation)
+        recorder.onRotation(rotation)
         refresh()
     }
 
     /** O dedo encostou; o toque só conta quando solta ([onTouch]). */
-    fun onTouchDown() = protocol.onTouchDown()
+    fun onTouchDown() = recorder.onTouchDown()
 
     /** Toque na tela: o roteiro decide se pausa. */
     fun onTouch() {
-        protocol.onTouch()
+        recorder.onTouch()
         refresh()
     }
 
     fun pause(reason: LookTestProtocol.PauseReason = LookTestProtocol.PauseReason.USER) {
-        protocol.pause(reason)
+        recorder.pause(reason)
         refresh()
     }
 
     fun resume() {
-        if (protocol.pauseReason == LookTestProtocol.PauseReason.NO_VOICE) {
+        if (recorder.pauseReason == LookTestProtocol.PauseReason.NO_VOICE) {
             voice.recreateSystem {
-                protocol.resume()
+                recorder.resume()
                 refresh()
             }
             return
         }
-        protocol.resume()
+        recorder.resume()
         refresh()
     }
 
     /** Sair na pausa: com os 24 alvos parados prontos, mostra o resultado; devolve `false` se não há nada a guardar. */
     fun endEarly(): Boolean {
-        if (!protocol.hasStill) return false
-        protocol.endEarly()
+        if (!recorder.hasStill) return false
+        recorder.endEarly()
         refresh()
         return true
     }
@@ -165,7 +207,7 @@ internal class LookSession(
     }
 
     override fun say(id: Int, prompt: LookPrompt) = voice.say(prompt.text) { audible ->
-        protocol.onSpeechDone(id, audible) // falas antigas são ignoradas
+        recorder.onSpeechDone(id, audible) // falas antigas são ignoradas
         refresh()
     }
 
@@ -173,11 +215,16 @@ internal class LookSession(
 
     override fun beep(beep: GuidedBeep) = voice.beep(beep)
 
-    fun close() = voice.close()
+    fun close() {
+        stopPoints()
+        voice.close()
+    }
 
     private fun refresh() {
-        val p = protocol
+        val p = recorder
         if (outcome == null) p.result?.let { r ->
+            stopPoints()
+            save = p.recording?.let { LookRecordings.save(context, it) }
             val screen = r.screen
             val own = r.eightWay
             outcome = LookOutcome(r, if (screen != null && own != null) runs.add(screen, own) else own, snapshot())
@@ -200,6 +247,7 @@ internal class LookSession(
  */
 @Composable
 internal fun LookTestScreen(session: LookSession, specs: DeviceSpecs, onExit: () -> Unit) {
+    val view = LocalView.current
     LaunchedEffect(session) { session.voice.prepare() }
     LaunchedEffect(session) { session.voice.playTones() }
     LaunchedEffect(session) {
@@ -228,7 +276,10 @@ internal fun LookTestScreen(session: LookSession, specs: DeviceSpecs, onExit: ()
             }
             .safeDrawingPadding(),
     ) {
-        Box(Modifier.fillMaxSize().onSizeChanged { session.onStageSize(it.width, it.height) }) {
+        Box(
+            Modifier.fillMaxSize().onSizeChanged { session.onStageSize(it.width, it.height) }
+                .onGloballyPositioned { session.onStagePlace(view, it.positionInRoot()) },
+        ) {
             when (ui.step) {
                 LookTestProtocol.Step.NOT_STARTED -> LookStartPanel(session, onExit)
                 LookTestProtocol.Step.PAUSED -> PausePanel(
@@ -241,7 +292,7 @@ internal fun LookTestScreen(session: LookSession, specs: DeviceSpecs, onExit: ()
                     onResume = { session.resume() },
                     onExit = leavePause,
                 )
-                LookTestProtocol.Step.FINISHED -> session.outcome?.let { LookSummaryPanel(it, session.voice.rate, specs, onExit) }
+                LookTestProtocol.Step.FINISHED -> session.outcome?.let { LookSummaryPanel(it, session.save, session.voice.rate, specs, onExit) }
                 else -> LookStage(ui)
             }
         }
@@ -299,7 +350,7 @@ private fun LookStartPanel(session: LookSession, onExit: () -> Unit) {
             "No meio, você tira o celular do suporte e o move com a mão. Nessa parte tocar na tela não pausa; nas outras, pausa. " +
                 "Voltar pausa sempre.",
         )
-        Label("No fim, fotografe a tela de resultados. Nada é gravado.")
+        Label("No fim, fotografe a tela de resultados.")
         if (session.hasPrevious) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Label("As 8 direções vão somar com a execução anterior.") }
@@ -308,15 +359,15 @@ private fun LookStartPanel(session: LookSession, onExit: () -> Unit) {
         }
         Label(session.voice.status, color = Color(0xFF80D8FF))
         GuideRatePicker(session.voice)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                enabled = session.voice.ready,
-                onClick = { session.start() },
-                modifier = Modifier.height(64.dp).width(200.dp),
-            ) { Text(if (session.voice.ready) "Começar" else "Preparando…", fontSize = 20.sp) }
-            Spacer(Modifier.width(16.dp))
-            OutlinedButton(onClick = onExit, modifier = Modifier.height(64.dp)) { Text("Sair") }
+        LookRecordingNotice()
+        // Dois botões iguais: nenhum é o padrão.
+        for ((text, start) in listOf("Começar gravando" to session::startRecording, "Começar sem gravar" to session::start)) {
+            Button(enabled = session.voice.ready, onClick = { start() }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
+                Text(if (session.voice.ready) text else "Preparando…", fontSize = 20.sp)
+            }
         }
+        OutlinedButton(onClick = onExit, modifier = Modifier.height(64.dp)) { Text("Sair") }
+        LookRecordingList()
     }
 }
 
@@ -332,7 +383,7 @@ private fun verdictColor(v: Verdict): Color = when (v) {
 
 /** Resumo para 1 ou 2 fotos. Os textos vêm de [LookSummary] (testado em `:gaze`). */
 @Composable
-private fun LookSummaryPanel(o: LookOutcome, rate: GuideRate, specs: DeviceSpecs, onExit: () -> Unit) {
+private fun LookSummaryPanel(o: LookOutcome, save: LookSave?, rate: GuideRate, specs: DeviceSpecs, onExit: () -> Unit) {
     val r = o.result
     Column(Modifier.fillMaxSize().background(Color.Black).padding(8.dp).verticalScroll(rememberScrollState())) {
         Label("Teste do olhar — resultado (fotografe)", size = 15, bold = true)
@@ -352,7 +403,8 @@ private fun LookSummaryPanel(o: LookOutcome, rate: GuideRate, specs: DeviceSpecs
         }
         r.screen?.let { Ruler(it) }
         Spacer(Modifier.height(6.dp))
-        Mono("Uma execução não decide: faça duas. Nada foi gravado.")
+        Mono("Uma execução não decide: faça duas.")
+        LookSaveStatus(save)
         Spacer(Modifier.height(8.dp))
         Button(onClick = onExit) { Text("Voltar") }
     }

@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Arquivos que o lab pode compartilhar (FileProvider, sem permissão nova): só CSVs de agregados numéricos.
-     export/ = CSV montado na hora (benchmark, latência); sessoes_longas/ = registros da sessão longa (TK-041). -->
+<!-- Arquivos que o lab pode compartilhar (FileProvider, sem permissão nova): CSVs de agregados numéricos e, por
+     escolha da pessoa a cada execução, a gravação do teste do olhar.
+     export/ = CSV montado na hora (benchmark, latência); sessoes_longas/ = registros da sessão longa (TK-041); gravacoes/ = pontos dos
+     olhos e posição da cabeça (TK-230): só para o dono em si mesmo, sai só pelo Compartilhar, sem cópia em cache. -->
 <paths>
     <cache-path name="export" path="export/" />
     <files-path name="sessoes_longas" path="sessoes_longas/" />
+    <files-path name="gravacoes" path="gravacoes/" />
 </paths>

@@ -46,13 +46,18 @@ private fun rotationDegrees(rotation: Int?): Int = when (rotation) {
     else -> 0
 }
 
-/** Lado maior da tela inteira, em cm (densidade física informada pelo aparelho); `NaN` sem tela. */
+/** Tela inteira, com barras e recortes, na rotação atual; `null` sem tela. */
 @Suppress("DEPRECATION") // maximumWindowMetrics só existe a partir da API 30
-internal fun screenLongSideCm(view: View): Float {
+internal fun displayMetrics(view: View): DisplayMetrics? {
     val display = view.display
         ?: view.context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
-        ?: return Float.NaN
-    val m = DisplayMetrics().also { display.getRealMetrics(it) }
+        ?: return null
+    return DisplayMetrics().also { display.getRealMetrics(it) }
+}
+
+/** Lado maior da tela inteira, em cm (densidade física informada pelo aparelho); `NaN` sem tela. */
+internal fun screenLongSideCm(view: View): Float {
+    val m = displayMetrics(view) ?: return Float.NaN
     if (!(m.xdpi > 0f && m.ydpi > 0f)) return Float.NaN
     return maxOf(m.widthPixels / m.xdpi, m.heightPixels / m.ydpi) * 2.54f
 }
