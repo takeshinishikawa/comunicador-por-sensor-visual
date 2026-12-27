@@ -21,7 +21,8 @@ se vê num arquivo só.
 | `LongBlinkDetector` | `update` → `SwitchEvent(LONG_BLINK)` **ao reabrir** o olho |
 | `GridCalibrationCollector` → `GridRegression.fitBoth` → `CalibrationModel` | medianas por alvo → `predict` → `ScreenPoint` em cm (não limitado à tela) ou `null`; `DriftCorrection` só translada |
 | `GridScore`, `GridCriteria` | acerto por célula e critérios da Fase 0 da grade |
-| `HeadMotion` → `HeadEffect`, `Homography`, `LookTrial` → `LookResult` | teste do olhar (só Lab): quadros do celular andando ensinam quanto a cabeça mexe na íris; 6 modelos sobre as mesmas amostras; só agregados |
+| `HeadMotion` → `HeadEffect`, `Homography`, `LookTrial` → `LookResult` | teste do olhar (só Lab): quadros do celular andando ensinam quanto a cabeça mexe na íris; 6 modelos sobre as mesmas amostras; só agregados. `HeadMotion.append` junta posições medidas à parte |
+| `PhoneGuide` (`GuideTarget`, `PhonePose` → `PhoneCue`) | guia quem segura o celular até uma posição: contorno, molde, erro, encaixou, girou e para onde o **celular** anda (rosto à direita do molde = celular para a direita). Só a conta; tempo, fala, bipe e tela são de quem usa. Folgas em `GuideLimits` |
 | `EightWay`, `EightWayTrial` | 8 direções além da borda, só do Lab; canto = soma dos lados, `ClosedEyes` diz se o alvo seria lido fechado |
 | `LookCriteria` | vereditos do teste do olhar; valores escritos antes do teste, **não mudam depois do resultado** |
 | `GuidedOrientationProtocol` (retrato × paisagem), `LookTestProtocol` (olhar) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`LookTestOutput`. As falas do olhar estão em `LookPrompt`. `LookTestProtocol.collector` e `attemptMotion` são públicos **só para leitura** do `:tools:replay` (contar quadros recusados por motivo): ninguém de fora lhes entrega quadros |

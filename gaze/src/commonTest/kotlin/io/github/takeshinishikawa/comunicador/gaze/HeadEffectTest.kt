@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.gaze
 
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.QualityFlags
+import io.github.takeshinishikawa.comunicador.core.model.ScreenPoint
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -85,5 +86,68 @@ class HeadEffectTest {
         m.onFrame(good)
         m.onFrame(good.copy(tsNanos = 5_000_000_000L)) // câmera parada 5 s não é tempo aceito
         assertEquals(100L, m.acceptedMillis)
+    }
+
+    /** Uma posição parada de 2,2 s, com carimbos longe de múltiplos de 0,5 s. */
+    private fun position(faceX: Float, faceY: Float, startMillis: Long, frames: Int = 67) = HeadMotion().also { m ->
+        for (i in 0 until frames) m.onFrame(eye.frame(0, 0f, 0f, faceX, faceY).copy(tsNanos = startMillis * 1_000_000L + i * FRAME_NANOS_30FPS))
+    }
+
+    @Test
+    fun appendJoinsCompletePositionsAndNothingElse() {
+        val parts = listOf(position(-0.18f, -0.18f, 1_130), position(0.18f, 0.18f, 9_770))
+        val all = HeadMotion(config = HeadMotion.Config(minMillis = 4_000))
+        assertTrue(all.append(parts[0]))
+        assertFalse(all.hasEnough)
+        position(0.3f, -0.3f, 5_000) // jogada fora: ninguém a junta
+        assertTrue(all.append(parts[1]))
+        assertEquals(134, all.accepted)
+        assertEquals(parts.sumOf { it.acceptedMillis }, all.acceptedMillis) // os 6 s entre as duas não contam
+        near(eye.headH, assertNotNull(all.effect()).horizontalPerRadian)
+
+        // Quadros entregues depois continuam a contagem.
+        assertTrue(all.onFrame(eye.frame(0, 0f, 0f, 0f, 0f).copy(tsNanos = 60_000_000_000L)))
+        assertEquals(parts.sumOf { it.acceptedMillis }, all.acceptedMillis)
+        val rejecting = HeadMotion().also { it.onFrame(FaceFeatures.noFace(0L)) }
+        assertTrue(all.append(rejecting))
+        assertEquals(135, all.accepted)
+        assertEquals(1, all.rejected)
+        assertTrue(all.onFrame(eye.frame(0, 0f, 0f, 0f, 0f).copy(tsNanos = 61_000_000_000L)))
+        assertEquals(parts.sumOf { it.acceptedMillis }, all.acceptedMillis) // nem o que passou durante a junção
+
+        val small = HeadMotion(config = HeadMotion.Config(capacity = 100))
+        assertTrue(small.append(parts[0]))
+        assertFalse(small.append(parts[1]))
+        assertEquals(67, small.accepted)
+        assertEquals(parts[0].acceptedMillis, small.acceptedMillis)
+        small.clear()
+        assertTrue(small.append(parts[1]))
+    }
+
+    /** Cada posição nas duas metades, e nenhum bloco de 0,5 s com duas posições (a média delas esconderia o erro). */
+    @Test
+    fun positionsStayWholeInTheErrorWhileMoving() {
+        val target = GridTarget(0.5f, 0.5f)
+        val centerH = eye.iris(PHONE_PORTRAIT.xCm(0.5f), PHONE_PORTRAIT.yCm(0.5f), 0f, 0f, 0f, 0f)
+        val neutral = assertNotNull(HeadAngles.of(NeutralPose(0f, 0f, 45f, 0f, 0f)))
+        fun read(s: GridPointSample) = ScreenPoint(
+            PHONE_PORTRAIT.xCm(0.5f) + (s.median(GridSignals.H_IRIS) - centerH.first) / eye.perCmH,
+            PHONE_PORTRAIT.yCm(0.5f) + (s.median(GridSignals.V_IRIS) - centerH.second) / eye.perCmV, 0f,
+        )
+        fun error(m: HeadMotion) = assertNotNull(m.errorWhileMoving(target, PHONE_PORTRAIT, neutral) { ::read })
+        // Erros iguais em módulo e contrários: um bloco misturado daria menos que o de cada posição.
+        val (h, v) = ExactEye.headMinusCamera(0f, 0f, 0.18f, 0.18f)
+        val each = kotlin.math.hypot(eye.headH * h / eye.perCmH, eye.headV * v / eye.perCmV)
+        for (frames in listOf(67, 70, 74)) {
+            val all = HeadMotion()
+            for (i in 0 until 4) all.append(position(if (i % 2 == 0) -0.18f else 0.18f, if (i % 2 == 0) -0.18f else 0.18f, 1_130L + i * 7_310, frames))
+            near(each, error(all).beforeCm, 0.001f)
+            near(0f, error(all).afterCm, 0.01f)
+        }
+        // Só duas posições: as duas têm de estar nas duas metades para haver variação em cada uma.
+        val two = HeadMotion()
+        two.append(position(-0.18f, -0.18f, 0))
+        two.append(position(0.18f, 0.18f, 0))
+        near(each, error(two).beforeCm, 0.001f)
     }
 }
