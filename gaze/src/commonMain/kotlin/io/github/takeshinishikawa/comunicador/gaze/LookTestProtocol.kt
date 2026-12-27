@@ -706,14 +706,15 @@ class LookTestProtocol(
         g.active = true
         g.said = null
         g.leaves++
+        val why = if (g.guide.seesFace) LookPrompt.MOVED_AWAY else LookPrompt.FACE_LOST
         if (g.place == PhonePlace.STAND) {
             g.counting = true
             afterSpeech = null
-            return speak(LookPrompt.MOVED_AWAY, null)
+            return speak(why, null)
         }
         if (g.leaves > config.maxLeaves) return losePlace(g, PlaceLoss.MOVED_AWAY)
         step = Step.HAND_GUIDE
-        speak(LookPrompt.MOVED_AWAY) { g.counting = true }
+        speak(why) { g.counting = true }
     }
 
     private fun startMeasuring(now: Long) {

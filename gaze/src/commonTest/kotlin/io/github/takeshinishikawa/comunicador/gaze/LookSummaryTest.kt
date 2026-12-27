@@ -94,7 +94,7 @@ class LookSummaryTest {
     fun theHeadLineShowsWhatOnlyRecenteringGives() {
         val r = look()
         val alone = LookSummary.number(r.models.getValue(LookModel.RECENTER).moved.meanErrorCm)
-        val end = ". Só recentrar: mexeu $alone cm; mover o celular só fica no teste se a 1, sozinha ou com a 3, errar 0,2 cm menos que isso nas duas execuções"
+        val end = ". Só recentrar: mexeu $alone cm; mover o celular só fica no teste se a 1, sozinha ou com a 3 (a mesma nas duas execuções, com as 5 posições medidas), errar 0,2 cm menos que isso"
         assertTrue(lines(r).getValue("1. Efeito da cabeça").detail.endsWith(end), lines(r).getValue("1. Efeito da cabeça").detail)
         for ((name, line) in lines(r)) if (name != "1. Efeito da cabeça") assertTrue("Só recentrar" !in line.detail, name)
         val small = lines(look(moved = GRID_3X4_CENTERS.map { eye.sample(it, yaw = 2f) })).getValue("1. Efeito da cabeça").detail

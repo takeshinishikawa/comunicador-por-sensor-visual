@@ -299,7 +299,7 @@ class LookTestProtocolTest {
         assertEquals(24 to 12, r.measured(LookModel.TODAY))
         assertEquals(24, assertNotNull(r.eightWay).totalHits)
         assertEquals(true, r.movedSettled)
-        assertEquals(listOf("celular na mão: 1 de 5 posições medidas; perdidas: 2 sem encaixar a tempo"), LookSummary.incidents(r))
+        assertEquals(listOf("celular na mão: 1 de 5 posições medidas; perdidas: 2 sem encaixar a tempo. Refaça a execução"), LookSummary.incidents(r))
         assertEquals(
             "faltaram posições com o celular na mão: 2,2 s medidos de 8,0",
             LookSummary.verdicts(r.look!!, r.eightWay).first().detail,
@@ -372,6 +372,21 @@ class LookTestProtocolTest {
         assertTrue(assertNotNull(h.finish().look).head.measured)
         assertEquals(HandPlaces(4, listOf(PlaceLoss.MOVED_AWAY)), h.result.hand)
         assertEquals(2, h.count(LookPrompt.MOVED_AWAY))
+    }
+
+    /** Rosto que some na medida: refaz a posição e diz o motivo certo, não "saiu do lugar". */
+    @Test
+    fun aFaceLostWhileMeasuringIsNotCalledLeavingThePlace() {
+        var since = 0L
+        val h = Harness(noFace = {
+            val measuring = it.protocol.place == PhonePlace.LEFT && it.protocol.collecting
+            if (measuring && since == 0L) since = it.clock.nowNanos()
+            since != 0L && it.clock.nowNanos() - since in 500_000_000L..1_200_000_000L
+        })
+        assertComplete(h.finish())
+        assertEquals(1, h.count(LookPrompt.FACE_LOST))
+        assertEquals(0, h.count(LookPrompt.MOVED_AWAY))
+        assertEquals(HandPlaces(5, emptyList()), h.result.hand)
     }
 
     /** Um instante fora do lugar não refaz a medida, mas também não entra nela. */

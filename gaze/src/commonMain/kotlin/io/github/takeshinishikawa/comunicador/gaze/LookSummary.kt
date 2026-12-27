@@ -73,7 +73,7 @@ object LookSummary {
 
     private fun movingPart(look: LookResult) =
         "Só recentrar: mexeu ${number(look.models.getValue(LookModel.RECENTER).moved.meanErrorCm)} cm; mover o celular só fica no teste se a 1, " +
-            "sozinha ou com a 3, errar ${number(MOVING_PART_GAIN_CM)} cm menos que isso nas duas execuções"
+            "sozinha ou com a 3 (a mesma nas duas execuções, com as 5 posições medidas), errar ${number(MOVING_PART_GAIN_CM)} cm menos que isso"
 
     private fun numbers(m: ModelScore): String {
         val moved = checkNotNull(m.moved.versus)
@@ -231,7 +231,7 @@ object LookSummary {
                 PlaceLoss.EYES -> "sem ver os olhos"
             } }
         }
-        return "celular na mão: ${h.measured} de ${h.planned} posições medidas" + if (why.isEmpty()) "" else "; perdidas: ${why.joinToString(", ")}"
+        return "celular na mão: ${h.measured} de ${h.planned} posições medidas" + if (why.isEmpty()) "" else "; perdidas: ${why.joinToString(", ")}. Refaça a execução"
     }
 
     private fun span(h: HeadEffectReport) = "${number(h.horizontalSpanDegrees)}° para os lados e ${number(h.verticalSpanDegrees)}° para cima e para baixo"
