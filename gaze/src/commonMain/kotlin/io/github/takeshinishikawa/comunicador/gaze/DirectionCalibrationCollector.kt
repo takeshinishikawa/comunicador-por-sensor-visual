@@ -41,6 +41,8 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         val pacedByCaller: Boolean = false,
         /** Amplitudes mínimas usadas para escolher o horizontal da variante com blendshapes. */
         val estimator: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
+        /** O centro sem [DirectionCalibration.neutralPose] é refeito e, esgotadas as tentativas, a coleta falha ([lacksPose]). */
+        val requirePose: Boolean = false,
     ) {
         init {
             require(settleMillis in 0 until minOf(centerMillis, targetMillis)) { "settleMillis deve ser menor que cada alvo" }
@@ -84,6 +86,10 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
 
     /** `true` se o último [redo] não conseguiu amostras: a calibração anterior foi mantida. */
     var lastRedoFailed: Boolean = false
+        private set
+
+    /** O centro teve olhos, mas não a posição do rosto, na última tentativa (só com [Config.requirePose]). */
+    var lacksPose: Boolean = false
         private set
 
     private var redoing = false
@@ -196,7 +202,10 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
     }
 
     private fun finishStep() {
-        if (nH < config.minSamples) {
+        // Como nos blendshapes: a pose só vale se cobriu a maioria das amostras do alvo.
+        val hasPose = nPose >= config.minSamples && nPose * 2 >= nH
+        lacksPose = targetIndex == 0 && config.requirePose && nH >= config.minSamples && !hasPose
+        if (nH < config.minSamples || lacksPose) {
             if (attempt >= config.maxAttemptsPerTarget) {
                 if (redoing) {
                     redoing = false
@@ -224,8 +233,7 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
             madHb = if (medHb[0].isNaN()) Float.NaN else mad(hbs, nHb, medHb[0])
             neutralOpenness = if (nOpen >= config.minSamples) median(opens, nOpen) else Float.NaN
             neutralBlink = if (nBlink >= config.minSamples) median(blinks, nBlink) else Float.NaN
-            // Como nos blendshapes: só vale se cobriu a maioria das amostras do alvo.
-            neutralPose = if (nPose >= config.minSamples && nPose * 2 >= nH) {
+            neutralPose = if (hasPose) {
                 NeutralPose(median(poses[0], nPose), median(poses[1], nPose), median(poses[2], nPose), median(poses[3], nPose), median(poses[4], nPose))
             } else {
                 null

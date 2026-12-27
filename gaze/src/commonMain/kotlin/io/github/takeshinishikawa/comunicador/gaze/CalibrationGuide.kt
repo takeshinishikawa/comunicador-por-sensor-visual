@@ -16,6 +16,9 @@ import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
  * - **Lado fraco** (na leitura de [Config.variant]) é refeito sozinho uma vez. Se sobrar só o de baixo, a calibração já vale
  *   ([Output.calibrated]) e a tela oferece refazer por [Config.choiceMillis]; outro lado fraco é falha, e o que valia antes continua valendo. Estourar um
  *   limite enquanto só o de baixo é refeito dá no mesmo que ele sair fraco de novo: a coleta já completa não se perde.
+ * - **Celular baixo, alto, de lado ou torto** ([PhoneAdvice]): dito uma vez, antes do primeiro alvo, com um tempo curto para
+ *   arrumar ([Config.adviceMillis]). Só orienta: com o celular como estava, a calibração segue. Bem posto, não gasta tempo nenhum.
+ * - **Sem a posição do rosto a calibração não vale:** é a referência de [PositionGuard]. O meio é refeito, e depois falha com motivo.
  * - **Duas bases de tempo:** `nowNanos` é o `Clock`; a coleta anda pelo `tsNanos` dos quadros.
  *
  * Uma thread por vez. Quem usa chama [start] de novo (ou [rotated]) quando a tela gira.
@@ -37,7 +40,7 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
     enum class Beep { TARGET_DONE, FINISHED, FAILED }
 
     data class Config(
-        val collector: DirectionCalibrationCollector.Config = DirectionCalibrationCollector.Config(pacedByCaller = true),
+        val collector: DirectionCalibrationCollector.Config = DirectionCalibrationCollector.Config(pacedByCaller = true, requirePose = true),
         /** Leitura que decide o lado fraco: a que quem usa vai usar; `null` = a principal da calibração. */
         val variant: SignalVariant? = null,
         /** Do fim da fala ao começo da coleta. */
@@ -56,13 +59,17 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
         /** Quanto ficam na tela a oferta de refazer e a falha. */
         val choiceMillis: Long = 12_000L,
         val failureMillis: Long = 30_000L,
+        /** Depois do conselho de posição: espera até tanto, ou até o celular mexer e parar por [adviceStillMillis]. */
+        val adviceMillis: Long = 5_000L,
+        val adviceStillMillis: Long = 1_000L,
     ) {
         init {
+            require(collector.requirePose) { "sem a posição do rosto não há trava" }
             require(collector.pacedByCaller) { "a coleta precisa esperar a fala" }
         }
     }
 
-    private enum class Phase { IDLE, SPEAKING, BEFORE_TARGET, WAITING_FACE, COLLECTING, CHOOSING, FAILED }
+    private enum class Phase { IDLE, SPEAKING, ADVISING, BEFORE_TARGET, WAITING_FACE, COLLECTING, CHOOSING, FAILED }
 
     private var phase = Phase.IDLE
     private var collector = DirectionCalibrationCollector(config.collector)
@@ -76,6 +83,14 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
     private var voiceHung = false
     private var speechId = 0
 
+    // Como o celular está posto, visto durante "Vamos calibrar.".
+    private val yaw = FloatSeries()
+    private val pitch = FloatSeries()
+    private val roll = FloatSeries()
+    private var advised = false
+    private val still = StillPose()
+    private var moved = false
+
     /** O que mostrar; `null` = nada em curso. */
     var ui: CalibrationUi? = null
         private set
@@ -83,7 +98,10 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
     val isActive: Boolean get() = phase != Phase.IDLE
 
     /** Começa do zero, mesmo com outra coleta em curso. */
-    fun start(nowNanos: Long) = begin(nowNanos, "Vamos calibrar.")
+    fun start(nowNanos: Long) {
+        advised = false
+        begin(nowNanos, "Vamos calibrar.")
+    }
 
     /** A tela girou: a coleta recomeça na posição nova; um resultado à espera de decisão é da posição antiga e fecha. */
     fun rotated(nowNanos: Long) {
@@ -118,16 +136,22 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
 
     /** A fala [id] acabou; [audible] = alguma voz falou. Notícia de fala antiga é ignorada. */
     fun speechEnded(id: Int, audible: Boolean, nowNanos: Long) {
-        if (id != speechId || phase != Phase.SPEAKING) return
+        if (id != speechId || (phase != Phase.SPEAKING && phase != Phase.ADVISING)) return
         val read = if (audible) nowNanos else maxOf(nowNanos, phaseAt + config.readMillis * NANOS_PER_MILLI)
         beginAt = read + config.afterSpeechMillis * NANOS_PER_MILLI
-        phase = Phase.BEFORE_TARGET
+        if (phase == Phase.SPEAKING) phase = Phase.BEFORE_TARGET
     }
 
     fun onFrame(f: FaceFeatures, nowNanos: Long) {
         if (phase == Phase.IDLE) return
         lastFrameAt = nowNanos
         if (f.facePresent) lastFaceAt = nowNanos
+        if (!advised && f.facePresent) {
+            yaw.add(f.headYaw)
+            pitch.add(f.headPitch)
+            roll.add(f.headRoll)
+        }
+        if (phase == Phase.ADVISING && still.update(f, nowNanos)) moved = true
         if (phase == Phase.COLLECTING) collect(f, nowNanos) else onTick(nowNanos)
     }
 
@@ -150,7 +174,17 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
                 beginAt = nowNanos
                 phase = Phase.BEFORE_TARGET
             }
-            Phase.BEFORE_TARGET -> if (nowNanos >= beginAt) {
+            Phase.ADVISING -> {
+                val limit = if (voiceHung) config.hungSpeechLimitMillis else config.speechLimitMillis
+                if (beginAt == NEVER && inPhase >= limit) {
+                    voiceHung = true
+                    output.stopVoice()
+                    beginAt = nowNanos
+                }
+                val settled = moved && still.millis(nowNanos) >= config.adviceStillMillis
+                if (beginAt != NEVER && nowNanos >= beginAt && (settled || since(beginAt, nowNanos) >= config.adviceMillis)) prompt(nowNanos)
+            }
+            Phase.BEFORE_TARGET -> if (nowNanos >= beginAt && !advise(nowNanos)) {
                 if (seesFace(nowNanos)) beginTarget(nowNanos) else waitForFace(nowNanos)
             }
             Phase.WAITING_FACE -> when {
@@ -180,7 +214,23 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
         startedAt = nowNanos
         lastFrameAt = NEVER
         lastFaceAt = NEVER
+        listOf(yaw, pitch, roll).forEach { it.clear() }
         prompt(nowNanos, opening)
+    }
+
+    /** `true` = há o que arrumar na posição do celular, e o roteiro espera um pouco antes do primeiro alvo. */
+    private fun advise(nowNanos: Long): Boolean {
+        if (advised) return false
+        advised = true
+        val advice = if (yaw.size < MIN_POSES) null else PhoneAdvice.of(yaw.median(), pitch.median(), roll.median())
+        if (advice == null) return false
+        phase = Phase.ADVISING
+        phaseAt = nowNanos
+        beginAt = NEVER
+        still.reset()
+        moved = false
+        tell(advice.text)
+        return true
     }
 
     private fun prompt(nowNanos: Long, opening: String? = null) {
@@ -215,7 +265,11 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
         collector.onFrame(f)
         when {
             collector.state == DirectionCalibrationCollector.State.FAILED ->
-                fail("Não consegui ver bem os olhos. Confira a luz e a posição do celular.", nowNanos)
+                fail(
+                    if (collector.lacksPose) "Não consegui ver a posição do rosto. Fique de frente para a câmera."
+                    else "Não consegui ver bem os olhos. Confira a luz e a posição do celular.",
+                    nowNanos,
+                )
             collector.state == DirectionCalibrationCollector.State.DONE -> decide(nowNanos)
             !collector.awaitingStart -> onTick(nowNanos) // o limite do roteiro inteiro vale também com quadros chegando
             collector.currentTarget == target -> prompt(nowNanos, "De novo.")
@@ -297,10 +351,15 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
         private const val NANOS_PER_MILLI = 1_000_000L
         private const val FRESH_FACE_MILLIS = 500L
         private const val MAX_AUTO_REDO = 2
+        private const val MIN_POSES = 5
         private val ONLY_DOWN = setOf(Direction.DOWN)
 
         /** Uma calibração com estes lados fracos ainda vale? Só sem nenhum, ou só com o de baixo (com aviso). */
         fun isUsable(weakSides: Set<Direction>): Boolean = weakSides.isEmpty() || weakSides == ONLY_DOWN
+
+        /** Esta calibração, recém-colhida ou guardada, serve para o app? Também precisa da posição do rosto, sem a qual não há [PositionGuard]. */
+        fun isUsable(calibration: DirectionCalibration): Boolean =
+            isUsable(AppDirectionReading.weakSides(calibration)) && calibration.neutralPose?.isUsable == true
 
         private fun instruction(target: Direction): String = when (target) {
             Direction.UP -> "Olhe para cima."
