@@ -17,7 +17,7 @@ Tipos imutáveis do domínio e **contratos (portas)** que os outros módulos imp
 ## API do app (primeira fatia, congelada no TK-073)
 - `core.model`: `LearnedWords` (contagens do teclado, com limite; nem erro nem `toString` mostram palavra); `DirectionMode`, `AccessMode`, `SelectionSource`, `YesNoMapping`; `PhraseNode`/`PhraseTree` (≤ 12 por nível, ids únicos);
   `AppSettings` (faixas no companion); `CalibrationKey`/`StoredCalibration` (≤ 64 números, só agregados); `GazeAvailability`; `BellState`.
-- `core.ui` (dados, sem Compose): `AppUiState` (tudo que as telas mostram), `UiAction` (o que o toque pede), `AppEffect` (o que `:app` executa).
+- `core.ui` (dados, sem Compose): `AppUiState` (o que as telas mostram), `PositionUi` (olhar travado por posição; sai de `:app`, à parte do estado), `UiAction` (o que o toque pede), `AppEffect` (o que `:app` executa).
   Caminho: olhar, toque e tempo → `:interaction` → `AppUiState` + `AppEffect`.
 - `core.port`: `PhraseRepository`, `SettingsRepository`, `CalibrationRepository`, `BellPort`, `BellSessionStore`. Leitura que falha
   devolve o padrão; nada disso lança para a tela. `LearnedWordsRepository`, idem, mas `load` devolve `null` se não deu para ler agora: aí não se grava por cima.

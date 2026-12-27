@@ -3,6 +3,7 @@ package io.github.takeshinishikawa.comunicador.wiring
 import io.github.takeshinishikawa.comunicador.communication.GroupedKeyboard
 import io.github.takeshinishikawa.comunicador.communication.WordPredictor
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.BellPhase
 import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.EventCode
@@ -22,12 +23,17 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.CueKind
+import io.github.takeshinishikawa.comunicador.core.ui.FaceMark
+import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.gaze.AppDirectionReading
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
 import io.github.takeshinishikawa.comunicador.gaze.CalibrationGuide
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCodec
+import io.github.takeshinishikawa.comunicador.gaze.FaceOval
+import io.github.takeshinishikawa.comunicador.gaze.PhoneSide
+import io.github.takeshinishikawa.comunicador.gaze.PositionGuard
 import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
 import io.github.takeshinishikawa.comunicador.interaction.TalkSession
@@ -61,6 +67,9 @@ interface CameraPort : FeatureSource {
  *
  * **Se algo falhar, o toque e a campainha seguem:** nada aqui espera câmera, voz ou disco para responder ao toque.
  *
+ * **Trava de posição** ([PositionGuard]): todo quadro passa por ela antes do estimador. Fora do lugar da calibração nenhum quadro chega à
+ * sessão, e [position] diz o que mostrar. O toque e a campainha não passam por ela.
+ *
  * @param learnedWords o que o teclado aprendeu; com [background], onde o dicionário é lido, é tudo do [WordMemory].
  */
 class AppController(
@@ -92,8 +101,17 @@ class AppController(
     /** O descanso torto é descontado ([RestCenteringParams])? Desligado por padrão; só para o teste no aparelho: em RAM, nunca gravado. */
     val restCorrection: StateFlow<Boolean> = correction.asStateFlow()
 
+    private val shownPosition = MutableStateFlow<PositionUi?>(null)
+
+    /** O olhar está travado porque o celular saiu do lugar; `null` = não está. */
+    val position: StateFlow<PositionUi?> = shownPosition.asStateFlow()
+
     private val desk = VoiceDesk(voice, scope, log) { session.state.settings.speechRate }
     private val guide = CalibrationGuide(GuideOutput(), CalibrationGuide.Config(variant = AppDirectionReading.VARIANT))
+    private val guard = PositionGuard(GuardOutput())
+
+    /** A fala da trava em curso. */
+    private var guardVoice: Job? = null
     private val tracking = TrackingController(camera, { camera.isFailing }, clock, scope, log, ::onFrame)
     private val visible = MutableStateFlow(false)
     private val words = WordMemory(predictor, learnedWords, background, scope, log) { feed { onWordsChanged() } }
@@ -125,6 +143,7 @@ class AppController(
 
     fun act(action: UiAction) {
         if (action is UiAction.UpdateSettings) settingsTouched = true
+        guarded { guard.touched(clock.nowNanos()) }
         val done = feed { onAction(action, clock.nowNanos()) } != null
         if (!done && action == UiAction.RingBell) bell.ring()
         if (!done && action == UiAction.SilenceBell) bell.silence()
@@ -136,7 +155,12 @@ class AppController(
         guarded {
             tracking.onForeground(isVisible)
             if (isVisible && estimator == null) key?.let(::load)
-            if (!isVisible) guide.cancel()
+            if (!isVisible) {
+                guide.cancel()
+                guard.interrupt()
+                // Na volta o celular pode estar no lugar: não abrir já com o aviso de antes.
+                if (guard.suspended) key?.let { use(known[it]) }
+            }
             publishCalibration()
             refreshAvailability()
         }
@@ -168,7 +192,7 @@ class AppController(
     fun setRestCorrection(on: Boolean) = guarded {
         if (on == correction.value) return@guarded
         correction.value = on
-        key?.let { known[it] }?.let(::use)
+        guard.calibration?.let(::readWith)
         resetMeasurement()
         refreshAvailability()
     }
@@ -186,6 +210,10 @@ class AppController(
             guarded { tracking.onTick() }
             guarded {
                 refreshKey()
+                updateGuard()
+                if (visible.value) guard.onTick(clock.nowNanos())
+            }
+            guarded {
                 refreshAvailability()
                 guide.onTick(clock.nowNanos())
                 publishCalibration()
@@ -198,6 +226,8 @@ class AppController(
     private fun onFrame(features: FaceFeatures) {
         val now = clock.nowNanos()
         if (now < ignoreFramesUntil) return
+        updateGuard()
+        guard.onFrame(features, now) // antes de tudo: este mesmo quadro já pode não valer
         refreshAvailability()
         if (guide.isActive) {
             guide.onFrame(features, now)
@@ -205,6 +235,7 @@ class AppController(
             return
         }
         val estimator = estimator ?: return
+        if (guard.suspended) return
         val sample = estimator.update(features)
         val counts = session.state.gaze == GazeAvailability.Available && session.state.screen in MEASURED_SCREENS
         val effects = feed { onGaze(sample) }.orEmpty()
@@ -277,7 +308,7 @@ class AppController(
     private suspend fun read(new: CalibrationKey): DirectionCalibration? =
         try {
             withTimeoutOrNull(LOAD_LIMIT_MILLIS) { calibrations.load(new) }?.let(DirectionCalibrationCodec::decode)
-                ?.takeIf { CalibrationGuide.isUsable(AppDirectionReading.weakSides(it)) }
+                ?.takeIf { CalibrationGuide.isUsable(it) }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             log.event(EventCode.APP_ERROR)
@@ -286,6 +317,12 @@ class AppController(
 
     private fun use(calibration: DirectionCalibration?) {
         ready = true
+        guard.watch(calibration)
+        readWith(calibration)
+    }
+
+    /** Estimador novo na mesma posição: [calibration] é a do disco, ou ela com o centro refeito pela trava. */
+    private fun readWith(calibration: DirectionCalibration?) {
         meter.onCalibration(calibration)
         estimator = calibration?.let { AppDirectionReading.estimator(it, restCorrection = correction.value) }
         // Outra calibração, outra leitura: o que o olhar já tinha juntado não vale mais.
@@ -293,16 +330,25 @@ class AppController(
     }
 
     private fun refreshAvailability() {
-        val now = when (tracking.status()) {
+        val status = tracking.status()
+        val now = when (status) {
             Tracking.OFF, Tracking.STARTING -> GazeAvailability.Starting
             Tracking.NO_PERMISSION -> NO_PERMISSION
             Tracking.CAMERA_ERROR -> CAMERA_ERROR
             Tracking.NO_FRAMES -> NO_FRAMES
             // Falta calibrar vem antes de rosto ausente: é o que tem conserto por toque.
-            Tracking.NO_FACE -> if (!ready) GazeAvailability.Starting else if (estimator == null) NOT_CALIBRATED else NO_FACE
-            Tracking.READY -> if (!ready) GazeAvailability.Starting else if (estimator == null) NOT_CALIBRATED else GazeAvailability.Available
+            Tracking.NO_FACE, Tracking.READY -> when {
+                !ready -> GazeAvailability.Starting
+                estimator == null -> NOT_CALIBRATED
+                // Travado, o que resolve é pôr o celular no lugar, com ou sem rosto à vista.
+                guard.locked -> OUT_OF_PLACE
+                status == Tracking.NO_FACE -> NO_FACE
+                guard.suspended -> OUT_OF_PLACE
+                else -> GazeAvailability.Available
+            }
         }
         if (now != session.state.gaze) feed { onGazeAvailability(now) }
+        publishPosition()
     }
 
     private fun startCalibration() {
@@ -315,6 +361,7 @@ class AppController(
     }
 
     private fun publishCalibration() {
+        guard.calibrating = guide.isActive
         val ui = guide.ui
         if (ui == shownCalibration) return
         shownCalibration = ui
@@ -322,10 +369,12 @@ class AppController(
     }
 
     private inner class GuideOutput : CalibrationGuide.Output {
-        override fun say(id: Int, text: String) = desk.guide(text) { heard ->
-            guarded {
-                guide.speechEnded(id, heard, clock.nowNanos())
-                publishCalibration()
+        override fun say(id: Int, text: String) {
+            desk.guide(text) { heard ->
+                guarded {
+                    guide.speechEnded(id, heard, clock.nowNanos())
+                    publishCalibration()
+                }
             }
         }
 
@@ -347,6 +396,61 @@ class AppController(
         }
     }
 
+    /** O que a trava precisa saber de fora dela. */
+    private fun updateGuard() {
+        val now = session.state
+        guard.bellRinging = now.bell.phase == BellPhase.RINGING // entre repetições cabe um acerto
+        guard.personSpeaking = now.speaking != null || desk.isSpeakingPhrase
+        guard.adjusting = now.screen == AppScreen.PACE
+        guard.paused = now.screen == AppScreen.PAUSE
+    }
+
+    private fun publishPosition() {
+        val shown = session.state.gaze == OUT_OF_PLACE
+        shownPosition.value = guard.scene?.takeIf { shown }?.let { scene ->
+            val offers = guard.suggestsCalibration
+            PositionUi(
+                // Quem oferece calibrar é a faixa de estado, com o botão; no meio, que é estreito, fica só o que fazer com o celular.
+                message = if (offers && scene.look == null) "Ponha o celular na frente do rosto." else scene.message,
+                look = scene.look,
+                mold = scene.mold?.mark,
+                outline = scene.outline?.mark,
+                arrow = when (scene.arrow) {
+                    PhoneSide.RIGHT -> Direction.RIGHT
+                    PhoneSide.LEFT -> Direction.LEFT
+                    PhoneSide.UP -> Direction.UP
+                    PhoneSide.DOWN -> Direction.DOWN
+                    null -> null
+                },
+                offersCalibration = offers,
+            )
+        }
+    }
+
+    private val FaceOval.mark get() = FaceMark(right, down, width, height)
+
+    private inner class GuardOutput : PositionGuard.Output {
+        override fun say(id: Int, text: String, attention: Boolean) {
+            guardVoice = desk.guide(text, attention) { heard ->
+                guarded { guard.speechEnded(id, heard, clock.nowNanos()) }
+            }
+        }
+
+        override fun stopVoice() {
+            guardVoice?.cancel()
+        }
+
+        override fun beep(beep: PositionGuard.Beep) = desk.beep(
+            when (beep) {
+                PositionGuard.Beep.GUIDE -> Beep.GUIDE
+                PositionGuard.Beep.SEEN -> Beep.TARGET_DONE
+                PositionGuard.Beep.BACK -> Beep.FINISHED
+            },
+        )
+
+        override fun resume(calibration: DirectionCalibration) = readWith(calibration)
+    }
+
     // endregion
 
     /** Uma entrada da sessão, com o que ela mandou fazer. `null` = a sessão falhou nesta entrada. */
@@ -364,8 +468,13 @@ class AppController(
 
     private fun run(effect: AppEffect) {
         when (effect) {
-            is AppEffect.Speak -> desk.phrase(effect.text, effect.alertCaregiver) { heard ->
-                feed { onSpeech(if (heard) SpeechUpdate.Finished(effect.text) else SpeechUpdate.Failed(effect.text)) }
+            is AppEffect.Speak -> {
+                // A frase corta a fala da trava, que não teria notícia do fim.
+                updateGuard()
+                guard.onTick(clock.nowNanos())
+                desk.phrase(effect.text, effect.alertCaregiver) { heard ->
+                    feed { onSpeech(if (heard) SpeechUpdate.Finished(effect.text) else SpeechUpdate.Failed(effect.text)) }
+                }
             }
             AppEffect.StopSpeech -> desk.stopPhrase()
             AppEffect.RingBell -> bell.ring()
@@ -426,6 +535,7 @@ class AppController(
         val CAMERA_ERROR = GazeAvailability.Unavailable(GazeUnavailableReason.CAMERA_ERROR)
         val NO_FRAMES = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FRAMES)
         val NO_FACE = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)
+        val OUT_OF_PLACE = GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE)
         val NOT_CALIBRATED = GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED)
     }
 }

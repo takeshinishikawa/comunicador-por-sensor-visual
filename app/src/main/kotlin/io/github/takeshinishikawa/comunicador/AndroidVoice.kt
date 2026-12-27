@@ -61,6 +61,7 @@ class AndroidVoice(
             val generator = tones ?: runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, VOLUME) }.getOrNull().also { tones = it }
             val (tone, millis) = when (beep) {
                 Beep.SELECTED, Beep.TARGET_DONE -> ToneGenerator.TONE_PROP_BEEP to 90
+                Beep.GUIDE -> ToneGenerator.TONE_PROP_BEEP to 50
                 Beep.FINISHED -> ToneGenerator.TONE_PROP_ACK to 330
                 Beep.FAILED -> ToneGenerator.TONE_PROP_NACK to 450
             }

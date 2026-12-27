@@ -1,20 +1,16 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -24,6 +20,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.FitText
+import io.github.takeshinishikawa.comunicador.ui.designsystem.LookPoint
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 
 /** Com alvo na tela só há o alvo e a mensagem embaixo; sem alvo, ou quando falha, mensagem grande e o que dá para refazer. */
@@ -41,22 +38,20 @@ internal fun CalibrationContent(calibration: CalibrationUi?, onAction: (UiAction
 @Composable
 private fun Collecting(step: Direction, message: String, modifier: Modifier) {
     Column(modifier) {
-        Box(Modifier.fillMaxWidth().weight(1f).padding(16.dp)) {
-            Canvas(
-                Modifier
-                    .size(56.dp)
-                    .align(targetAlignment(step))
-                    .semantics { contentDescription = targetDescription(step) },
-            ) {
-                val stroke = 4.dp.toPx()
-                val color = Color(Tone.SCREEN.content)
-                drawCircle(color, radius = (size.minDimension - stroke) / 2, style = Stroke(stroke))
-                drawCircle(color, radius = size.minDimension / 6)
-            }
-        }
-        FitText(message, Tone.SCREEN, Modifier.fillMaxWidth().height(56.dp), maxSp = 18)
+        LookTarget(step, Modifier.fillMaxWidth().weight(1f))
+        FitText(message, Tone.SCREEN, Modifier.fillMaxWidth().height(MESSAGE_HEIGHT), maxSp = 18)
     }
 }
+
+/** O ponto de [step] na área dos alvos: a tela inteira menos a mensagem de baixo ([MESSAGE_HEIGHT]). */
+@Composable
+internal fun LookTarget(step: Direction, modifier: Modifier) {
+    Box(modifier.padding(16.dp)) {
+        LookPoint(Modifier.align(targetAlignment(step)).semantics { contentDescription = targetDescription(step) })
+    }
+}
+
+internal val MESSAGE_HEIGHT = 56.dp
 
 @Composable
 private fun Outcome(calibration: CalibrationUi?, onAction: (UiAction) -> Unit, modifier: Modifier) {

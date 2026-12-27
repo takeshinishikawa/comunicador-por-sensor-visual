@@ -32,6 +32,8 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.BellHold
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.Draft
+import io.github.takeshinishikawa.comunicador.core.ui.FaceMark
+import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.core.ui.Region
 import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
@@ -214,6 +216,64 @@ class LayoutTest : UiHostTest() {
             (reasons + GazeAvailability.Starting).map { gaze -> "$screen $gaze" to AppUiState(screen, short, gaze = gaze) }
         }
         forEachCase(cases.toMap()) { readingProblems() }
+    }
+
+    /**
+     * O olhar travado: a mensagem, o guia e o ponto aparecem inteiros sem mexer em nada, e o ponto está onde a calibração o mostra. O centro
+     * refeito ali vale para todas as telas; olhado mais embaixo, o meio das outras seria lido como CIMA.
+     */
+    @Test
+    fun theLockedGazeShowsInTheMiddleMovesNothingAndLooksWhereTheCalibrationDid() = runComposeUiTest {
+        val lost = GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE)
+        val face = FaceMark(0.02f, 0.05f, 0.29f, 0.41f)
+        val guide = PositionUi("O celular saiu do lugar. Ponha na frente do rosto.", mold = face, outline = FaceMark(-0.4f, 0.3f, 0.35f, 0.5f), arrow = Direction.RIGHT)
+        val positions = listOf(
+            PositionUi("Olhe para o meio.", Direction.CENTER), PositionUi("Olhe para cima.", Direction.UP), guide,
+            guide.copy(message = "Ponha o celular na frente do rosto.", offersCalibration = true), guide.copy(outline = null, arrow = null),
+        )
+        val screens = keyboardCases.filterKeys { it == "teclado" || it == "teclado vazio" } + mapOf(
+            "frases" to AppUiState(AppScreen.PHRASES, short, gaze = available),
+            "frases longas num nível" to AppUiState(AppScreen.PHRASES, inside, gaze = available, breadcrumb = listOf("Dor")),
+            "painel" to AppUiState(AppScreen.QUICK_PANEL, gaze = available),
+            "pausa" to AppUiState(AppScreen.PAUSE, gaze = available),
+        )
+        var phone by mutableStateOf(PORTRAIT)
+        var scale by mutableStateOf(1f)
+        var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
+        var position by mutableStateOf<PositionUi?>(null)
+        val problems = mutableListOf<String>()
+        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", position = position) } }
+        onNodeWithText("Entendi").performClick()
+        fun show(next: AppUiState, place: PositionUi?) {
+            state = next
+            position = place
+            waitForIdle()
+        }
+        fun point(at: Direction) = onNodeWithContentDescription(targetDescription(at)).fetchSemanticsNode().boundsInRoot
+        fun touchable() = onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }
+        for (size in listOf(PORTRAIT, LANDSCAPE)) for (fontScale in listOf(1f, 1.3f, 2f)) {
+            phone = size
+            scale = fontScale
+            val calibrated = listOf(Direction.CENTER, Direction.UP).associateWith {
+                show(AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(it, "Olhe")), null)
+                point(it)
+            }
+            for ((name, screen) in screens) {
+                show(screen, null)
+                val before = touchable()
+                for (place in positions) {
+                    show(screen.copy(gaze = lost), place)
+                    val case = "$name, $size, fonte $fontScale×, ${place.message}"
+                    problems += readingProblems().map { "$case: $it" }
+                    if (!touchable().containsAll(before)) problems += "$case: os alvos mudaram"
+                    val message = onNodeWithText(place.message).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    val look = place.look ?: continue
+                    if (point(look) != calibrated[look]) problems += "$case: ponto em ${point(look)}, e na calibração em ${calibrated[look]}"
+                    if (message.overlaps(point(look))) problems += "$case: a mensagem está no ponto"
+                }
+            }
+        }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
     }
 
     @Test

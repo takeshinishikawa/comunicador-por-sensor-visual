@@ -33,6 +33,7 @@ import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
+import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BellButton
@@ -47,6 +48,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
  * Única coisa que guarda: se o aviso inteiro está à mostra. Use dentro de `ComunicadorTheme`.
  *
  * @param versionLabel versão instalada, mostrada no aviso e no Ritmo.
+ * @param position o olhar travado por posição, por cima das telas de direção; `null` = não está.
  * @param invite pedido a quem cuida, no lugar das frases e só depois do aviso; `null` = nenhum.
  * @param measurement medição de teste, no fim do Ritmo; `null` = sem ela.
  */
@@ -57,9 +59,10 @@ fun ComunicadorScreen(
     versionLabel: String,
     invite: Invite? = null,
     measurement: TestMeasurement? = null,
+    position: PositionUi? = null,
 ) {
     var noticeOpen by rememberSaveable { mutableStateOf(true) }
-    val started = hasStarted(state)
+    val started = hasStarted(state) || position?.look != null // há um ponto para a pessoa olhar
     LaunchedEffect(started) { if (started) noticeOpen = false }
     val act: (UiAction) -> Unit = { action ->
         noticeOpen = false
@@ -79,7 +82,7 @@ fun ComunicadorScreen(
             when {
                 noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
                 invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, modifier)
-                else -> Content(state, versionLabel, measurement, landscape, act, modifier)
+                else -> Content(state, position, versionLabel, measurement, landscape, act, modifier)
             }
         }
         if (landscape) {
@@ -90,7 +93,7 @@ fun ComunicadorScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         NoticeStrip(toggleNotice)
-                        if (!typing || !highlighted || !calm) Status(state, act, Modifier.weight(1f).fillMaxHeight())
+                        if (!typing || !highlighted || !calm) Status(state, position, act, Modifier.weight(1f).fillMaxHeight())
                         val wide = if (typing && !calm) 0.7f else 1.4f
                         Highlight(state.highlightText, Modifier.weight(wide).fillMaxHeight(), card = typing)
                         PathAndStop(
@@ -119,7 +122,7 @@ fun ComunicadorScreen(
                     modifier = Modifier.fillMaxWidth().height(if (highlighted && !typing) 120.dp else 52.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (!highlighted || !calm) Status(state, act, Modifier.fillMaxWidth().height(52.dp))
+                    if (!highlighted || !calm) Status(state, position, act, Modifier.fillMaxWidth().height(52.dp))
                     if (highlighted && (calm || !typing)) Highlight(state.highlightText, Modifier.fillMaxWidth().weight(1f), card = typing)
                 }
                 content(Modifier.fillMaxWidth().weight(1f))
@@ -134,6 +137,7 @@ fun ComunicadorScreen(
 @Composable
 private fun Content(
     state: AppUiState,
+    position: PositionUi?,
     versionLabel: String,
     measurement: TestMeasurement?,
     landscape: Boolean,
@@ -151,6 +155,7 @@ private fun Content(
             onAction = onAction,
             modifier = modifier,
             draft = state.draft?.text,
+            position = position,
         )
     }
 }
@@ -161,22 +166,25 @@ private fun NoticeStrip(onClick: () -> Unit) {
     BarButton("Versão de teste", onClick, Modifier.width(100.dp).fillMaxHeight(), description = "Versão de teste. Ler o aviso")
 }
 
-/** "Falta calibrar" vira botão de calibrar, menos na própria calibração e na Pausa, onde só valem Retomar e Campainha. */
+/** "Falta calibrar", e o acerto de posição que não deu, viram botão de calibrar, menos na própria calibração e na Pausa, onde só valem Retomar e Campainha. */
 @Composable
-private fun Status(state: AppUiState, onAction: (UiAction) -> Unit, modifier: Modifier) {
+private fun Status(state: AppUiState, position: PositionUi?, onAction: (UiAction) -> Unit, modifier: Modifier) {
     val uncalibrated = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED)
+    val outOfPlace = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE)
+    val touchable = state.screen != AppScreen.CALIBRATION && state.screen != AppScreen.PAUSE
+    val recalibrate = outOfPlace && position?.offersCalibration == true && touchable
     val line = when {
-        uncalibrated && state.bellHold == null && state.screen == AppScreen.CALIBRATION ->
+        (uncalibrated || outOfPlace) && state.bellHold == null && state.screen == AppScreen.CALIBRATION ->
             StatusLine("Calibrando o olhar.", Tone.QUIET, gazeOn = false)
         uncalibrated && state.bellHold == null && state.screen == AppScreen.PAUSE ->
             StatusLine("Olhar desligado: falta calibrar. Toque em Retomar para voltar.", Tone.WARNING, gazeOn = false)
+        recalibrate -> StatusLine("Olhar parado. Toque aqui para calibrar de novo ou use só o toque.", Tone.WARNING, gazeOn = false)
         else -> statusLine(state.gaze, holdingBell = state.bellHold != null, bellActive = state.bell.isActive)
     }
-    val canCalibrate = uncalibrated && state.screen != AppScreen.CALIBRATION && state.screen != AppScreen.PAUSE
     StatusStrip(
         line = line,
         fraction = state.bellHold?.fraction ?: 0f,
-        onClick = if (canCalibrate) ({ onAction(UiAction.StartCalibration) }) else null,
+        onClick = if (recalibrate || (uncalibrated && touchable)) ({ onAction(UiAction.StartCalibration) }) else null,
         modifier = modifier,
     )
 }

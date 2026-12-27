@@ -7,9 +7,9 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 
 | Onde | O quê |
 | :--- | :--- |
-| `wiring/AppController` | liga quadros, toque, tempo, voz, campainha e disco à `TalkSession`; o olhar é lido pela `AppDirectionReading` de `:gaze` (só a íris, sem compensação de pose); dono da calibração da posição atual e do interruptor da correção do descanso (`setRestCorrection`: só em RAM, **desligada por padrão**, trocar zera a medição) |
+| `wiring/AppController` | liga quadros, toque, tempo, voz, campainha e disco à `TalkSession`; o olhar é lido pela `AppDirectionReading` de `:gaze` (só a íris, sem compensação de pose); dono da calibração da posição atual e do interruptor da correção do descanso (`setRestCorrection`: só em RAM, **desligada por padrão**, trocar zera a medição); dono da trava de posição (`PositionGuard`): `position` diz o que mostrar, e o centro refeito fica só em RAM |
 | `wiring/TrackingController` | uma coleta da câmera só com o app à frente e permissão; estados e novas tentativas espaçadas |
-| `wiring/VoiceDesk` | quem fala agora: a frase da pessoa ganha da orientação |
+| `wiring/VoiceDesk` | quem fala agora: a frase da pessoa ganha da orientação e da trava |
 | `wiring/VoiceChain` | voz do sistema → texto e bipe; refaz o motor que morreu e mantém cada motor na thread dele |
 | `wiring/WordMemory` | dicionário (lido em `Dispatchers.Default`) e aprendizado do teclado; só grava depois de ler (se a leitura falhou, tenta de novo a cada fala), e esquecer ganha de uma leitura em curso |
 | `wiring/VisibleScreens` | app à frente = alguma Activity à frente, em qualquer ordem de `onStart`/`onStop` |
@@ -22,7 +22,9 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - **`wiring/` não usa `android.*`**: o caminho inteiro, da câmera à voz, roda em teste comum. O que é do Android fica fora dela, fino.
 - **Toque e campainha não esperam nem dependem de câmera, voz ou disco.** Peça que falha vira estado; exceção solta vira
   `EventCode.APP_ERROR` e as outras seguem.
-- **Calibração gravada passa pela regra da coleta** (`CalibrationGuide.isUsable`, lado fraco pela leitura do app): só o lado de baixo
+- **Todo quadro passa pela trava antes do estimador**, e travada nenhum chega à sessão: `OUT_OF_PLACE` zera a escolha e a campainha em andamento. O que muda
+  de tela, voz, campainha ou calibração tem de chegar a ela (`updateGuard`, `use`, `publishCalibration`). `use` é calibração nova; `readWith`, só outra leitura dela.
+- **Calibração gravada passa pela regra da coleta** (`CalibrationGuide.isUsable`, lado fraco pela leitura do app; sem a posição do rosto não vale): só o lado de baixo
   fraco, vale com aviso por voz a cada abertura; outro lado, é como não haver calibração.
 - Uma thread só para `AppController` (a principal, sem `immediate`); o que é lento suspende em outra.
 - A câmera e o Landmarker são do processo e só param sem o app à frente. Girar não recria a Activity (`configChanges`).
@@ -34,6 +36,6 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - `versionName` = `0.1.<execução da CI>-<commit>`, mostrado na tela para conferir o APK instalado.
 
 ## Como testar
-`wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
+`wiring/PositionWiringTest`: o celular sai do lugar (`FakeCamera.place`) com a trava, a sessão e a voz de verdade. `wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
 disco de mentira, com estimador, roteiro e sessão de verdade. `VoiceChainTest`: motor de voz que morre, trava e volta. `MainActivityTest` abre a Activity e o `AppGraph` reais no
 Robolectric, onde câmera, voz e áudio falham; `ManifestTest` confere permissões e backup no manifesto mesclado.
