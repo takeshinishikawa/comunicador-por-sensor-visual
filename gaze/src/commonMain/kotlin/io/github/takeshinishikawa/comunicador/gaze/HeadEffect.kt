@@ -86,6 +86,9 @@ class HeadMotion(
     private var firstNanos = NONE
     private var lastNanos = NONE
 
+    /** Onde entra o primeiro quadro em [millis]: `0`, ou depois do que [append] juntou. */
+    private var startMillis = 0
+
     var accepted: Int = 0
         private set
     var rejected: Int = 0
@@ -121,12 +124,15 @@ class HeadMotion(
             rejected++
             return false
         }
-        if (firstNanos == NONE) firstNanos = f.tsNanos
+        if (firstNanos == NONE) {
+            firstNanos = f.tsNanos
+            startMillis = nextBlockMillis()
+        }
         headH[accepted] = headOnH
         headV[accepted] = headOnV
         irisH[accepted] = h
         irisV[accepted] = v
-        millis[accepted] = ((f.tsNanos - firstNanos) / NANOS_PER_MILLI).toInt()
+        millis[accepted] = startMillis + ((f.tsNanos - firstNanos) / NANOS_PER_MILLI).toInt()
         accepted++
         acceptedMillis += gap
         return true
@@ -139,6 +145,29 @@ class HeadMotion(
         firstNanos = NONE
         lastNanos = NONE
     }
+
+    /**
+     * Junta no fim os quadros de [other], uma posição medida à parte: só entra a que ficou completa, e a jogada fora não deixa
+     * nada aqui. O intervalo entre as duas não é tempo aceito, e [other] começa num bloco novo de [errorWhileMoving], para nenhum
+     * bloco misturar posições; com ≥ 1 s, cada posição fica nas duas metades. Não cabe inteira: `false`, e nada entra.
+     */
+    fun append(other: HeadMotion): Boolean {
+        if (accepted + other.accepted > config.capacity) return false
+        val start = nextBlockMillis()
+        other.headH.copyInto(headH, accepted, 0, other.accepted)
+        other.headV.copyInto(headV, accepted, 0, other.accepted)
+        other.irisH.copyInto(irisH, accepted, 0, other.accepted)
+        other.irisV.copyInto(irisV, accepted, 0, other.accepted)
+        for (i in 0 until other.accepted) millis[accepted + i] = start + other.millis[i]
+        accepted += other.accepted
+        rejected += other.rejected
+        acceptedMillis += other.acceptedMillis
+        firstNanos = NONE
+        lastNanos = NONE
+        return true
+    }
+
+    private fun nextBlockMillis(): Int = if (accepted == 0) 0 else (millis[accepted - 1] / BLOCK_MILLIS + 1) * BLOCK_MILLIS
 
     fun effect(): HeadEffect? = if (hasEnough) learn { true } else null
 
