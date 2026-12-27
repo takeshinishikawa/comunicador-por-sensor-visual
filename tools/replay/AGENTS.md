@@ -228,6 +228,42 @@ não depende de `:communication`: mudou a árvore lá, mude em `KeyTree`). Por h
   frases, onde o repouso fala mais (acima). Com permanência de 700 ms: 0,3 em B com desvio que muda, 0,0 nas outras linhas.
 - As letras soltas vêm de três CIMAS seguidos (N–Z, `r s t`, `s`) sem BAIXO no meio. A campainha é a das outras telas: o gesto é o mesmo.
 
+## Trava de posição (só em `jvmTest`)
+`PositionGuardSessionTest`: quadros → `PositionGuard` → estimador do app → `TalkSession`, com voz de duração parecida com a do aparelho. Trava na CI que
+mover o suporte para os quatro lados, com o centro lido andando para qualquer lado, não fala nem toca a campainha (sem a trava, fala). Tabelas:
+`REPOUSO_TABELA=1` e `--tests '*PositionGuardSessionTest*'` no comando abaixo. **Tudo simulado.**
+
+Parado, 48 h por linha. Tremor da pose: 98% dos quadros a ±1° do próprio centro, de 27/12/2026, no suporte; deriva AR(1) de 60 s em volta do
+lugar da calibração. σ 1,3° dá os ~4° num minuto que apareceram; as outras linhas são **suposição**, e a posição que se afasta sem voltar trava de propósito:
+
+| Deriva σ | Olhar parado por um instante/h | Travas/h | Tempo sem olhar |
+| ---: | ---: | ---: | ---: |
+| 0,7° | 0,0 | 0,0 | 0,00% |
+| **1,3°** | 0,5 | 0,3 | 0,05% |
+| 2,0° | 10,6 | 4,1 | 0,84% |
+| 3,0° | 44,1 | 20,5 | 4,19% |
+
+Do fim do movimento até o olhar valer, com quem atende (900 por linha; suporte a 11° ou 12°; ruído da íris no meio como nos perfis A, B e C; reação de
+0,56 s = mediana do A56, 0,86 s = os mais lentos):
+
+| Ruído, reação | De primeira | Em 60 s | Mediana / p95 | Centro errado em mais de 0,5 |
+| :--- | ---: | ---: | ---: | ---: |
+| σ 0,08 ou A, 0,56 s | 99% | 100% | 7,4 / 9,5 s | 0,0% |
+| σ 0,08 ou A, 0,86 s | 99% | 100% | 7,7 / 10,0 s | 0,0% |
+| C, 0,56 / 0,86 s | 99% | 100% | 7,4 / 9,7 e 7,9 / 10,2 s | 0,1% |
+| B, 0,56 / 0,86 s | 97 / 96% | 100% | 7,8 / 11,5 e 8,8 / 12,3 s | 1,8% |
+
+Quem **não** atende (o olhar salta a cada 0,4 a 4 s para um ponto sorteado a até tantos lados), acertos falsos por hora travada, todos → com o centro errado:
+
+| Olhar até | Só meio e CIMA | Com a volta ao meio (usada) |
+| ---: | ---: | ---: |
+| 1,0 | 42 → 32 | 4,7 → 3,3 |
+| 1,3 | 40 → 33 | 2,8 → 2,1 |
+| 2,0 | 16 → 14 | 0,9 → 0,9 |
+
+- **A volta ao meio custa 1,2 s** e é o que barra quem olhava para baixo no "meio". O resto é o limite do método: um olhar ao acaso às vezes imita os três.
+- Confirmar por 500 ms, CIMA até 1,6 lado ou 2,5 s de limite cortam 8 a 46% desses falsos. O que mais corta, o limite, derruba B de 97% para 90% de primeira: não mudou.
+
 ## Repouso ruidoso (só em `jvmTest`)
 Os perfis A, B e C desta seção são os medidos nos **blendshapes**, mais duros em A e B: servem de carga para a correção do descanso.
 
@@ -329,4 +365,4 @@ Rosto ausente por 60 s, descanso do outro lado na volta: 4 s depois, acerto 93% 
 
 ## Como testar
 `./gradlew :tools:replay:allTests` (`ReplayTest`: série sintética de exemplo com calibração, direita/cima/esquerda e uma
-piscada longa de 1,3 s; `RestFalseSelectionTest`: repouso ruidoso, acima; `ClosedEyesTest`: olhos fechados).
+piscada longa de 1,3 s; `RestFalseSelectionTest`: repouso ruidoso, acima; `ClosedEyesTest`: olhos fechados; `PositionGuardSessionTest`: trava de posição).

@@ -217,35 +217,60 @@ internal class MovementReadings(
     }
 }
 
-/**
- * Espera a pessoa fazer o movimento e parar: rosto à vista, pose dentro de uma faixa estreita por
- * [MovementPlan.settleMillis] e diferente da calibração no que o movimento muda (senão "parado" valeria antes de começar).
- */
-internal class MovementWatcher(private val movement: TestMovement, private val neutral: NeutralPose?, private val settleMillis: Long) {
+/** Há quanto tempo a pose está dentro de uma faixa estreita: rosto e celular parados um em relação ao outro. */
+internal class StillPose {
     private var anchor: FaceFeatures? = null
     private var sinceNanos = 0L
 
     /** Rosto com pose medida no último quadro. */
     val seesFace: Boolean get() = anchor != null
 
-    /** Um quadro em [now] (relógio do roteiro); `true` = movimento feito e parado. */
+    /** Tempo parado até [now]; 0 sem pose. */
+    fun millis(now: Long): Long = if (anchor == null) 0L else (now - sinceNanos) / 1_000_000L
+
+    fun reset() {
+        anchor = null
+    }
+
+    /** `true` = mexeu: saiu da faixa em que estava. Voltar a ver o rosto não é mexer. */
     fun update(f: FaceFeatures, now: Long): Boolean {
-        if (!f.facePresent || !(f.headYaw + f.headPitch + f.headZ + f.faceX + f.faceY).isFinite()) {
-            anchor = null
+        if (!PhonePose.hasPose(f)) {
+            reset()
             return false
         }
         val a = anchor
-        if (a == null || moved(a, f)) {
-            anchor = f
-            sinceNanos = now
-            return false
-        }
-        return now - sinceNanos >= settleMillis * 1_000_000L && reached(f)
+        if (a != null && !moved(a, f)) return false
+        anchor = f
+        sinceNanos = now
+        return a != null
     }
 
     private fun moved(a: FaceFeatures, f: FaceFeatures): Boolean =
         abs(f.headYaw - a.headYaw) > STILL_DEGREES || abs(f.headPitch - a.headPitch) > STILL_DEGREES ||
             abs(f.headZ - a.headZ) > STILL_CM || abs(f.faceX - a.faceX) > STILL_FACE || abs(f.faceY - a.faceY) > STILL_FACE
+
+    private companion object {
+        const val STILL_DEGREES = 2f
+        const val STILL_CM = 1.5f
+        const val STILL_FACE = 0.02f
+    }
+}
+
+/**
+ * Espera a pessoa fazer o movimento e parar: rosto à vista, pose dentro de uma faixa estreita por
+ * [MovementPlan.settleMillis] e diferente da calibração no que o movimento muda (senão "parado" valeria antes de começar).
+ */
+internal class MovementWatcher(private val movement: TestMovement, private val neutral: NeutralPose?, private val settleMillis: Long) {
+    private val still = StillPose()
+
+    /** Rosto com pose medida no último quadro. */
+    val seesFace: Boolean get() = still.seesFace
+
+    /** Um quadro em [now] (relógio do roteiro); `true` = movimento feito e parado. */
+    fun update(f: FaceFeatures, now: Long): Boolean {
+        still.update(f, now)
+        return still.seesFace && still.millis(now) >= settleMillis && reached(f)
+    }
 
     /** Movimento claramente maior que o tremor da pose; sem a pose do neutro não há como saber, e a espera vai ao limite. */
     private fun reached(f: FaceFeatures): Boolean {
@@ -255,11 +280,5 @@ internal class MovementWatcher(private val movement: TestMovement, private val n
             TestMovement.PHONE_ASIDE -> abs(f.faceX - n.faceX) >= 0.05f // ~3 cm a 45 cm
             TestMovement.PHONE_FARTHER -> f.headZ - n.headZ >= 4f
         }
-    }
-
-    private companion object {
-        const val STILL_DEGREES = 2f
-        const val STILL_CM = 1.5f
-        const val STILL_FACE = 0.02f
     }
 }
