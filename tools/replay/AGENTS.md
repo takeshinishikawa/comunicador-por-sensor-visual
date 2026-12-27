@@ -26,11 +26,30 @@ FIM quadros=570 eventos=20
 `CALIBRACAO estado=FAILED` (coleta falhou) ou `INCOMPLETA` (série acabou antes). Saída 0 = ok, 1 = arquivo ilegível ou
 `.ffs` inválido, 2 = argumentos errados.
 
+## Gravação do Teste do olhar (TK-230)
+```bash
+./gradlew :tools:replay:run --args="olhar /caminho/gravacao-olhar-….zip"                       # confere e resume
+./gradlew :tools:replay:run --args="olhar /caminho/gravacao-olhar-….zip --csv /caminho/saida.csv"  # e escreve a tabela
+```
+Caminhos absolutos (a tarefa roda na pasta do módulo). O arquivo sai do Lab ("Começar gravando"); o formato está em `LookRecordingFormat`
+(`lab/f0/src/recording/kotlin`, compilado aqui). `LookReplay` passa cada entrada, na ordem e com o relógio gravado, por um
+`LookTestProtocol` novo e compara o resumo com o do aparelho, linha a linha. Saída: 0 = **BATE**; 3 = NÃO BATE (mostra as linhas) ou gravação
+incompleta; 1 = arquivo ilegível, cortado ou de outra versão; 2 = argumentos.
+- **Não bate** se a conta de `:gaze` mudou depois do APK: use o commit do APK para conferir. O aparelho também pode arredondar a última casa
+  de uma função matemática de outro jeito: diferença de um dígito no fim de um número é isso, não defeito da gravação.
+- `QUADROS`: o que a coleta fez com cada um, lido dos contadores do próprio roteiro. "aceito" com `coleta` menor que a última da etapa foi
+  descartado depois (pausa, giro, recomeço).
+- **CSV**: um quadro por linha, com `coleta`, `alvo`, `tentativa`, alvo em cm a partir do canto da área dos alvos, `area_esq_cm`/`area_topo_cm` = esse
+  canto na tela física, `uso`/`aceito`, os números do quadro, os pontos `p<índice da malha>_x/_y` (frações do quadro **não girado**; ver
+  `quadro_rotacao`) e a matriz `m0…m15` (coluna-maior, cm). Quadro não entregue ao teste só tem pontos e matriz.
+- Provas em `LookRecordingTest` e `RecordingStoreTest`, com pessoa sintética e o gravador de verdade.
+
 ## Regras
 - Pode depender de `:core:testing` em main (leitor `.ffs`): a guarda `gradle/module-rules.gradle.kts` libera só
   `:tools:*`, proíbe qualquer outro módulo de depender de `:tools:*` e proíbe `:tools:*` de aplicar plugin Android.
-- Séries só sintéticas (gerador de `:core:testing`); séries reais só com a exceção de laboratório (PREMISSA-8, não
-  aprovada). Nada é gravado: só imprime eventos.
+- No repositório, séries só sintéticas. Única série real: a gravação do Teste do olhar do próprio dono, lida de **fora do repositório**; nem ela, nem
+  o CSV, nem amostra deles entra em teste, issue, PR ou log, e os dois são apagados depois da comparação (no máximo 30 dias).
+- Só `--csv` escreve arquivo, onde quem chama pedir.
 - O passo de replay na CI entra na TK-068.
 
 ## A leitura do app: íris × a anterior (só em `jvmTest`)

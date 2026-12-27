@@ -5,7 +5,7 @@
 ## Responsabilidade
 Bancada da Fase 0: prova técnica no aparelho (fps, p95, RAM, térmica, 1ª sílaba, acerto de direção) usando `:vision`,
 `:gaze`, `:g2p` e `:voice`. A lógica de cada teste mora em `:gaze` (testada na JVM); aqui ficam tela, voz, bipes, câmera e
-exportação. Fica para depois: menu de experimentos. **Não há gravador de `.ffs`.**
+exportação. Fica para depois: menu de experimentos. **Não há gravador de `.ffs`**; só o teste do olhar grava série, por escolha (abaixo).
 
 ## Por onde começar
 | Tela | Arquivos | Usa |
@@ -13,7 +13,7 @@ exportação. Fica para depois: menu de experimentos. **Não há gravador de `.f
 | Ao vivo: câmera, painel, calibração, modo leve, resolução; hospeda todas as outras, menos a de voz | `MainActivity`, `LiveScreen` (`LabMode`), `LabResolution`, `CalibrationStore`, `TargetOverlay` | `CameraFeatureSource` |
 | Teste guiado retrato × paisagem (roteiro principal da F0) | `GuidedTestScreen`, `GuideVoice` | `GuidedOrientationProtocol` |
 | Teste de movimento (TK-221): mesma sessão e tela do guiado, com outras falas e outro resumo | `MovementTestScreen`, `GuidedTestScreen` | `GuidedOrientationProtocol` com `MovementPlan` |
-| Teste do olhar, só retrato (TK-228), no lugar do teste da grade | `LookTestScreen`, `GuideVoice` | `LookTestProtocol`, `LookSummary` |
+| Teste do olhar, só retrato (TK-228), no lugar do teste da grade | `LookTestScreen`, `LookRecordings`, `GuideVoice` | `LookTestRecorder` (envolve o `LookTestProtocol`), `LookSummary` |
 | Teste de piscada (TK-036) | `BlinkTestScreen` | `LongBlinkTrial` |
 | Benchmark de 5 configurações (TK-039) | `BenchmarkScreen`, `CameraControl` | `pipelineWindow` de `:vision` |
 | Sessão longa, 1 linha por minuto (TK-041) | `LongSessionScreen`, `LongSession` | idem |
@@ -42,10 +42,13 @@ CSV, bateria, PSS e térmica: `PerfExport`. Rotação: `DisplayRotation`.
 - **Resolução não muda durante um teste** (no benchmark, só de uma configuração para outra); os resumos mostram a pedida e a
   recebida (a câmera pode entregar outra).
 - **8 direções do teste do olhar:** a soma de duas execuções vive em `LiveScreen` (`EightWayRuns`), só em RAM; fechar o Lab zera.
+- **Teste do olhar só pelo `LookTestRecorder`**, gravando ou não: nada chama o `LookTestProtocol` direto. O relógio dele fica parado durante cada
+  chamada e o valor vai para o arquivo; é o que faz a gravação refeita em `:tools:replay` dar o mesmo resultado. Entrada nova no
+  protocolo = evento novo no arquivo, e formato novo = `LookRecordingFormat.VERSION` maior.
 - **Meta de falsos da piscada** só fica verde com ≥ 30 min efetivos somados em condições iguais (só em RAM).
 - O modo leve (320×240, teto 15 fps, CPU) **aproxima** um aparelho de entrada, não o substitui: nenhum número dele vale como E1.
 
-## O que é gravado (só isto, nunca algo da câmera; `allowBackup=false`)
+## O que é gravado (só isto; `allowBackup=false`)
 | Onde | O quê |
 | :--- | :--- |
 | `SharedPreferences` `direction_calibration` | medianas e MAD por rotação, com 5 números da pose do neutro (formato 4, até 26 números; lê o 2 e o 3, sem pose; ignora o 1). "Apagar calibrações" limpa o arquivo inteiro |
@@ -53,6 +56,14 @@ CSV, bateria, PSS e térmica: `PerfExport`. Rotação: `DisplayRotation`.
 | `lab_voice` | id da voz embutida, que vale também para o teste guiado |
 | `lab_long_session` + `files/sessoes_longas/` | marcador de sessão aberta e CSV por minuto, em lote a cada 5 min; as 10 últimas |
 | `cache/export/` | CSV que a pessoa exporta (`FileProvider`, sem permissão nova) |
+| `files/gravacoes/` | **teste do olhar, só com "Começar gravando"** (TK-230): 44 pontos dos olhos, íris e narinas por quadro, matriz da cabeça e tudo o que entrou no roteiro, num zip por execução; compartilhado do próprio arquivo, sem cópia |
+
+**Gravação do teste do olhar** (código em `src/recording/kotlin`, Kotlin puro, compilado também por `:tools:replay`; nunca em outro módulo):
+- Só para o dono testar em si mesmo; outra pessoa exige termo de consentimento e nova decisão dele. Sem foto, sem os 478 pontos, sem `eyeLook*`.
+- Escolha a cada execução, sem padrão. `facePointsListener` só fica ligado de "Começar gravando" até o fim, a saída ou o fechamento da tela.
+- Em RAM até o teste acabar; abandonado, não grava. Teto de 18.000 quadros (~10 min): passou, o arquivo e a tela dizem "incompleta".
+- Provisório + troca de nome; falha aparece na tela e não deixa resto. "Apagar gravações" apaga a pasta inteira e vence uma escrita em curso.
+- O arquivo nunca vai para o repositório, issue, PR ou log (`.gitignore`: `gravacao-olhar-*`).
 
 CSV: vírgula, ponto decimal, ficha do aparelho e versão repetidas em cada linha. WAV do teste cego sai na pasta que a pessoa
 escolher (SAF): só frases-padrão, nunca texto digitado (o do TTS do sistema passa por um temporário em `cache`, apagado logo).
@@ -73,11 +84,12 @@ para as frases do usuário.
 - Permissões: só `CAMERA` e `VIBRATE` (checado no manifesto mesclado por `scripts/check-permissions`).
 - minSdk 26; ABIs `arm64-v8a` e `armeabi-v7a`, **um APK por ABI** (split; sem APK universal). O release do app nunca depende de
   `:lab:*`.
-- Sem gravação de quadros/landmarks; séries reais só pela exceção de laboratório da arquitetura.
+- Sem gravação de quadros. Landmarks, só os 44 pontos da gravação do teste do olhar, acima; outra série real, só pela exceção de laboratório
+  da arquitetura.
 
 ## Como testar
 `./gradlew :lab:f0:assembleDebug` e `scripts/check-permissions` (precisam do SDK: sem ele, só a CI compila este módulo). Não há
-teste automático de tela: o que depende da câmera, da voz ou do giro só se prova no aparelho.
+teste automático de tela (o gravador, o formato e a pasta são provados em `:tools:replay:jvmTest`): o que depende da câmera, da voz ou do giro só se prova no aparelho.
 - [`docs/f0/lab_roteiro.md`](../../docs/f0/lab_roteiro.md): passo a passo e o que anotar em cada teste; abra ao fazer um teste no
   aparelho ou ao mudar uma tela.
 - [`docs/f0/lab_notas.md`](../../docs/f0/lab_notas.md): por que cada tempo e regra é assim, tabela do benchmark, orçamento de
