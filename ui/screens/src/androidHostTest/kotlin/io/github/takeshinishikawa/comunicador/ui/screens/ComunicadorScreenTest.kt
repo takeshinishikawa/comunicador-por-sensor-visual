@@ -181,7 +181,7 @@ class ComunicadorScreenTest : UiHostTest() {
     fun everyScreenSaysWhyTheGazeIsOffAndTouchStillWorks() = showing(phrases) {
         for (screen in AppScreen.entries) for (reason in GazeUnavailableReason.entries - GazeUnavailableReason.NOT_CALIBRATED) {
             show(phrases.copy(screen = screen, gaze = GazeAvailability.Unavailable(reason)))
-            val calibrating = screen == AppScreen.CALIBRATION && reason == GazeUnavailableReason.OUT_OF_PLACE
+            val calibrating = screen == AppScreen.CALIBRATION && reason in listOf(GazeUnavailableReason.OUT_OF_PLACE, GazeUnavailableReason.CENTER_CHECK)
             onNodeWithText(if (calibrating) "Calibrando o olhar." else unavailableText(reason)).assertIsDisplayed()
             actions.clear()
             tap("Tocar a campainha")
@@ -245,6 +245,21 @@ class ComunicadorScreenTest : UiHostTest() {
         show(AppUiState(AppScreen.PAUSE, gaze = outOfPlace))
         absent("Toque aqui para calibrar")
         onNodeWithText("Ponha o celular na frente do rosto.").assertIsDisplayed()
+    }
+
+    /** Conferindo o centro: com o ponto da trava, ou sem ela por um instante (fala em curso), o quadro pede o meio. */
+    @Test
+    fun checkingTheCenterAsksForTheMiddleAndOffersToCalibrateWhenNobodyAnswers() = showing(phrases) {
+        val checking = GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK)
+        show(phrases.copy(gaze = checking))
+        onNodeWithText("Olhe para o meio").assertIsDisplayed()
+        onNodeWithText(unavailableText(GazeUnavailableReason.CENTER_CHECK)).performClick()
+        assertEquals(emptyList(), actions)
+        position = PositionUi("Olhe para o meio.", Direction.CENTER, offersCalibration = true)
+        waitForIdle()
+        onNodeWithContentDescription("Olhe para o meio").assertIsDisplayed()
+        onNodeWithText("Toque aqui para calibrar", substring = true).performClick()
+        assertEquals(listOf<UiAction>(UiAction.StartCalibration), actions)
     }
 
     @Test

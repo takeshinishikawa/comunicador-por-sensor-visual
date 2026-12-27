@@ -34,6 +34,7 @@ internal class SelectionArbiter {
     val fraction: Float get() = dwell.fraction
     val ringFraction: Float? get() = gesture.ringFraction
     val gestureActive: Boolean get() = gesture.active
+    val ringPending: Boolean get() = gesture.pending
 
     /** Há quanto tempo de olhar conhecido se espera pelo centro para armar. */
     var waitingCenterNanos = 0L
@@ -45,6 +46,9 @@ internal class SelectionArbiter {
         gesture.cancel()
         waitingCenterNanos = 0L
     }
+
+    /** A escolha que acabou de sair falou: ver [GlobalCommandLayer.spoke]. */
+    fun spoke() = gesture.spoke()
 
     /** Só a escolha em curso recomeça, do centro; o gesto da campainha segue. */
     fun restartDwell() = dwell.disarm()

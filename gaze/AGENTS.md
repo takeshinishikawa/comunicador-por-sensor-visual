@@ -13,7 +13,7 @@ se vê num arquivo só.
 | `DirectionSignals`, `EyeClosure` | sinais brutos sem calibração (`NaN` = indisponível) e critério de olho fechado |
 | `DirectionCalibrationCollector` → `DirectionCalibration` | coleta guiada (centro, cima, baixo, esquerda, direita); só agregados. `weakSides()` = lados que quem coleta refaz (`redo`) |
 | `CalibrationGuide`, `DirectionCalibrationCodec` | o roteiro por voz da calibração do **app** (≤ 20 s, toda espera com limite, lado fraco refeito uma vez, decidido por `Config.variant`: a leitura que quem usa vai usar) e a ida e volta para `StoredCalibration`, só agregados |
-| `PositionGuard` (`PositionLimits`, `PositionChange`) | a trava do **app**: fora do lugar da calibração o olhar para (`suspended`), a voz avisa, e um olhar no meio + um em cima + a volta ao meio refazem só o centro (`CenterReading`), em RAM; longe demais, chama o cuidador e guia com `PhoneGuide` |
+| `PositionGuard` (`PositionLimits`, `PositionChange`) | a trava do **app**: fora do lugar da calibração o olhar para (`suspended`), a voz avisa, e um olhar no meio + um em cima + a volta ao meio refazem só o centro (`CenterReading`), em RAM; longe demais, chama o cuidador e guia com `PhoneGuide`. De volta ao lugar, ou sem passar pelo meio (`doubtCenter`), fica **em dúvida** (`checkingCenter`) até o olho mostrar o centro (`CenterCheck`) |
 | `AppDirectionReading` | como o **app** lê o olhar, num lugar só: `IRIS_ONLY`, limiares, olho fechado na dúvida, sem compensação de pose; o motivo medido está no KDoc. O lab não usa |
 | `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) e compensação de pose opcionais, desligados por padrão |
 | `PoseCompensationParams`, `NeutralPose` | compensação de pose (`Config.poseCompensation`): desconta do neutro a mudança de ângulo, posição do rosto e distância desde a calibração; `forScreen` dá o centro da tela em relação à câmera; `lastPoseShift*` = o que foi descontado |
@@ -73,8 +73,12 @@ se vê num arquivo só.
 - **Levar o celular no teste do olhar:** encaixou, solta e fica 1,5 s parado; nada do trajeto entra na medida. Voz e bipe bastam sem ver a tela,
   e a seta desenhada nunca contradiz a última fala. Só a correção falada corre junto com o guia; as outras falas seguram o roteiro.
 - **Fora do lugar o app não lê o olhar** (`PositionGuard`): o centro deslocado já é lido como um lado, e o lado não se prevê. Só um acerto
-  **confirmado** devolve o olhar: sem a volta ao meio, quem não está atendendo o recebia 9 a 16 vezes mais (`tools/replay/AGENTS.md`). Os limites ficam só
+  **confirmado** devolve o olhar (e, no lugar conhecido, ler o meio por 0,6 s): sem a volta ao meio, quem não está atendendo o recebia 9 a 16 vezes mais (`tools/replay/AGENTS.md`). Os limites ficam só
   em `PositionLimits`. Calibração sem `neutralPose` não vale para o app (`CalibrationGuide.isUsable`).
+- **Posição só tira o olhar; quem devolve é o olho.** Dentro de `BACK` o meio pode ser lido a 0,95 de CIMA (A56, 27/12): toda volta ao lugar e toda
+  calibração que não acabou de ser medida (disco, giro, segundo plano) passa pela dúvida. Nela nunca se chama o cuidador nem se diz que o celular saiu.
+  Centro já visto ali só troca com CIMA e a volta duas vezes: com uma, quem vê TV trocava o centro certo ~1 vez por hora. O que segue **sem** proteção: o
+  meio que entorta com o olhar valendo, sem sair de `LEAVE`, até a pessoa ficar 4 s sem armar.
 - Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.
 - **Nada daqui grava.** Amostras e pose por quadro ficam só em RAM, até virar mediana; saem só agregados. Quem grava calibração
   é o lab.

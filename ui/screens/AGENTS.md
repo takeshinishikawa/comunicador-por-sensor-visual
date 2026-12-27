@@ -11,7 +11,7 @@ dentro de `ComunicadorTheme`.
 | `ComunicadorScreen` | moldura comum: aviso de versão, estado do olhar, destaque, caminho, "Parar", barra com a campainha |
 | `DirectionBoard` + `Slots` | frases, painel rápido e pausa: que ação está em cada lado; o meio fica vazio |
 | `DirectionBoard`, forma do teclado | as mesmas proporções em todos os níveis; o fim do texto no meio, sem toque, e o texto inteiro na faixa de cima (`ComunicadorScreen`). O destaque da voz que falhou toma o lugar de uma faixa, com fundo de aviso, sem mexer nos lados |
-| `PositionUi` (olhar travado) | `DirectionBoard` mostra a mensagem e o guia do celular no meio; `ComunicadorScreen`, o ponto a olhar por cima, sem toque, **no lugar em que a calibração o mostra** (`LookTarget`), não no meio de cada tela |
+| `PositionUi` (olhar travado ou conferindo o centro) | `DirectionBoard` mostra a mensagem e o guia do celular no meio; `ComunicadorScreen`, o ponto a olhar por cima, sem toque, **no lugar em que a calibração o mostra** (`LookTarget`), não no meio de cada tela |
 | `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
 | `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app` |
 | `PaceScreen` + `Pace` | ritmo do cuidador e lugar do sim e não; os três prontos partem do padrão de `AppSettings` |

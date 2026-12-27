@@ -200,6 +200,8 @@ class AppControllerTest {
         assertNull(state.progress.direction)
         look(Direction.CENTER, 450)
         assertFalse(state.progress.armed) // quadros ainda da posição antiga não armam
+        pass(600)
+        assertEquals(off(GazeUnavailableReason.CENTER_CHECK), state.gaze) // mexeram no celular: o centro guardado é conferido
         pass(500)
         assertTrue(state.progress.armed)
     }
@@ -444,7 +446,7 @@ class AppControllerTest {
                 app.onRotation(90)
                 pass(1_000)
                 app.onRotation(0)
-                pass(1_000)
+                pass(1_300)
                 assertEquals(GazeAvailability.Available, state.gaze)
                 uncaught.clear() // a gravação que falhou parou no tratador
                 touchStillWorks()
@@ -582,7 +584,7 @@ class AppControllerTest {
         app.act(UiAction.Resume)
         app.act(UiAction.Pause)
         look(Direction.LEFT, 25_000)
-        assertEquals("Olhe para o meio da tela.", voice.texts.last())
+        assertEquals("Olhe para o meio.", voice.texts.last())
         app.act(UiAction.Resume)
         app.act(UiAction.SelectItem("ajuda"))
         pass(100)
@@ -747,6 +749,7 @@ class AppControllerTest {
         assertUncorrected()
         assertFalse("Não" in answerYesThenNo(), "o defeito de antes: o descanso torto prende o olhar em CIMA")
 
+        look(Direction.CENTER, 1_000)
         app.setRestCorrection(true)
         assertEquals(GazeMeasurement(), app.measurement.value)
         assertEquals(GazeAvailability.Available, state.gaze)

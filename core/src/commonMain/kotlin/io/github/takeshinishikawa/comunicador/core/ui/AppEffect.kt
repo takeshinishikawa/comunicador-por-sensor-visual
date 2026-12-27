@@ -29,7 +29,7 @@ sealed interface AppEffect {
 
 /** Aviso sonoro à pessoa (voz ou som curto); o texto e o som são de quem executa. */
 enum class CueKind {
-    /** "Olhe para o meio da tela": o olhar está há tempo demais sem passar pelo centro. */
+    /** O olhar está há tempo demais sem passar pelo centro: conferir o centro, e pedir que a pessoa olhe para o meio. */
     LOOK_AT_CENTER,
 
     /** Som curto: o olhar escolheu algo que não fala sozinho (abriu um grupo, voltou, mudou de tela). */

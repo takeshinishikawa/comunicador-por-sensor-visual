@@ -1,5 +1,6 @@
 package io.github.takeshinishikawa.comunicador.gaze
 
+import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -74,6 +75,10 @@ internal class CenterReading(private val calibration: DirectionCalibration, priv
         return calibration.recentered(h, v, pose)
     }
 
+    /** A quantos lados o meio colhido está do centro de [known]. */
+    fun sidesFrom(known: DirectionCalibration): Float =
+        hypot(sides(known.irisOnly.horizontal, median(0, 0, count)), sides(known.irisOnly.vertical, median(1, 0, count)))
+
     /** O olhar andou devagar durante a coleta: a 1ª e a 2ª metade não são o mesmo ponto. */
     private fun drifted(): Boolean {
         val half = count / 2
@@ -111,5 +116,34 @@ internal class CenterReading(private val calibration: DirectionCalibration, priv
         const val MAX_GAP_NANOS = 200_000_000L
         const val MAX_DRIFT = 0.35f
         const val LOOKS_DOWN = -0.5f
+    }
+}
+
+/**
+ * O centro conhecido ainda é o centro? Conta há quanto tempo o olhar é lido no meio por [reading], sem outra direção. Piscada e rosto que
+ * some por um instante não contam nem apagam; lacuna ou mais de [BLIND_MILLIS] sem ver o olho recomeça. Tempo dos quadros.
+ */
+internal class CenterCheck(private val reading: CalibratedDirectionEstimator) {
+    private var last = 0L
+    private var seen = 0L
+    private var blind = 0L
+
+    /** @param counts `false` = este olhar foi pedido para outro lugar: acompanha, mas não prova nada. @return milissegundos no meio até aqui. */
+    fun update(f: FaceFeatures, counts: Boolean = true): Long {
+        val direction = reading.update(f).direction
+        val dt = f.tsNanos - last
+        last = f.tsNanos
+        blind = if (direction == Direction.UNKNOWN) blind + dt else 0L
+        when {
+            !counts || blind > BLIND_MILLIS * 1_000_000L || dt !in 0..MAX_GAP_NANOS -> seen = 0L
+            direction == Direction.CENTER -> seen += dt
+            direction != Direction.UNKNOWN -> seen = 0L
+        }
+        return seen / 1_000_000L
+    }
+
+    private companion object {
+        const val MAX_GAP_NANOS = 200_000_000L
+        const val BLIND_MILLIS = 500L
     }
 }

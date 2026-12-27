@@ -8,6 +8,7 @@ import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.testing.SplitMix64
 import io.github.takeshinishikawa.comunicador.core.ui.AppEffect
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
+import io.github.takeshinishikawa.comunicador.core.ui.CueKind
 import io.github.takeshinishikawa.comunicador.gaze.AppDirectionReading
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.NeutralPose
@@ -38,11 +39,12 @@ internal class GuardedRoom(
     /** Tempo da pessoa para chegar ao que a voz pediu. */
     private val reactionMillis: Long = 560,
     private val stand: (Long) -> Stand,
+    config: PositionGuard.Config = PositionGuard.Config(),
     /** Para onde olha, dado o que a trava pede; `null` = descansa. */
     private val gaze: (Long, Direction?) -> GazeTarget? = { _, asked -> obey(asked) },
 ) : PositionGuard.Output {
     val calibration: DirectionCalibration = restCalibration.copy(neutralPose = POSE)
-    val guard = PositionGuard(this).also { it.watch(calibration) }
+    val guard = PositionGuard(this, config).also { it.watch(calibration) }
     private var estimator = AppDirectionReading.estimator(calibration)
     private val session = sessionAt(screen, AppSettings())
     private val rng = SplitMix64(seed * 31_337L + 3)
@@ -54,6 +56,11 @@ internal class GuardedRoom(
     var locks = 0
     var suspensions = 0
     var suspendedMillis = 0L
+
+    /** Quando o olhar voltou a valer, a cada vez; e o tempo em dúvida. */
+    val returns = ArrayList<Long>()
+    var centerCues = 0
+    var doubtMillis = 0L
     val said = ArrayList<String>()
 
     /** Um acerto terminou: instante, e a calibração que passou a valer. */
@@ -81,7 +88,7 @@ internal class GuardedRoom(
     override fun beep(beep: PositionGuard.Beep) = Unit
     override fun resume(calibration: DirectionCalibration) {
         estimator = AppDirectionReading.estimator(calibration)
-        if (calibration !== this.calibration) adjustments += millis to calibration
+        if (calibration !== this.calibration && adjustments.none { it.second === calibration }) adjustments += millis to calibration
     }
 
     /** Roda até [end] ms; `true` = [until] valeu antes. */
@@ -117,6 +124,8 @@ internal class GuardedRoom(
                 if (guard.locked && !was) locks++
                 if (guard.suspended && !wasSuspended) suspensions++
                 if (guard.suspended) suspendedMillis += dt
+                if (guard.checkingCenter) doubtMillis += dt
+                if (wasSuspended && !guard.suspended) returns += millis
                 val look = guard.scene?.look
                 if (look != asked) {
                     asked = look
@@ -124,7 +133,11 @@ internal class GuardedRoom(
                 }
                 if (millis - askedAt >= reactionMillis) answering = asked
             }
-            val available = if (guarded && guard.suspended) OUT else GazeAvailability.Available
+            val available = when {
+                !guarded || !guard.suspended -> GazeAvailability.Available
+                guard.checkingCenter -> CHECK
+                else -> OUT
+            }
             if (session.state.gaze != available) session.onGazeAvailability(available)
             if (available == GazeAvailability.Available) read(session, f, millis)
             if (until()) return true
@@ -136,14 +149,21 @@ internal class GuardedRoom(
             session.state.speaking?.let { session.onSpeech(SpeechUpdate.Finished(it)) }
             phraseEnds = Long.MAX_VALUE
         }
-        val effects = session.onGaze(estimator.update(f))
+        val sample = estimator.update(f)
+        val effects = session.onGaze(sample)
         for (e in effects) {
             if (e is AppEffect.Speak) {
                 speeches += e.text
                 phraseEnds = ms + 800
             }
             if (e == AppEffect.RingBell) bells++
+            if (e == AppEffect.Cue(CueKind.LOOK_AT_CENTER)) {
+                centerCues++
+                if (guarded) guard.doubtCenter()
+            }
         }
+        // Como em countFalse: cada tela medida por si.
+        if (session.state.screen != screen && session.state.bellHold == null && sample.direction != Direction.UP) session.open(screen)
     }
 
     private fun ar1(value: Double, seconds: Double, tau: Double): Double {
@@ -161,7 +181,8 @@ internal class GuardedRoom(
     }
 
     companion object {
-        private val OUT = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE) // o motivo próprio nasce com a ligação no app
+        private val OUT = GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE)
+        private val CHECK = GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK)
 
         fun obey(asked: Direction?): GazeTarget? = when (asked) {
             Direction.UP -> GazeTarget(0.0, 1.0)
@@ -182,6 +203,41 @@ internal fun wandering(seed: Int, reach: Double = 1.3): (Long, Direction?) -> Ga
             at = GazeTarget((rng.nextDouble() * 2 - 1) * reach, (rng.nextDouble() * 2 - 1) * reach)
         }
         at
+    }
+}
+
+/**
+ * Olha o meio e, a cada 2 a 10 s, dá uma olhada de 0,3 a [longest] ms para um dos quatro lados. Com [follows], para de olhar em volta e faz o
+ * que a voz pede.
+ */
+internal fun glancing(seed: Int, longest: Int, follows: Boolean): (Long, Direction?) -> GazeTarget? {
+    val rng = SplitMix64(seed * 29L + 7)
+    var from = 2_000L
+    var until = 0L
+    var side = GazeTarget(0.0, 0.0)
+    return { ms, asked ->
+        if (ms >= from) {
+            until = from + 300 + rng.nextInt(longest - 300)
+            from = until + 2_000 + rng.nextInt(8_000)
+            side = listOf(GazeTarget(0.0, 1.0), GazeTarget(0.0, -1.0), GazeTarget(1.0, 0.0), GazeTarget(-1.0, 0.0))[rng.nextInt(4)]
+        }
+        if (follows && asked == Direction.UP) GuardedRoom.obey(asked) else if (ms < until) side else GazeTarget(0.0, 0.0)
+    }
+}
+
+/** Olha para um ponto fora do meio ([horizontal], [vertical]), a TV ou a visita, e a cada 5 a 25 s confere outro por 0,4 a 2 s. */
+internal fun watching(seed: Int, horizontal: Double, vertical: Double): (Long, Direction?) -> GazeTarget? {
+    val rng = SplitMix64(seed * 41L + 3)
+    val other = wandering(seed)
+    var from = 5_000L
+    var until = 0L
+    return { ms, asked ->
+        if (ms >= from) {
+            until = from + 400 + rng.nextInt(1_600)
+            from = until + 5_000 + rng.nextInt(20_000)
+        }
+        val away = other(ms, asked)
+        if (ms < until) away else GazeTarget(horizontal, vertical)
     }
 }
 

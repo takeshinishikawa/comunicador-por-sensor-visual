@@ -23,12 +23,14 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 | `SelectionArbiter` | toque > campainha > olhar; tempo dos quadros, piscada, câmera parada |
 | `DwellMachine` | armar no centro (300 ms), permanência com decaimento, 250 ms fora zeram |
 | `GazeStrength` | olhar forte: média ≥ 0,75 do extremo calibrado (`confidence` do estimador de `:gaze`) |
-| `GlobalCommandLayer` | cima sustentado, também no Ritmo e entre repetições da campainha: Painel rápido em permanência + 1 s, campainha `bellHoldMillis` depois; na pausa, permanência + 0,7 s + `bellHoldMillis` |
+| `GlobalCommandLayer` | cima sustentado, também no Ritmo e entre repetições da campainha: Painel rápido em permanência + 1 s, campainha `bellHoldMillis` depois; na pausa, permanência + 0,7 s + `bellHoldMillis`. O olhar que já falou algo no caminho ("Sim", uma frase) precisa de mais 1,0 s |
 | `YesNoMapper` | direções do Painel rápido |
 
 ## Quem liga precisa
 - Chamar `onTick` a cada 100–250 ms, também sem câmera, com o mesmo relógio de `onAction`.
 - Dizer `GazeAvailability.Available` antes de o olhar valer; em "só toque", continuar mandando quadros mantém a campainha pelo olhar.
+- `Cue(LOOK_AT_CENTER)` é suspeita, não fala: 4 s sem armar. `:app` o entrega à trava de `:gaze`, que para o olhar, confere o centro e pede. Nunca sai com a
+  campainha a caminho, porque a pararia. Mudou a disponibilidade, o intervalo recomeça aqui: quem espaça os pedidos dali em diante é a trava.
 - Devolver em `onSpeech` só a fala de `AppEffect.Speak`, nunca a voz de `Cue`.
 
 ## A medir no aparelho

@@ -1,5 +1,6 @@
 package io.github.takeshinishikawa.comunicador.wiring
 
+import io.github.takeshinishikawa.comunicador.core.model.AccessMode
 import io.github.takeshinishikawa.comunicador.core.model.BellPhase
 import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.model.Direction
@@ -135,21 +136,235 @@ class PositionWiringTest {
         assertEquals(out, state.gaze)
         assertNull(app.position.value)
         camera.place = Place()
-        pass(600)
-        assertEquals(GazeAvailability.Available, state.gaze)
+        assertTrue(passUntil(2_000) { state.gaze == GazeAvailability.Available } <= 1_020)
         pass(5_000)
         assertEquals(said, voice.said.size)
 
         lock()
         val beeps = voice.beeps.size
         camera.place = Place()
-        assertTrue(passUntil(2_000) { state.gaze == GazeAvailability.Available } < 600)
+        assertTrue(passUntil(2_000) { state.gaze == GazeAvailability.Available } <= 1_020)
         assertEquals(Beep.FINISHED, voice.beeps.drop(beeps).last())
         assertNull(app.position.value)
         pass(10_000)
         assertTrue("Olhe para o meio." !in voice.texts.drop(said))
         look(Direction.UP, 1_600)
         assertEquals("Sim", voice.phrases.last())
+    }
+
+    private val checking = GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK)
+    private val middle = "Olhe para o meio."
+    private val opposite = mapOf(Direction.UP to Direction.DOWN, Direction.DOWN to Direction.UP, Direction.LEFT to Direction.RIGHT, Direction.RIGHT to Direction.LEFT)
+
+    /** "Sim", "Não" e a campainha, de propósito, a partir do meio. */
+    private fun AppRig.answersOnPurpose(case: String) {
+        val rings = bell.rings
+        for ((side, answer) in listOf(Direction.UP to "Sim", Direction.DOWN to "Não")) {
+            look(Direction.CENTER, 2_000)
+            look(side, 1_600)
+            assertEquals(answer, voice.phrases.last(), case)
+        }
+        look(Direction.CENTER, 2_000)
+        assertEquals(rings, bell.rings, case)
+        look(Direction.UP, 4_200)
+        assertEquals(rings + 1, bell.rings, case)
+    }
+
+    /**
+     * O defeito do run185: a cabeça acompanhou o celular, a posição voltou para dentro de `BACK`, mas o meio passou a ser lido como um lado.
+     * Uma olhada curta para o outro lado armava a escolha, e olhar o meio falava "Sim" e tocava a campainha.
+     */
+    @Test
+    fun aCrookedMiddleInTheRightPlaceNeverSpeaksNorRingsAndIsMeasuredAgain() {
+        for (reads in sides) for (by in listOf(0.6f, 0.8f, 0.95f, 1.2f, 1.5f)) for (away in listOf(600L, 2_500L)) for (glance in listOf(0L, 400L, 700L)) appTest {
+            val case = "meio lido $by para $reads, fora por $away ms, olhada de $glance ms"
+            ready(UiAction.OpenQuickPanel)
+            camera.look = { Direction.CENTER }
+            camera.place = Place(side = 6.3f, reads = reads, by = by)
+            pass(away)
+            camera.place = Place(side = 2.5f, reads = reads, by = by)
+            repeat(5) {
+                pass(4_000)
+                if (glance > 0) look(opposite.getValue(reads), glance)
+                look(Direction.CENTER, 1_000)
+            }
+            assertTrue(voice.phrases.isEmpty() && bell.rings == 0, "$case: ${voice.texts}")
+            assertEquals(0, voice.attentions, case)
+            follow() // agora atende
+            passUntil(150_000) { state.gaze == GazeAvailability.Available && voice.texts.last() == "Pronto." }
+            assertEquals("Pronto.", voice.texts.last(), case)
+            pass(5_000)
+            assertTrue(voice.phrases.isEmpty() && bell.rings == 0, case)
+            answersOnPurpose(case)
+            assertEquals(0, voice.attentions, case)
+            calm()
+        }
+    }
+
+    @Test
+    fun whoFollowsTheVoiceHasTheCrookedMiddleFixedInSeconds() {
+        for (reads in sides) for ((away, limit) in listOf(600L to 11_500L, 2_500L to 8_500L)) appTest {
+            ready(UiAction.OpenQuickPanel)
+            follow()
+            camera.place = Place(side = 6.3f, reads = reads, by = 0.95f)
+            pass(away)
+            camera.place = Place(side = 2.5f, reads = reads, by = 0.95f)
+            pass(100)
+            val took = passUntil(30_000) { state.gaze == GazeAvailability.Available }
+            assertTrue(took <= limit, "$reads, fora por $away ms: $took ms ${voice.texts}")
+            pass(100)
+            assertEquals(listOf(middle, "Agora para cima.", "Pronto."), voice.texts.takeLast(3))
+            answersOnPurpose("$reads $away")
+        }
+    }
+
+    /** Outra calibração guardada, outra posição ou outro dia: o meio é conferido antes de o olhar valer. */
+    @Test
+    fun openingTurningBackAndComingFromTheBackgroundCheckTheMiddleFirst() {
+        val disk = FakeDisk()
+        appTest(disk) { open(); calibrate(); pass(100) }
+        val crooked = Place(side = 2.5f, reads = Direction.UP, by = 0.95f)
+        val ways = mapOf<String, AppRig.() -> Unit>(
+            "abrir" to { open() },
+            "girar e voltar" to { open(); pass(1_000); app.onRotation(90); pass(1_000); app.onRotation(0) },
+            "segundo plano no meio da dúvida" to { open(); app.onVisible(false); pass(60_000); app.onVisible(true) },
+        )
+        for ((way, enter) in ways) appTest(disk) {
+            camera.place = crooked
+            app.act(UiAction.OpenQuickPanel)
+            enter()
+            pass(1_500)
+            assertEquals(checking, state.gaze, way)
+            look(Direction.DOWN, 700)
+            look(Direction.CENTER, 10_000)
+            assertTrue(voice.phrases.isEmpty() && bell.rings == 0, "$way: ${voice.texts}")
+            follow()
+            assertTrue(passUntil(40_000) { state.gaze == GazeAvailability.Available } < 40_000, way)
+            answersOnPurpose(way)
+        }
+    }
+
+    /** Quem vê TV: nunca "saiu do lugar" nem o chamado ao cuidador, e pedir ajuda depois é olhar o meio e segurar CIMA. */
+    @Test
+    fun tenMinutesLookingAsideCallNobodyAndTheBellIsOneLookAway() {
+        val moments = mapOf<String, AppRig.() -> Unit>(
+            "sem pedido" to { passUntil(130_000) { voice.texts.last() == "Agora para cima." }; pass(6_000) },
+            "no pedido do meio" to { val n = count(middle); passUntil(130_000) { count(middle) > n } },
+            "no pedido de CIMA" to { val n = count("Agora para cima."); passUntil(130_000) { count("Agora para cima.") > n } },
+        )
+        for (side in sides) for ((moment, wait) in moments) for (screen in listOf(UiAction.Back, UiAction.OpenQuickPanel)) appTest {
+            val case = "$side, $moment, $screen"
+            ready(screen)
+            val said = voice.said.size
+            look(side, 600_000)
+            // Na 1ª vez, olhando para o lado depois do meio, o lado é escolhido de verdade; a conversa continua dali.
+            val phrases = voice.phrases.size
+            val rings = bell.rings
+            assertTrue(phrases <= 1 && rings <= 1, "$case ${voice.phrases}")
+            assertTrue(voice.texts.drop(said).none { "saiu" in it }, case)
+            if (state.bell.isActive) return@appTest // olhar CIMA por 10 min chamou, como sempre
+            if (state.progress.armed) return@appTest // lado sem função nesta tela: o olhar segue valendo, e ninguém pede nada
+            assertTrue(voice.texts.size - said in 2..16, "$case: ${voice.texts.size - said} falas")
+            assertEquals(checking, state.gaze, case)
+            if (state.screen != AppScreen.PAUSE) assertTrue(assertNotNull(app.position.value).offersCalibration, case)
+            wait()
+            // Não espera nada: 1 s no meio e CIMA; se em 2,5 s a barra da campainha não aparece, tenta de novo.
+            val from = clock.nowNanos()
+            while (bell.rings == rings && clock.nowNanos() - from < 30_000_000_000L) {
+                look(Direction.CENTER, 1_000)
+                camera.look = { Direction.UP }
+                pass(2_500)
+                if (state.bellHold != null) passUntil(3_000) { bell.rings > rings }
+            }
+            val took = (clock.nowNanos() - from) / 1_000_000
+            // Um ponto embaixo do meio, medido como meio: o meio passa por CIMA até o pedido vencer, e a 1ª tentativa se perde.
+            val lost = side == Direction.DOWN && moment == "no pedido de CIMA"
+            assertTrue(took <= if (lost) 12_500 else 5_300, "$case: $took ms ${voice.texts.takeLast(3)}")
+        }
+    }
+
+    /** Em dúvida, nada prende nem fala por cima: cada caso termina com o centro refeito e o "Sim" valendo. */
+    @Test
+    fun whateverHappensDuringTheDoubtItNeitherSticksNorSpeaks() {
+        val here = Place(side = 2.5f, reads = Direction.UP, by = 0.95f)
+        val cases = mapOf<String, AppRig.() -> Unit>(
+            "voz que não acaba" to { voice.hangs = true; pass(12_000) },
+            "voz que não acaba nem cancelada" to { voice.hangs = true; voice.swallowsCancel = true; pass(12_000) },
+            "voz que não sai" to { voice.heard = false },
+            "voz que lança" to { voice.failure = { IllegalStateException() } },
+            "campainha tocando" to {
+                app.act(UiAction.RingBell)
+                val n = voice.said.size
+                pass(30_000)
+                assertEquals(n, voice.said.size, "ninguém ouviria: ${voice.texts}")
+                assertEquals(checking, state.gaze)
+                app.act(UiAction.SilenceBell)
+            },
+            "fala da pessoa" to {
+                app.act(UiAction.SelectItem("dor-cabeca"))
+                pass(3_500)
+                val phrase = voice.said.last { it.rate == 1f }
+                assertTrue(assertNotNull(phrase.toMillis) - phrase.fromMillis > 1_500, "cortada")
+                voice.said.removeAll { it.rate == 1f }
+            },
+            "Pausa" to { app.act(UiAction.Pause); pass(3_000); app.act(UiAction.OpenQuickPanel) },
+            "Ritmo" to {
+                app.act(UiAction.OpenPace)
+                val n = voice.said.size
+                pass(60_000)
+                assertEquals(n, voice.said.size, "${voice.texts}")
+                assertNull(app.position.value, "o ponto cobriria os ajustes")
+                app.act(UiAction.OpenQuickPanel)
+            },
+            "sem rosto" to { camera.face = false; pass(30_000); assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE), state.gaze); camera.face = true },
+            "câmera parada" to {
+                camera.muted = true
+                pass(5_000)
+                assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_FRAMES), state.gaze)
+                assertNull(app.position.value)
+                camera.muted = false
+            },
+            "calibração cancelada" to { app.act(UiAction.StartCalibration); pass(2_000); assertNull(app.position.value); app.act(UiAction.CancelCalibration); app.act(UiAction.OpenQuickPanel) },
+            "sai do lugar e volta" to { camera.place = far; pass(7_000); assertEquals(out, state.gaze); assertEquals(call, voice.texts.last()); voice.attentions = 0; camera.place = here },
+        )
+        for ((case, happen) in cases) for (away in listOf(600L, 2_500L)) appTest {
+            ready(UiAction.OpenQuickPanel)
+            camera.place = here.copy(side = 6.3f)
+            pass(away)
+            camera.place = here
+            pass(if (away < 1_000) 4_800 else 2_800) // no meio do pedido
+            assertEquals(checking, state.gaze, case)
+            happen()
+            assertEquals(0, voice.attentions, case)
+            follow()
+            assertTrue(passUntil(90_000) { state.gaze == GazeAvailability.Available } < 90_000, "$case, $away ms: ${voice.texts}")
+            assertTrue(voice.phrases.isEmpty() && bell.rings == if (case == "campainha tocando") 1 else 0, "$case ${voice.texts}")
+            voice.hangs = false
+            voice.failure = null
+            pass(12_000)
+            look(Direction.CENTER, 1_000)
+            look(Direction.UP, 1_600)
+            if (case != "voz que lança") assertEquals("Sim", voice.phrases.last(), case)
+            assertTrue(uncaught.isEmpty(), case)
+        }
+    }
+
+    /** Só toque: olhar para o lado não gera pedido, e a volta ao lugar com o meio certo devolve a campainha pelo olhar, calada. */
+    @Test
+    fun touchOnlyHearsNoNewRequest() = appTest {
+        ready()
+        app.act(UiAction.UpdateSettings(state.settings.copy(accessMode = AccessMode.TOUCH_ONLY)))
+        val said = voice.said.size
+        look(Direction.LEFT, 120_000)
+        camera.place = far
+        pass(600)
+        camera.place = Place()
+        pass(120_000)
+        assertEquals(said, voice.said.size, "${voice.texts}")
+        look(Direction.CENTER, 1_000)
+        look(Direction.UP, 3_200)
+        assertEquals(1, bell.rings)
+        assertTrue(voice.phrases.isEmpty())
     }
 
     @Test
@@ -285,6 +500,14 @@ class PositionWiringTest {
                 assertEquals(2, weak().size, case)
                 calm()
             }
+        }
+        // Só em dúvida, o pedido do meio espera o aviso acabar.
+        appTest(disk) {
+            camera.place = Place(side = 2.5f, reads = Direction.UP)
+            open()
+            pass(30_000)
+            assertEquals(whole, weak().single().millis(), "${voice.texts}")
+            assertTrue(count(middle) > 0)
         }
         // Calibrou de novo antes disso: o aviso já não é verdade.
         appTest(disk) {

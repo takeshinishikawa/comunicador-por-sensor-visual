@@ -169,9 +169,10 @@ class PositionGuardTest {
         quick.run(700)
         assertTrue(quick.guard.suspended)
         quick.move(Move())
-        assertTrue(quick.run(3_000) { !quick.guard.suspended } in 260..500)
+        assertTrue(quick.run(3_000) { !quick.guard.suspended } in 860..1_100)
         quick.run(5_000)
-        assertTrue(quick.said.isEmpty() && quick.beeps.isEmpty() && quick.resumed.isEmpty())
+        assertTrue(quick.said.isEmpty() && quick.beeps.isEmpty())
+        assertSame(quick.calibration, quick.resumed.single())
 
         val late = Room()
         late.run(1_000)
@@ -179,10 +180,143 @@ class PositionGuardTest {
         late.run(20_000)
         assertTrue(late.guard.locked)
         late.move(Move())
-        assertTrue(late.run(3_000) { !late.guard.locked } in 260..500)
+        assertTrue(late.run(3_000) { !late.guard.suspended } in 860..1_100)
         assertSame(late.calibration, late.resumed.single())
         assertEquals(PositionGuard.Beep.BACK, late.beeps.last().second)
         assertEquals(Direction.CENTER, late.reads(Direction.CENTER))
+    }
+
+    /** Desloca todo olhar [sides] lados na vertical, sem mexer na posição: a mesma posição, outro centro. */
+    private fun Room.crooked(sides: Float) {
+        val iris = calibration.irisOnly.vertical
+        val by = if (sides > 0) sides * iris.positiveSpan else -sides * iris.negativeSpan
+        change = { it.copy(irisLeftY = it.irisLeftY + by, irisRightY = it.irisRightY + by) }
+    }
+
+    /** Sai, volta e o meio já é outro: em dúvida até o acerto. O centro novo fica no lugar do antigo, e não ao lado dele. */
+    @Test
+    fun aCrookedMiddleIsMeasuredAgainAndReplacesTheOldOneInThatPlace() {
+        for (sides in listOf(-0.95f, 0.95f)) for (seed in 2L..4L) {
+            val case = "$sides $seed"
+            val room = Room(seed)
+            room.run(1_000)
+            room.move(Shift.PHONE_RIGHT, far)
+            room.run(2_000)
+            room.crooked(sides)
+            room.move(Move())
+            val took = room.run(30_000) { room.resumed.isNotEmpty() }
+            assertTrue(took <= 9_000, "$case: $took ${room.said}")
+            assertEquals(listOf("Olhe para o meio.", "Agora para cima.", "Pronto."), room.texts.takeLast(3), case)
+            val new = room.resumed.single()
+            assertTrue(new !== room.calibration, "$case: olhar para cima a pedido não prova o meio antigo")
+            for (at in listOf(Direction.CENTER, Direction.UP, Direction.CENTER)) assertEquals(at, room.reads(at), case)
+
+            // Acerta noutro lugar e volta: aqui vale o centro refeito aqui.
+            room.looks = { it ?: Direction.CENTER }
+            room.move(Shift.PHONE_RIGHT)
+            room.run(20_000) { room.resumed.size == 2 }
+            assertTrue(room.guard.calibration !== new, case)
+            room.move(Move())
+            val said = room.said.size
+            room.run(200)
+            assertTrue(room.guard.suspended, case)
+            assertTrue(room.run(5_000) { !room.guard.suspended } <= 1_300, case)
+            assertSame(new, room.guard.calibration, "$case: voltou a valer o centro errado")
+            assertEquals(said, room.said.size, case)
+        }
+    }
+
+    /** Com o centro já provado ali, o mais provável é a TV: o 1º pedido só pede o meio, e trocar o centro exige CIMA e a volta duas vezes. */
+    @Test
+    fun aProvenCenterIsOnlyReplacedAfterTwoRounds() {
+        val room = Room(2L)
+        room.run(1_000)
+        room.crooked(0.95f)
+        room.guard.doubtCenter()
+        assertTrue(room.guard.suspended && room.guard.checkingCenter && !room.guard.locked)
+        room.run(19_000)
+        assertEquals(listOf("Olhe para o meio."), room.texts)
+        room.run(20_000) { room.resumed.isNotEmpty() }
+        assertEquals(listOf("Olhe para o meio.", "Olhe para o meio.", "Agora para cima.", "Mais uma vez, para cima.", "Pronto."), room.texts)
+        for (at in listOf(Direction.CENTER, Direction.UP, Direction.CENTER)) assertEquals(at, room.reads(at))
+
+        // Quem só imita uma vez não troca nada.
+        val once = Room(2L)
+        once.run(1_000)
+        once.crooked(0.95f)
+        once.looks = { if (once.texts.lastOrNull() == "Mais uma vez, para cima.") Direction.CENTER else it ?: Direction.CENTER }
+        once.guard.doubtCenter()
+        once.run(60_000)
+        assertTrue("Mais uma vez, para cima." in once.texts && once.resumed.isEmpty(), "${once.said}")
+    }
+
+    /** Lugar acertado na borda do que um acerto alcança: dali um pouco para fora, a dúvida ainda se resolve, em vez de emudecer. */
+    @Test
+    fun aDoubtAtTheEdgeOfTheReachIsStillSolved() {
+        val room = Room(2L)
+        room.run(1_000)
+        room.move(Shift.PHONE_RIGHT, 21f)
+        room.run(20_000) { room.resumed.isNotEmpty() }
+        room.run(1_000)
+        room.move(Shift.PHONE_RIGHT, 32f)
+        room.run(300)
+        room.crooked(0.95f)
+        room.move(Shift.PHONE_RIGHT, 23.5f)
+        room.run(1_000)
+        assertTrue(room.guard.checkingCenter)
+        val before = room.resumed.size
+        assertTrue(room.run(30_000) { room.resumed.size > before } <= 12_000, "${room.said}")
+        for (at in listOf(Direction.CENTER, Direction.UP, Direction.CENTER)) assertEquals(at, room.reads(at))
+    }
+
+    /** Em dúvida e sem atender por uma hora: pedidos espaçados, a oferta de calibrar, e nada de cuidador nem de "saiu do lugar". */
+    @Test
+    fun theDoubtAsksRarelyAndNeverCallsTheCaregiver() {
+        for (paused in listOf(false, true)) {
+            val room = Room()
+            room.guard.paused = paused
+            room.run(1_000)
+            room.looks = { Direction.RIGHT }
+            room.guard.doubtCenter()
+            room.run(39_000)
+            assertFalse(room.guard.suggestsCalibration)
+            room.run(3_600_000)
+            assertTrue(room.guard.suggestsCalibration)
+            assertTrue(room.attentions.isEmpty() && room.texts.none { "saiu" in it })
+            val asked = room.said.filter { it.second == "Olhe para o meio." }.zipWithNext { a, b -> b.first - a.first }
+            assertTrue(asked.drop(2).all { it in if (paused) 300_000..301_000 else 120_000..121_000 }, "$asked")
+            assertTrue(asked.first() >= if (paused) 300_000 else 20_000, "$asked")
+            assertTrue(room.resumed.isEmpty())
+            // Sair do lugar em dúvida é a trava de sempre.
+            room.guard.paused = false
+            room.move(Shift.PHONE_LEFT, far)
+            room.run(20_000)
+            assertTrue(room.guard.locked && room.attentions.isNotEmpty())
+        }
+    }
+
+    /** Piscar não apaga o que já se olhou no meio; fechar os olhos, sim. */
+    @Test
+    fun blinksDoNotDelayTheCheckAndShutEyesNeverPassIt() {
+        val room = Room()
+        room.run(1_000)
+        room.looks = { Direction.RIGHT }
+        room.guard.doubtCenter()
+        room.run(5_000)
+        room.looks = { Direction.CENTER }
+        room.run(200)
+        assertTrue(room.guard.suspended)
+        room.change = ::shut
+        room.run(150)
+        room.change = { it }
+        assertTrue(room.run(3_000) { !room.guard.suspended } <= 450)
+
+        val asleep = Room()
+        asleep.run(1_000)
+        asleep.change = ::shut
+        asleep.guard.doubtCenter()
+        asleep.run(300_000)
+        assertTrue(asleep.guard.suspended && asleep.resumed.isEmpty())
     }
 
     @Test

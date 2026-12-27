@@ -24,6 +24,8 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
   `EventCode.APP_ERROR` e as outras seguem.
 - **Todo quadro passa pela trava antes do estimador**, e travada nenhum chega à sessão: `OUT_OF_PLACE` zera a escolha e a campainha em andamento. O que muda
   de tela, voz, campainha ou calibração tem de chegar a ela (`updateGuard`, `use`, `publishCalibration`). `use` é calibração nova; `readWith`, só outra leitura dela. Sem câmera, a trava chama dizendo isso, e não que o celular saiu do lugar.
+- **O pedido de olhar para o meio é só da trava**: `Cue(LOOK_AT_CENTER)` vira `doubtCenter`, e o estado é `CENTER_CHECK`. `use(fresh = true)` só para a que acabou de
+  ser medida; as outras começam em dúvida. Em só toque a dúvida é muda, menos a que continua uma trava.
 - **Calibração gravada passa pela regra da coleta** (`CalibrationGuide.isUsable`, lado fraco pela leitura do app; sem a posição do rosto não vale): só o lado de baixo
   fraco, vale com aviso por voz a cada abertura (cortado pela trava, repete inteiro quando o olhar volta); outro lado, é como não haver calibração.
 - Uma thread só para `AppController` (a principal, sem `immediate`); o que é lento suspende em outra.
@@ -36,6 +38,6 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - `versionName` = `0.1.<execução da CI>-<commit>`, mostrado na tela para conferir o APK instalado.
 
 ## Como testar
-`wiring/PositionWiringTest`: o celular sai do lugar (`FakeCamera.place`) com a trava, a sessão e a voz de verdade. `wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
+`wiring/PositionWiringTest`: o celular sai do lugar (`FakeCamera.place`) com a trava, a sessão e a voz de verdade, e volta com o meio torto (`Place.by`). `wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
 disco de mentira, com estimador, roteiro e sessão de verdade. `VoiceChainTest`: motor de voz que morre, trava e volta. `MainActivityTest` abre a Activity e o `AppGraph` reais no
 Robolectric, onde câmera, voz e áudio falham; `ManifestTest` confere permissões e backup no manifesto mesclado.

@@ -264,6 +264,40 @@ Quem **não** atende (o olhar salta a cada 0,4 a 4 s para um ponto sorteado a at
 - **A volta ao meio custa 1,2 s** e é o que barra quem olhava para baixo no "meio". O resto é o limite do método: um olhar ao acaso às vezes imita os três.
 - Confirmar por 500 ms, CIMA até 1,6 lado ou 2,5 s de limite cortam 8 a 46% desses falsos. O que mais corta, o limite, derruba B de 97% para 90% de primeira: não mudou.
 
+### Em dúvida: no lugar, mas o centro pode ser outro
+A CI trava os três quadros abaixo com folga. **Simulado:** olhadas, TV e tamanho do desvio são suposição; só os perfis e o desvio de 0,5 a 0,95 têm medida.
+
+Saiu 2,5 s e voltou, centro certo: do lugar até o olhar valer (antes, 0,3 s, sem conferir), 300 por linha. Com 0,3 / 0,9 s em vez de 0,6 s no meio,
+a mediana é 0,7 / 1,3 s:
+
+| Perfil | Mediana | p95 | Máximo |
+| :--- | ---: | ---: | ---: |
+| A | 1,0 s | 1,3 s | 2,2 s |
+| B | 1,0 s | 2,2 s | 4,2 s |
+| C | 1,0 s | 1,9 s | 4,4 s |
+
+Voltou com o centro torto (0,7 a 1,5 lado, os quatro lados), olhando o meio com olhadas de 0,3 a 1 s: por pessoa, até refazer o centro ou 10 min
+(192 por linha), antes → atende a voz → não atende:
+
+| Perfil | "Sim" e "Não" falsos | Campainhas | Refeito em (atende) |
+| :--- | ---: | ---: | ---: |
+| A | 7,58 → 0,01 → 0,53 | 2,81 → 0,00 → 0,21 | 7,5 s |
+| B | 9,05 → 0,10 → 1,77 | 3,02 → 0,03 → 0,45 | 8,4 s |
+| C | 7,74 → 0,01 → 0,66 | 2,93 → 0,00 → 0,22 | 7,5 s |
+
+Não atende, com o centro certo (48 h por linha), por hora, antes → depois; "voltou" = o suporte saiu e voltou antes:
+
+| Olha | Falas falsas | Campainhas falsas | Centro certo trocado | Falas da voz em 10 min |
+| :--- | ---: | ---: | ---: | ---: |
+| TV de lado / voltou | 0,3 → 0,1 / 1,1 | 0 → 0 / 0 | 0,00 / 0,08 | 15 → 25 |
+| TV acima / voltou | 30,7 → 20,2 / 12,3 | 30,4 → 20,1 / 12,3 | 0,00 / 0,00 | 15 → 25 |
+| ao acaso, até 1,3 / voltou | 80,2 → 76,6 / 74,6 | 5,1 → 5,7 / 7,0 | 0,08 / 0,29 | 26 → 34 |
+
+- **Uma só confirmação não basta em dúvida:** com ela, a TV de lado trocava o centro certo 1,2 vez por hora e as falas falsas iam de 0,3 a 7,1.
+- Lugar provado (3 s no meio) volta com 0,3 s no meio em vez de 0,6. Com 0,1 s, a TV acima ia de 31 a 133 falas falsas por hora. Prova com 1,5 s
+  levava as falas falsas do B torto que atende de 0,10 a 0,34.
+- Perto do centro (`sameCenterSides`) 0,3 ou 0,5 dá o mesmo: a leitura silenciosa quase sempre chega antes. Ficou 0,3.
+
 ## Repouso ruidoso (só em `jvmTest`)
 Os perfis A, B e C desta seção são os medidos nos **blendshapes**, mais duros em A e B: servem de carga para a correção do descanso.
 

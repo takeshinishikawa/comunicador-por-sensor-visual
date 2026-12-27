@@ -160,7 +160,7 @@ private fun Content(
         AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
             slots = remember(state.screen, state.regions, state.breadcrumb, state.settings, state.bell) { slotsFor(state) },
             progress = state.progress,
-            askCenter = state.gaze == GazeAvailability.Available && !state.progress.armed && state.bellHold == null,
+            askCenter = (state.gaze == GazeAvailability.Available && !state.progress.armed && state.bellHold == null) || state.gaze == CENTER_CHECK,
             landscape = landscape,
             onAction = onAction,
             modifier = modifier,
@@ -169,6 +169,8 @@ private fun Content(
         )
     }
 }
+
+private val CENTER_CHECK = GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK)
 
 /** Faixa curta, sempre à mostra; o toque abre e fecha o aviso inteiro. */
 @Composable
@@ -180,7 +182,7 @@ private fun NoticeStrip(onClick: () -> Unit) {
 @Composable
 private fun Status(state: AppUiState, position: PositionUi?, onAction: (UiAction) -> Unit, modifier: Modifier) {
     val uncalibrated = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED)
-    val outOfPlace = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE)
+    val outOfPlace = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE) || state.gaze == CENTER_CHECK
     val touchable = state.screen != AppScreen.CALIBRATION && state.screen != AppScreen.PAUSE
     val recalibrate = outOfPlace && position?.offersCalibration == true && touchable
     val line = when {
