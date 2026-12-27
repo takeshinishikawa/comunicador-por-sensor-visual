@@ -9,7 +9,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
-enum class Beep { SELECTED, TARGET_DONE, FINISHED, FAILED }
+enum class Beep {
+    SELECTED, TARGET_DONE, FINISHED, FAILED,
+
+    /** Curto, repetido enquanto alguém leva o celular ao lugar. */
+    GUIDE,
+}
 
 /** Voz e sons do aparelho. Pode lançar: quem trata é o [VoiceDesk]. Cancelar uma chamada para o som dela. */
 interface VoiceOutput {
@@ -52,13 +57,15 @@ class VoiceDesk(
         }
     }
 
-    fun guide(text: String, onEnd: (heard: Boolean) -> Unit = {}) {
+    /** @return esta fala: cancelar cala só ela, e não a orientação que já a tiver trocado. */
+    fun guide(text: String, attention: Boolean = false, onEnd: (heard: Boolean) -> Unit = {}): Job {
         stopGuide()
         val before = phrase
-        guide = scope.launch {
+        return scope.launch {
             before?.join()
+            if (attention) safely { output.attention() }
             onEnd(safely { output.say(text, (rate() * GUIDE_SPEEDUP).coerceIn(AppSettings.SPEECH_RATE)) } ?: false)
-        }
+        }.also { guide = it }
     }
 
     fun beep(beep: Beep) {

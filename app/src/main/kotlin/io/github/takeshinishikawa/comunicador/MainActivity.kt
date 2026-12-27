@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Screen() {
         val state by graph.app.state.collectAsState()
+        val position by graph.app.position.collectAsState()
         val measurement by graph.app.measurement.collectAsState()
         val restCorrection by graph.app.restCorrection.collectAsState()
         val preview by graph.camera.preview.collectAsState()
@@ -99,6 +100,7 @@ class MainActivity : ComponentActivity() {
                         act(action)
                     },
                     versionLabel = BuildConfig.VERSION_NAME,
+                    position = position,
                     invite = invite?.let { kind -> Invite(kind.message, kind.action, onAccept = { accept(kind) }, onDismiss = { invited = true }) },
                     measurement = remember(measurement, restCorrection) {
                         TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, graph.app::resetMeasurement)
