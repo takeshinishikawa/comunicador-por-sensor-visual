@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -131,8 +132,17 @@ fun ComunicadorScreen(
                 }
             }
         }
+        val look = position?.look
+        if (look != null && !noticeOpen) LookTarget(look, Modifier.fillMaxSize().padding(if (landscape) TARGETS_LANDSCAPE else TARGETS_PORTRAIT))
     }
 }
+
+/**
+ * O que cerca a área dos alvos da calibração: faixas de cima, barra da campainha e a mensagem ([MESSAGE_HEIGHT]). Com o olhar travado o
+ * ponto a olhar fica no mesmo lugar, mesmo com texto em destaque: o centro refeito nele vale para todas as telas, e o meio de algumas é mais baixo.
+ */
+private val TARGETS_PORTRAIT = PaddingValues(top = 116.dp, bottom = 76.dp + MESSAGE_HEIGHT)
+private val TARGETS_LANDSCAPE = PaddingValues(top = 56.dp, end = 120.dp, bottom = MESSAGE_HEIGHT)
 
 @Composable
 private fun Content(

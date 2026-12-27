@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,8 +34,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
  * Lado sem região continua ocupando o lugar dele: a direita nunca vira meio.
  *
  * @param askCenter mostra "Olhe para o meio" (o olhar ainda não vale).
- * @param position o olhar está travado: o meio mostra o que fazer, e o ponto a olhar fica por cima, **onde a calibração o mostra**. O centro
- *   refeito ali vale para todas as telas, e o meio de algumas é mais baixo.
+ * @param position o olhar está travado: o meio mostra o que fazer. O ponto a olhar é de [ComunicadorScreen].
  * @param draft o que está escrito, no meio: olhar para ele não escolhe nada. Não nulo = teclado, com a forma dele ([KEYBOARD_PORTRAIT]).
  */
 @Composable
@@ -49,23 +47,6 @@ internal fun DirectionBoard(
     modifier: Modifier = Modifier,
     draft: String? = null,
     position: PositionUi? = null,
-) {
-    Box(modifier) {
-        Sides(slots, progress, askCenter, landscape, onAction, Modifier.fillMaxSize(), draft, position)
-        position?.look?.let { LookTarget(it, Modifier.fillMaxSize().padding(bottom = MESSAGE_HEIGHT)) }
-    }
-}
-
-@Composable
-private fun Sides(
-    slots: List<Slot>,
-    progress: SelectionProgress,
-    askCenter: Boolean,
-    landscape: Boolean,
-    onAction: (UiAction) -> Unit,
-    modifier: Modifier,
-    draft: String?,
-    position: PositionUi?,
 ) {
     val keyboard = draft != null
     val card: @Composable (Direction, Modifier) -> Unit = { direction, cardModifier ->

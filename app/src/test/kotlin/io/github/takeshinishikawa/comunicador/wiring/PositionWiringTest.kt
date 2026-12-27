@@ -208,10 +208,11 @@ class PositionWiringTest {
                 assertEquals("Quero água", voice.said.last().text)
                 assertTrue(assertNotNull(voice.said[voice.said.size - 2].toMillis) <= voice.said.last().fromMillis)
             }
+            pass(5) // antes do próximo quadro: a que lança já acabou
             voice.failure = null
             // Cortada, a trava não espera o fim da fala dela: acerta em seguida.
             follow()
-            assertTrue(passUntil(20_000) { state.gaze == GazeAvailability.Available } < 14_000, name)
+            assertTrue(passUntil(20_000) { state.gaze == GazeAvailability.Available } < 12_000, name)
             assertNull(state.speaking)
             assertEquals(0, bell.rings)
         }
@@ -294,6 +295,18 @@ class PositionWiringTest {
     }
 
     @Test
+    fun calibratingInTheMiddleOfTheWarningIsHeardFromTheStart() = appTest {
+        ready()
+        camera.place = Place(side = 12f, reads = Direction.LEFT)
+        passUntil(3_000) { voice.texts.last() == moved }
+        val said = voice.said.size
+        assertTrue(calibrate() <= 20_000)
+        val opening = voice.said[said]
+        assertEquals("Vamos calibrar. Olhe para o meio.", opening.text)
+        assertTrue(assertNotNull(opening.toMillis) - opening.fromMillis > 1_300, "cortada")
+    }
+
+    @Test
     fun turningWhileLockedForgetsTheLockAndTurningBackChecksAgain() = appTest {
         ready()
         lock(far)
@@ -318,12 +331,14 @@ class PositionWiringTest {
         app.act(UiAction.SelectItem("dor-cabeca")) // com fala em curso o tempo continua andando
         app.onVisible(false)
         pass(600_000)
+        val attentions = voice.attentions
         assertEquals("Estou com dor de cabeça", voice.texts.last())
         assertNull(app.position.value)
         camera.place = Place()
         app.onVisible(true)
         pass(10_000)
         assertEquals("Estou com dor de cabeça", voice.texts.last())
+        assertEquals(attentions, voice.attentions, "chamou por uma posição que já não é a de agora")
         assertEquals(GazeAvailability.Available, state.gaze)
 
         // Com um acerto valendo e outra trava em curso, a volta usa a calibração inteira, na posição dela.

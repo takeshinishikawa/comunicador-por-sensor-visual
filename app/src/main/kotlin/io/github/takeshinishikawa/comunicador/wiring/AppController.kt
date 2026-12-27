@@ -157,8 +157,7 @@ class AppController(
             if (isVisible && estimator == null) key?.let(::load)
             if (!isVisible) {
                 guide.cancel()
-                guard.interrupt()
-                // Na volta o celular pode estar no lugar: não abrir já com o aviso de antes.
+                // Cala a trava e esquece dela: na volta o celular pode estar no lugar, e o aviso de antes seria falso.
                 if (guard.suspended) key?.let { use(known[it]) }
             }
             publishCalibration()
@@ -211,7 +210,7 @@ class AppController(
             guarded {
                 refreshKey()
                 updateGuard()
-                if (visible.value) guard.onTick(clock.nowNanos())
+                guard.onTick(clock.nowNanos())
             }
             guarded {
                 refreshAvailability()

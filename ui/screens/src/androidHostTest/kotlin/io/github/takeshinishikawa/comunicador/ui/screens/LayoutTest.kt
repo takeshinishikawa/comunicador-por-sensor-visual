@@ -236,6 +236,7 @@ class LayoutTest : UiHostTest() {
             "frases longas num nível" to AppUiState(AppScreen.PHRASES, inside, gaze = available, breadcrumb = listOf("Dor")),
             "painel" to AppUiState(AppScreen.QUICK_PANEL, gaze = available),
             "pausa" to AppUiState(AppScreen.PAUSE, gaze = available),
+            "frases com destaque" to AppUiState(AppScreen.PHRASES, short, gaze = available, highlightText = "Dor forte na barriga"),
         )
         var phone by mutableStateOf(PORTRAIT)
         var scale by mutableStateOf(1f)
