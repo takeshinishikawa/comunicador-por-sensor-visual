@@ -25,16 +25,20 @@ fazer cada teste: [`lab_roteiro.md`](lab_roteiro.md). Guia do código: [`lab/f0/
   variantes em retrato e paisagem com voz. `DirectionAccuracyTrial` de `:gaze` continua (o guiado usa).
 
 ## Teste do olhar (TK-228)
-- Tocar em qualquer lugar pausa porque um botão cobriria um alvo. Com o celular na mão o toque não pausa: segurar encosta na tela.
-- **Duração simulada**, com fala a 19 caracteres/s (≈ 1,3×): ~3 min 35 s para quem segue só a voz e o bipe a 8 cm/s; ~4 min a 3 cm/s; 185 s com
-  mão perfeita (trava em 220). 9 pontos 14; 24 alvos 33; mão e devolução ~97 (66 com mão perfeita); 12 alvos 16; setas 37 + 8 de fala.
-- **Pior caso**: medindo as 5 posições com 18 s de procura e duas saídas em cada, 336 s; somando todos os limites, ~8 min 30 s, dentro dos 10 da gravação.
+- Tocar em qualquer lugar pausa porque um botão cobriria um alvo. Quando a voz pede para mexer no celular o toque não pausa: segurar encosta na tela.
+- **Duração simulada**, com fala a 19 caracteres/s (≈ 1,3×): ~2 min 50 s levando o celular a 8 cm/s; ~2 min 55 s a 3 cm/s; 164 s com mão perfeita
+  (trava em 180). Preparação 10; 9 pontos 14; 24 alvos 33; levar 13 a 26; 12 alvos 16; setas 66 + 9 de fala (antes 37 + 8). Não conta o
+  que a voz de verdade demora para começar cada fala, e nas setas são 27.
+- **Pior caso** sem nenhum aviso de fim de fala: ~6 min 45 s, dentro dos 10 da gravação.
 - **O celular anda depois dos 24 alvos**, não antes: sozinha, a pessoa não o devolve ao mesmo lugar, e devolvê-lo já serve de "mexer".
-- **Seta em vez de voz por alvo:** a voz custaria ~25 s a mais.
-- **Celular na mão com molde e bipe** (TK-232): o tempo espera o encaixe em vez de correr, porque o dono achou rápido demais. Bipe do guia: 900 ms a 5
-  folgas do lugar, 200 ms nele; toca na hora ou se perde, para não atrasar o bipe do alvo. Perder 1 das 5 posições ainda dá 8,8 s dos 8 s
-  exigidos; perder 2, não, e a etapa acaba na hora.
-- **O toque vale pela etapa em que o dedo encostou:** um dedo esquecido na tela desde a devolução pausaria os 12 alvos ao soltar. Só pausa
+- **Voz em cada seta** (TK-235; antes só a seta na tela): quem olhava a tela para ler a seta era medido a caminho dela. Mede de 1,0 a 1,8 s
+  depois do **fim** da fala, para o olho chegar com folga; cada alvo dura ~2,4 s em vez de 1,3. Fala sem aviso de fim conta como acabada em 5 s: são 27.
+- **Posição** (TK-235): o suporte pode ceder entre a calibração e a medida. Limites em `PositionLimits`, os mesmos do app; só
+  os 24 alvos dizem se a execução vale, porque depois deles o celular muda de lugar de propósito.
+- **A parte do celular na mão saiu** (TK-235), pelo critério escrito antes: recentrar com um olhar ganhou da mudança 1. Está no commit `9f79fca`.
+- **Molde e bipe** (TK-232): o tempo espera o encaixe em vez de correr, porque o dono achou rápido demais. Bipe do guia: 900 ms a 5
+  folgas do lugar, 200 ms nele; toca na hora ou se perde, para não atrasar o bipe do alvo.
+- **O toque vale pela etapa em que o dedo encostou:** um dedo esquecido na tela desde que se levou o celular pausaria os 12 alvos ao soltar. Só pausa
   ao soltar: ao encostar, o gesto de Voltar pausaria e sairia de uma vez.
 
 Números sintéticos: [`gaze_notas.md`](gaze_notas.md).

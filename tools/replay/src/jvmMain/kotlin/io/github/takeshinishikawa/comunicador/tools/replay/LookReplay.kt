@@ -3,7 +3,6 @@ package io.github.takeshinishikawa.comunicador.tools.replay
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.gaze.GridCalibrationCollector
 import io.github.takeshinishikawa.comunicador.gaze.GuidedBeep
-import io.github.takeshinishikawa.comunicador.gaze.HeadMotion
 import io.github.takeshinishikawa.comunicador.gaze.LookPrompt
 import io.github.takeshinishikawa.comunicador.gaze.LookTestOutput
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
@@ -26,9 +25,6 @@ internal enum class FrameUse(val label: String) {
     EYES_CLOSED("olho_fechado"),
     LOW_CONFIDENCE("baixa_confianca"),
 
-    /** Só com o celular na mão, que exige a posição da cabeça. */
-    NO_POSE("sem_posicao"),
-
     /** O olho ainda chegando ao alvo, ou o quadro que fecha o alvo. */
     SETTLING("assentando"),
     NOT_COLLECTING("fora_da_coleta"),
@@ -37,7 +33,7 @@ internal enum class FrameUse(val label: String) {
 
 /**
  * Refaz uma gravação do Teste do olhar: passa os eventos, na ordem e com o relógio gravado, por um [LookTestProtocol] novo, e
- * conta o que ele fez com cada quadro ([LookTestProtocol.collector], [LookTestProtocol.attemptMotion]), sem critério próprio.
+ * conta o que ele fez com cada quadro ([LookTestProtocol.collector]), sem critério próprio.
  */
 internal class LookReplay(private val recording: LookRecording) : LookTestOutput {
     /** Um quadro, com o que a tabela precisa além do que está no evento. */
@@ -58,7 +54,7 @@ internal class LookReplay(private val recording: LookRecording) : LookTestOutput
     private var now = 0L
     private val protocol = LookTestProtocol({ now }, this, recording.seed, recording.initialRotation)
     private var place: LookEvent.Place? = null
-    private var current: Any? = null
+    private var current: GridCalibrationCollector? = null
     private var collections = 0
 
     val uses = LinkedHashMap<LookTestProtocol.Step, IntArray>()
@@ -106,13 +102,9 @@ internal class LookReplay(private val recording: LookRecording) : LookTestOutput
         val wasCollecting = protocol.collecting
         val targets = protocol.collector
         val before = targets?.let(::counts)
-        val motion = protocol.attemptMotion
-        val asked = protocol.place
-        val motionBefore = motion?.let { it.accepted to it.rejected }
         protocol.onFrame(f)
         // O quadro pode acabar a coleta que o recebeu (some do roteiro) ou abrir a próxima e já entrar nela.
         val c = targets ?: protocol.collector
-        val m = protocol.attemptMotion?.takeIf { it !== motion } ?: motion
         var use = FrameUse.NOT_COLLECTING
         var index = -1
         var attempt = -1
@@ -127,35 +119,10 @@ internal class LookReplay(private val recording: LookRecording) : LookTestOutput
             }
             index = b.index
             attempt = b.attempt
-            enter(c)
-        } else if (m != null) {
-            val (accepted, rejected) = motionBefore?.takeIf { m === motion } ?: (0 to 0)
-            if (m.accepted > accepted) use = FrameUse.ACCEPTED
-            if (m.rejected > rejected) use = handRejection(f)
-            if (use != FrameUse.NOT_COLLECTING) { // cada posição medida é uma coleta; refeita, vale a última
-                index = asked?.ordinal ?: 0
-                attempt = 1
-                enter(m)
-            }
+            if (c !== current) collections++
+            current = c
         }
         emit(Row(e, e.moment, f, e.points, use, if (index < 0) -1 else collections, index, attempt, protocol.screen, place), onRow)
-    }
-
-    private fun enter(collection: Any) {
-        if (collection !== current) collections++
-        current = collection
-    }
-
-    /** [HeadMotion] recusou e não diz por quê: por eliminação, sem repetir limite nenhum (o que sobra é o olho fechado). */
-    private fun handRejection(f: FaceFeatures): FrameUse {
-        val iris = f.irisLeftX + f.irisLeftY + f.irisRightX + f.irisRightY
-        val pose = f.headYaw + f.headPitch + f.faceX + f.faceY
-        return when {
-            !f.facePresent -> FrameUse.NO_FACE
-            f.qualityFlags.bits and HeadMotion.Config().rejectFlags.bits != 0 || !iris.isFinite() -> FrameUse.LOW_CONFIDENCE
-            !pose.isFinite() -> FrameUse.NO_POSE
-            else -> FrameUse.EYES_CLOSED
-        }
     }
 
     private fun emit(row: Row, onRow: (Row) -> Unit) {
@@ -186,7 +153,7 @@ internal class LookCsv(private val out: Appendable, private val meshIndices: Lis
             listOf(
                 r.event.t, f?.tsNanos ?: p?.tsNanos, p?.arrivedNanos, r.moment.step.name, r.collection.orNull(), r.targetIndex.orNull(),
                 r.attempt.orNull(), target?.let { s?.xCm(it.xFrac) }, target?.let { s?.yCm(it.yFrac) }, r.moment.arrow?.name,
-                r.moment.place?.name, r.moment.place?.let { if (r.moment.inPlace) 1 else 0 }, r.moment.spoken?.name,
+                r.moment.inPlace?.let { if (it) 1 else 0 }, r.moment.spoken?.name,
                 s?.widthCm, s?.heightCm, place?.let { s?.let { g -> cm(it.leftPx, g.xdpi) } }, place?.let { s?.let { g -> cm(it.topPx, g.ydpi) } },
                 place?.let { s?.let { g -> cm(it.displayWidthPx, g.xdpi) } }, place?.let { s?.let { g -> cm(it.displayHeightPx, g.ydpi) } },
                 r.use.label, if (r.use == FrameUse.ACCEPTED) 1 else 0, if (f == null) 0 else 1,
@@ -212,7 +179,7 @@ internal class LookCsv(private val out: Appendable, private val meshIndices: Lis
     private companion object {
         val FIXED = listOf(
             "t_ns", "quadro_ns", "chegada_ns", "etapa", "coleta", "alvo", "tentativa", "alvo_x_cm", "alvo_y_cm", "seta",
-            "posicao", "no_lugar", "fala",
+            "no_lugar", "fala",
             "area_larg_cm", "area_alt_cm", "area_esq_cm", "area_topo_cm", "tela_larg_cm", "tela_alt_cm",
             "uso", "aceito", "entregue", "rosto", "blendshapes", "qualidade",
         )

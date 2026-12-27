@@ -107,24 +107,24 @@ teste guiado; **Continuar** depois de um movimento pede o movimento de novo e re
 da 1ª medida: volte à posição de antes e a etapa é repetida; em 60 s sem voltar, acaba com as etapas prontas. **Uma sessão de uma pessoa não decide o ganho nem o limite.**
 
 ## Teste do olhar (botão Teste do olhar, TK-228)
-Em **retrato**, tudo por voz, **~3 min e meio**. Mede se dá para saber o ponto da tela, e não só a direção. Uma pessoa sozinha faz.
-Celular em pé num suporte, a ~40 cm, com um palmo livre **à direita** dele. No lugar do teste da grade.
+Em **retrato**, tudo por voz, **~3 min**. Mede se dá para saber o ponto da tela, e não só a direção. Uma pessoa sozinha faz.
+Celular em pé num suporte **firme**, na altura dos olhos, a ~40 cm, com um palmo livre **à direita** dele. No lugar do teste da grade.
 
 | Etapa | O que fazer | Toque na tela |
 | :--- | :--- | :--- |
-| 9 pontos e 24 alvos | só **olhar** cada ponto que acender; cabeça parada | pausa |
-| Celular na mão | **pegar** o celular pelas laterais e **deslizar**, sem girar, para onde a voz disser (meio, direita, esquerda, em cima, embaixo). Bipe mais rápido = mais perto. Em "Pare aí", parar e olhar o ponto do meio até o bipe | não pausa |
-| Devolver | pôr no suporte **meio palmo à direita**, com o mesmo bipe; soltar quando a voz mandar (até 30 s) | não pausa |
+| Começo | se a voz disser que o celular está baixo, alto, de lado ou torto, arrumar (até 8 s; segue assim mesmo) | não pausa enquanto espera |
+| 9 pontos e 24 alvos | só **olhar** cada ponto que acender; cabeça parada. "Saiu da posição da calibração": voltar o celular ou a cabeça para o lugar (até 10 s) | pausa, menos nessa espera |
+| Levar o celular | **deslizar** o celular com o suporte **meio palmo à direita**, sem girar. Bipe mais rápido = mais perto. Soltar quando a voz mandar e esperar parado (até 30 s) | não pausa |
 | 12 alvos | só **olhar** cada ponto | pausa |
-| Setas (3 rodadas de ponto do meio + 8) | olhar **para fora do celular**, para onde a seta aponta; no ponto, olhar o ponto | pausa |
+| Direções (3 rodadas de meio + 8) | **ouvir** o lado e olhar **para fora do celular**, para ele, até a voz dizer o próximo; "Meio": o meio da tela. Não precisa ver a seta | pausa |
 
 O gesto ou botão **voltar** e sair do app pausam sempre. **Continuar** refaz só a etapa interrompida (nos 9 pontos ou nos 24 alvos,
-volta aos 9 pontos). Girou o celular: a voz avisa; volte para em pé. Cada posição espera até 25 s; não achou, a voz segue para a próxima, e com duas perdidas pula a parte. **Sair**
-na pausa com os 24 alvos prontos mostra o que houver.
+volta aos 9 pontos). Girou o celular: a voz avisa; volte para em pé. **Sair** na pausa com os 24
+alvos prontos mostra o que houver.
 
 **Começar gravando ou sem gravar:** o teste é o mesmo. Gravando, o Lab guarda 44 pontos dos olhos, íris e narinas e a posição da cabeça, sem
 foto, para refazer as contas no computador sem outra sessão. **Só para o responsável pelo projeto testar em si mesmo; não grave outra pessoa.**
-1. No fim, espere aparecer **Gravação guardada** (uns segundos) e só então saia ou toque em **Compartilhar**. São uns 3,5 MB por execução.
+1. No fim, espere aparecer **Gravação guardada** (uns segundos) e só então saia ou toque em **Compartilhar**. São uns 3 MB por execução.
 2. O arquivo fica só no celular até você compartilhar. As gravações guardadas aparecem na tela inicial do teste.
 3. Depois de enviar, **Apagar gravações** tira tudo do Lab, mas não o que já foi compartilhado. Desinstalar o Lab também apaga: compartilhe antes
    de instalar outra versão.
@@ -132,9 +132,12 @@ foto, para refazer as contas no computador sem outra sessão. **Só para o respo
 **Faça duas execuções, sem fechar o Lab:** as 8 direções somam a execução anterior com a atual (nunca mais de duas). **Zerar soma**, na
 tela inicial do teste, ou fechar o Lab recomeça.
 
+**"Esta execução NÃO vale"** na primeira linha: o celular ou a cabeça ficou mais de 1 s fora da posição da calibração durante os 24
+alvos. Refaça; ela também não soma nas 8 direções.
+
 **O que fotografar:** o resumo inteiro, em 1 ou 2 fotos. Na ordem: vereditos (verde passou, vermelho não passou, amarelo não medido e
-por quê), erro dos 6 modelos, números por eixo, cabeça, acertos por direção, incidentes e régua. Os números 1, 2 e 3 são os das mudanças
-do estudo: efeito da cabeça, 8 direções e recentrar.
+por quê), erro dos 3 modelos, números por eixo, cabeça, acertos por direção, **posição por etapa** (altura, lado e distância), incidentes
+e régua. Os números 2 e 3 são os das mudanças do estudo: 8 direções e recentrar (a 1, efeito da cabeça, saiu em 27/12/2026).
 - **Régua:** meça o quadrado do fim com uma régua. Deve ter **4,0 cm** de lado; se não tiver, anote a medida (os cm vêm de
   `xdpi`/`ydpi` do aparelho, que podem estar errados; atenção a Samsung com resolução reduzida, como o Note10+ em FHD+).
 - Os critérios foram escritos antes ([`gaze_notas.md`](gaze_notas.md), `LookCriteria`) e não mudam depois do resultado. **8 direções

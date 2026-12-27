@@ -7,7 +7,6 @@ import io.github.takeshinishikawa.comunicador.gaze.LookPrompt
 import io.github.takeshinishikawa.comunicador.gaze.LookSummary
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
 import io.github.takeshinishikawa.comunicador.gaze.LookTestResult
-import io.github.takeshinishikawa.comunicador.gaze.PhonePlace
 import io.github.takeshinishikawa.comunicador.gaze.ScreenGeometry
 
 // Gravação do Teste do olhar (TK-230), só do Lab: exceção de privacidade aprovada pelo dono para ele mesmo (AGENTS.md §1).
@@ -33,14 +32,13 @@ internal data class LookMoment(
     val target: GridTarget?,
     val arrow: EightWay?,
     val collecting: Boolean,
-    /** Onde o celular tinha de ficar e se estava lá ([LookTestProtocol.inPlace], pelo quadro anterior). */
-    val place: PhonePlace?,
-    val inPlace: Boolean,
+    /** Se o celular estava no novo lugar ([LookTestProtocol.inPlace], pelo quadro anterior); `null` = nenhum lugar pedido. */
+    val inPlace: Boolean?,
     /** A fala em curso. */
     val spoken: LookPrompt?,
 ) {
     companion object {
-        fun of(p: LookTestProtocol) = LookMoment(p.step, p.displayTarget, p.displayArrow, p.collecting, p.place, p.inPlace, p.spoken)
+        fun of(p: LookTestProtocol) = LookMoment(p.step, p.displayTarget, p.displayArrow, p.collecting, p.inPlace, p.spoken)
     }
 }
 
@@ -95,6 +93,7 @@ internal class LookRecording(
 
 /** O resumo **desta** execução em texto (na tela, as 8 direções podem vir somadas com a anterior). */
 internal fun lookSummaryLines(r: LookTestResult): List<String> = buildList {
+    LookSummary.invalid(r)?.let(::add)
     val look = r.look
     if (look == null) {
         add("SEM MEDIDA")
@@ -108,6 +107,7 @@ internal fun lookSummaryLines(r: LookTestResult): List<String> = buildList {
         LookSummary.compass(s).forEach { add(it.joinToString("  ")) }
         add(LookSummary.eightWayNote(s))
     }
+    addAll(LookSummary.positionLines(r))
     addAll(LookSummary.incidents(r))
     add("duração ${r.durationMillis} ms")
 }

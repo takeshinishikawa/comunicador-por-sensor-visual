@@ -6,7 +6,6 @@ import io.github.takeshinishikawa.comunicador.gaze.EightWay
 import io.github.takeshinishikawa.comunicador.gaze.GridTarget
 import io.github.takeshinishikawa.comunicador.gaze.LookPrompt
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
-import io.github.takeshinishikawa.comunicador.gaze.PhonePlace
 import io.github.takeshinishikawa.comunicador.gaze.ScreenGeometry
 import io.github.takeshinishikawa.comunicador.lab.recording.Incomplete
 import io.github.takeshinishikawa.comunicador.lab.recording.LookEvent
@@ -94,6 +93,7 @@ internal object LookRecordingReader {
                 val magic = text.split(' ')
                 if (magic[0] != LookRecordingFormat.MAGIC) bad("não é uma gravação do Teste do olhar")
                 if (magic.getOrNull(1) == "1") throw LookRecordingException("versão 1 do arquivo, de antes do molde: o commit c04f4b6 a lê")
+                if (magic.getOrNull(1) == "2") throw LookRecordingException("versão 2 do arquivo, com a parte do celular na mão: o commit 9f79fca a lê")
                 if (magic.getOrNull(1) != "${LookRecordingFormat.VERSION}") {
                     throw LookRecordingException("versão ${magic.getOrNull(1)} do arquivo desconhecida: esta ferramenta lê a ${LookRecordingFormat.VERSION}")
                 }
@@ -156,7 +156,7 @@ internal object LookRecordingReader {
             val y = f.next()
             val target = if (x == LookRecordingFormat.NONE) null else GridTarget(x.toFloat(), y.toFloat())
             fun <T> optional(read: (String) -> T): T? = f.next().takeIf { it != LookRecordingFormat.NONE }?.let(read)
-            return LookMoment(step, target, optional(EightWay::valueOf), f.bit(), optional(PhonePlace::valueOf), f.bit(), optional(LookPrompt::valueOf))
+            return LookMoment(step, target, optional(EightWay::valueOf), f.bit(), optional(::bit), optional(LookPrompt::valueOf))
         }
 
         private fun frame(t: Long, f: Fields): LookEvent {
@@ -186,17 +186,19 @@ internal object LookRecordingReader {
             )
         }
 
+        private fun bit(text: String): Boolean = when (text) {
+            "0" -> false
+            "1" -> true
+            else -> bad("esperava 0 ou 1")
+        }
+
         private inner class Fields(private val all: List<String>) {
             private var i = 0
             fun next(): String = all[i++]
             fun long() = next().toLong()
             fun int() = next().toInt()
             fun float() = next().toFloat()
-            fun bit() = when (next()) {
-                "0" -> false
-                "1" -> true
-                else -> bad("esperava 0 ou 1")
-            }
+            fun bit() = bit(next())
 
             /** Quantidade e valores: nenhum ou exatamente [full]. */
             fun floats(full: Int): FloatArray {

@@ -100,14 +100,6 @@ class GridPointSample(
     /** `true` se todos os sinais da [variant] estão disponíveis. */
     fun hasVariant(variant: SignalVariant): Boolean = GridSignals.indicesFor(variant).none { values[it].isNaN() }
 
-    /** O mesmo ponto com a íris trocada ([HeadEffect]). */
-    internal fun withIris(h: Float, v: Float): GridPointSample {
-        val medians = values.copyOf()
-        medians[GridSignals.H_IRIS] = h
-        medians[GridSignals.V_IRIS] = v
-        return GridPointSample(target, medians, samples, pose, openness, blink, irisMadH, irisMadV)
-    }
-
     override fun toString(): String = "GridPointSample($target, ${values.contentToString()}, n=$samples)"
 }
 

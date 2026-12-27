@@ -31,7 +31,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -76,7 +75,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-/** O guia do celular na mão; muda a cada quadro, e por isso só o desenho o lê. [arrow] = para onde anda o **celular**. */
+/** O guia de quem leva o celular; muda a cada quadro, e por isso só o desenho o lê. [arrow] = para onde anda o **celular**. */
 internal data class LookGuideUi(val mold: FaceOval, val outline: FaceOval?, val arrow: PhoneSide?, val fits: Boolean)
 
 /** Estado do teste do olhar para a tela; só muda de um alvo ou etapa para o outro, nunca por quadro. */
@@ -242,9 +241,7 @@ internal class LookSession(
         if (outcome == null) p.result?.let { r ->
             stopPoints()
             save = p.recording?.let { LookRecordings.save(context, it) }
-            val screen = r.screen
-            val own = r.eightWay
-            outcome = LookOutcome(r, if (screen != null && own != null) runs.add(screen, own) else own, snapshot())
+            outcome = LookOutcome(r, runs.add(r), snapshot())
         }
         guide = p.guide?.let { LookGuideUi(FaceOval.mold(it.target), FaceOval.outline(it), p.phoneArrow, it.fits) }
         ui = LookUi(
@@ -260,9 +257,9 @@ internal class LookSession(
 }
 
 /**
- * Tela do teste do olhar. Durante o teste: fundo neutro, um alvo por vez (ou o molde, com o celular na mão), barra fina de progresso e
- * nenhum texto a ler; **tocar
- * em qualquer lugar pausa** (um botão cobriria um alvo), menos com a mão no celular. [onExit] volta para a tela ao vivo.
+ * Tela do teste do olhar. Durante o teste: fundo neutro, um alvo por vez (ou o molde, ao levar o celular), barra fina de progresso e
+ * nenhum texto a ler; **tocar em qualquer lugar pausa** (um botão cobriria um alvo), menos quando a voz pede para mexer no
+ * celular. [onExit] volta para a tela ao vivo.
  */
 @Composable
 internal fun LookTestScreen(session: LookSession, specs: DeviceSpecs, onExit: () -> Unit) {
@@ -320,9 +317,8 @@ internal fun LookTestScreen(session: LookSession, specs: DeviceSpecs, onExit: ()
 
 private fun restartHint(stage: LookTestProtocol.Stage): String = when (stage) {
     LookTestProtocol.Stage.CALIBRATION -> "Continuar volta aos 9 pontos: a cabeça pode ter saído do lugar."
-    LookTestProtocol.Stage.HAND -> "Continuar refaz só a parte com o celular na mão, desde o começo dela."
-    LookTestProtocol.Stage.RETURN -> "Continuar pede de novo para devolver o celular ao suporte."
-    LookTestProtocol.Stage.MOVED -> "Celular no suporte, meio palmo à direita. Continuar refaz os 12 pontos; fora do lugar, a voz e o bipe guiam antes."
+    LookTestProtocol.Stage.MOVE_PHONE -> "Continuar pede de novo para levar o celular meio palmo à direita."
+    LookTestProtocol.Stage.MOVED -> "Celular meio palmo à direita. Continuar refaz os 12 pontos; fora do lugar, a voz e o bipe guiam antes."
     LookTestProtocol.Stage.ARROWS -> "Continuar refaz só as setas."
 }
 
@@ -330,7 +326,6 @@ private fun restartHint(stage: LookTestProtocol.Stage): String = when (stage) {
 private fun LookStage(ui: LookUi, guide: () -> LookGuideUi?) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.align(Alignment.TopStart).fillMaxWidth(ui.progress.coerceIn(0f, 1f)).height(3.dp).background(Color(0xFF4A4D52)))
-        if (ui.step == LookTestProtocol.Step.HAND_ASK) Canvas(Modifier.fillMaxSize()) { drawHowToHold() }
         Canvas(Modifier.fillMaxSize()) { guide()?.let { drawGuide(it) } }
         val t = ui.target
         val arrow = ui.arrow
@@ -378,22 +373,6 @@ private fun PhoneSide.toOffset(distance: Float): Offset = when (this) {
     PhoneSide.LEFT -> Offset(-distance, 0f)
 }
 
-/** Enquanto a voz explica: o celular, uma mão em cada lateral e as 4 direções. */
-private fun DrawScope.drawHowToHold() {
-    val unit = size.minDimension
-    val phone = Size(unit * 0.26f, unit * 0.52f)
-    val corner = Offset(center.x - phone.width / 2, center.y - phone.height / 2)
-    drawRoundRect(Color.White, corner, phone, CornerRadius(unit * 0.03f), style = Stroke(4.dp.toPx()))
-    val hand = Size(unit * 0.09f, unit * 0.24f)
-    for (x in listOf(corner.x - hand.width * 0.7f, corner.x + phone.width - hand.width * 0.3f)) {
-        drawRoundRect(Color(0xFFFFCC80), Offset(x, center.y - hand.height / 2), hand, CornerRadius(hand.width / 2))
-    }
-    for (side in PhoneSide.entries) {
-        val away = if (side == PhoneSide.UP || side == PhoneSide.DOWN) phone.height / 2 + unit * 0.09f else phone.width / 2 + unit * 0.16f
-        drawArrow(center + side.toOffset(away), unit * 0.04f, side.clockwiseDegrees, Color(0xFFFFD54F))
-    }
-}
-
 /** Molde tracejado, contorno do rosto e seta do celular; tudo verde ao encaixar. Os lugares saem de [FaceOval]. */
 private fun DrawScope.drawGuide(g: LookGuideUi) {
     val unit = size.minDimension
@@ -418,10 +397,10 @@ private fun LookStartPanel(session: LookSession, onExit: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Label("Teste do olhar", size = 22, bold = true)
-        Label("Tudo é por voz, uns 3 minutos e meio. Aumente o volume e ponha o celular em pé num suporte, com um palmo livre à direita dele.")
+        Label("Tudo é por voz, uns 3 minutos. Aumente o volume e ponha o celular em pé num suporte firme, na altura dos olhos, com um palmo livre à direita dele.")
         Label(
-            "No meio, você tira o celular do suporte e o desliza com a mão até onde a voz pedir: quanto mais rápido o bipe, mais perto. " +
-                "Sem pressa: ele espera. Nessa parte tocar na tela não pausa; nas outras, pausa. Voltar pausa sempre.",
+            "No meio, você leva o celular com o suporte meio palmo para a direita: quanto mais rápido o bipe, mais perto. " +
+                "Nessa parte tocar na tela não pausa; nas outras, pausa. Voltar pausa sempre. Nas setas, a voz diz o lado: não precisa olhar a tela.",
         )
         Label("No fim, fotografe a tela de resultados.")
         if (session.hasPrevious) {
@@ -463,11 +442,17 @@ private fun LookSummaryPanel(o: LookOutcome, save: LookSave?, rate: GuideRate, s
         Mono("versão ${BuildConfig.VERSION_NAME}  durou ${r.durationMillis / 1000} s  fps ${fmt(o.perf.fps, 1)}  voz ${rate.label}")
         Mono("${specs.manufacturer} ${specs.model}  modo ${o.perf.mode}")
         Mono(o.perf.resolution)
+        LookSummary.invalid(r)?.let { Label(it, bold = true, color = BAD) }
         val look = r.look
         if (look == null) {
             Label("SEM MEDIDA: a calibração falhou ou o teste acabou antes", bold = true, color = BAD)
         } else {
             LookNumbers(look, o.eightWay)
+        }
+        val positions = LookSummary.positionLines(r)
+        if (positions.isNotEmpty()) {
+            Section("Posição por etapa")
+            positions.forEach { Mono(it) }
         }
         val incidents = LookSummary.incidents(r)
         if (incidents.isNotEmpty()) {

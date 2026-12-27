@@ -6,27 +6,19 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sqrt
 
-/**
- * Modelos comparados pelo teste do olhar, sobre as **mesmas amostras**, e contra quem cada um é medido ([reference]): o mesmo
- * modelo sem a mudança.
- */
-enum class LookModel(val reference: LookModel?) {
+/** Modelos comparados pelo teste do olhar, sobre as **mesmas amostras**; os outros se medem contra [TODAY]. */
+enum class LookModel {
     /** [GridRegression] só íris nos 9 pontos, como sempre foi. */
-    TODAY(null),
-
-    /** Mudança 1: [HeadEffect]. */
-    HEAD(TODAY),
+    TODAY,
 
     /** Mudança 3: recentrar com uma fixação, só com mudança de pose percebida. */
-    RECENTER(TODAY),
-    HEAD_RECENTER(HEAD),
-    HOMOGRAPHY(TODAY),
-    HOMOGRAPHY_HEAD(HEAD),
+    RECENTER,
+    HOMOGRAPHY,
 }
 
 /**
- * Um modelo contra a referência nos [targets] alvos que **os dois** mediram. [differenceCm] = média de (erro do modelo − erro da
- * referência), < 0 = melhorou; [standardErrorCm] = erro padrão pareado (ao recentrar é aproximado: os pares dividem fixações).
+ * Um modelo contra [LookModel.TODAY] nos [targets] alvos que **os dois** mediram. [differenceCm] = média de (erro do modelo − erro do de
+ * hoje), < 0 = melhorou; [standardErrorCm] = erro padrão pareado (ao recentrar é aproximado: os pares dividem fixações).
  */
 data class PairedDifference(
     val targets: Int,
@@ -36,7 +28,7 @@ data class PairedDifference(
     val standardErrorCm: Float,
 )
 
-/** Erro de um modelo numa etapa; sem o modelo, [measured] = 0 e erro `NaN`. [versus] `null` = é a referência ou nada em comum. */
+/** Erro de um modelo numa etapa; sem o modelo, [measured] = 0 e erro `NaN`. [versus] `null` = é o de hoje ou nada em comum. */
 data class StageScore(val planned: Int, val measured: Int, val meanErrorCm: Float, val versus: PairedDifference?)
 
 /**
@@ -50,7 +42,7 @@ data class ScreenReading(val horizontal: AxisReading, val vertical: AxisReading)
 /** Alvos da grade 2×3 certos com "vale a área mais próxima"; o alvo não medido não é acerto. */
 data class AreaScore(val planned: Int, val measured: Int, val hits: Int)
 
-/** [stillReading]/[movedReading] só em [LookModel.TODAY] e [LookModel.HEAD]; [areas] `null` nos que recentram (parados, dão o mesmo). */
+/** [stillReading]/[movedReading] só em [LookModel.TODAY]; [areas] `null` no que recentra (parado, dá o mesmo). */
 data class ModelScore(
     val still: StageScore,
     val moved: StageScore,
@@ -71,32 +63,10 @@ data class HeadChange(val horizontalDegrees: Float, val verticalDegrees: Float, 
     }
 }
 
-/**
- * O que a etapa do celular andando mostrou. [measured] `false` = a mudança 1 fica "não medida": faltou tempo aceito ou
- * movimento, ou a pose de algum dos 9 pontos.
- */
-data class HeadEffectReport(
-    val measured: Boolean,
-    val frames: Int,
-    val acceptedMillis: Long,
-    /** Tempo aceito que a etapa exigia ([HeadMotion.Config.minMillis]). */
-    val requiredMillis: Long,
-    val horizontalSpanDegrees: Float,
-    val verticalSpanDegrees: Float,
-    /**
-     * Efeito da cabeça ÷ efeito do olhar na íris, por radiano, com sinal. Plausível: negativo, perto de −0,6 ([HeadEffect]).
-     * Positivo ou bem maior que 1 em módulo é sinal de medida ruim. `NaN` se não medido.
-     */
-    val horizontalRatio: Float,
-    val verticalRatio: Float,
-    val whileMoving: MovingError?,
-)
-
 /** Resultado do teste do olhar: só agregados, imutável. */
 data class LookResult(
     /** Todos os [LookModel], inclusive os não medidos. */
     val models: Map<LookModel, ModelScore>,
-    val head: HeadEffectReport,
     /** Parado, recentrando mesmo sem mudança percebida (informação): o que custa uma fixação torta. */
     val alwaysRecenterStill: StageScore,
     /** Íris por cm da tela nos 9 pontos, com sinal (y para baixo); `NaN` sem calibração. */
@@ -115,6 +85,55 @@ data class LookResult(
     val verdicts: Map<LookChange, Verdict> get() = LookCriteria.judge(this)
 }
 
+/** Ângulo da cabeça em relação à direção da câmera (`H − K`, [PoseCompensation.headFromCamera]) nos dois eixos, em radianos. */
+internal class HeadAngles(val horizontal: Float, val vertical: Float) {
+    companion object {
+        fun of(pose: NeutralPose?): HeadAngles? = pose?.takeIf { it.isUsable }?.let {
+            HeadAngles(PoseCompensation.headFromCamera(it.headYaw, it.faceX), PoseCompensation.headFromCamera(it.headPitch, it.faceY))
+        }
+
+        /** Mediana por eixo dos pontos com pose; `null` se nenhum tiver. */
+        fun medianOf(samples: List<GridPointSample>): HeadAngles? {
+            val all = samples.mapNotNull { of(it.pose) }
+            if (all.isEmpty()) return null
+            return HeadAngles(
+                medianOf(FloatArray(all.size) { all[it].horizontal }),
+                medianOf(FloatArray(all.size) { all[it].vertical }),
+            )
+        }
+    }
+}
+
+/** Reta por mínimos quadrados; [spread] = desvio padrão do que sobra dela (n − 2; `NaN` com menos de 3 pontos). */
+internal class LineFit private constructor(val slope: Double, val spread: Double) {
+    companion object {
+        /** `null` se [x] não varia. */
+        inline fun of(n: Int, x: (Int) -> Double, y: (Int) -> Double): LineFit? {
+            var mx = 0.0
+            var my = 0.0
+            for (i in 0 until n) {
+                mx += x(i) / n
+                my += y(i) / n
+            }
+            var xx = 0.0
+            var xy = 0.0
+            var yy = 0.0
+            for (i in 0 until n) {
+                val dx = x(i) - mx
+                val dy = y(i) - my
+                xx += dx * dx
+                xy += dx * dy
+                yy += dy * dy
+            }
+            if (!(xx > 1e-12)) return null
+            val slope = xy / xx
+            return make(slope, if (n < 3) Double.NaN else sqrt((yy - slope * xy).coerceAtLeast(0.0) / (n - 2)))
+        }
+
+        fun make(slope: Double, spread: Double) = LineFit(slope, spread)
+    }
+}
+
 /**
  * A conta do teste do olhar (TK-227), feita uma vez no fim sobre medianas por alvo em RAM. Simulação só mostra que a conta fecha;
  * quem decide é o aparelho.
@@ -131,16 +150,13 @@ object LookTrial {
      * @param calibration os 9 pontos ([GridLayouts.ninePoints]).
      * @param still alvos medidos com o celular parado: 12 células da 3×4 + 6 centros de [AREAS] duas vezes.
      * @param moved alvos medidos depois de mexer.
-     * @param motion quadros do celular andando, olhando [fixedPoint]; `null` = etapa não feita.
      */
     fun evaluate(
         screen: ScreenGeometry,
         calibration: List<GridPointSample>,
         still: List<GridPointSample>,
         moved: List<GridPointSample>,
-        motion: HeadMotion?,
-        fixedPoint: GridTarget = GridTarget(0.5f, 0.5f),
-    ): LookResult = Evaluation(screen, calibration, still, moved, motion, fixedPoint).result()
+    ): LookResult = Evaluation(screen, calibration, still, moved).result()
 
     private class Miss(val x: Double, val y: Double)
 
@@ -149,33 +165,14 @@ object LookTrial {
         private val calibration: List<GridPointSample>,
         private val still: List<GridPointSample>,
         private val moved: List<GridPointSample>,
-        private val motion: HeadMotion?,
-        private val fixedPoint: GridTarget,
     ) {
-        private val neutral = HeadAngles.medianOf(calibration)
-
-        /** `null` também se algum dos 9 pontos não puder ser corrigido: sem eles não há modelo com a mudança 1. */
-        private val effect = motion?.effect()?.takeIf { neutral != null && corrected(calibration, it) != null }
         private val toStill = change(calibration, still)
         private val toMoved = change(calibration, moved)
 
-        /** Leitor de medianas já corrigidas por [e] (ou não, se `null`). `null` se algum dos 9 pontos não puder ser corrigido. */
-        private fun regression(e: HeadEffect?): ((GridPointSample) -> ScreenPoint?)? =
-            corrected(calibration, e)?.let { GridRegression.fit(it, screen, SignalVariant.IRIS_ONLY) }?.let { m -> { s -> m.predict(s) } }
-
-        private fun homography(e: HeadEffect?): ((GridPointSample) -> ScreenPoint?)? =
-            corrected(calibration, e)?.let { Homography.fit(it, screen) }
-                ?.let { m -> { s -> m.predict(s.median(GridSignals.H_IRIS), s.median(GridSignals.V_IRIS)) } }
-
-        private fun corrected(samples: List<GridPointSample>, e: HeadEffect?): List<GridPointSample>? =
-            if (e == null) samples else samples.map { e.correct(it, neutral!!) ?: return null }
-
         /** Previsto − alvo por amostra; `null` = não medido. */
-        private fun misses(samples: List<GridPointSample>, e: HeadEffect?, read: ((GridPointSample) -> ScreenPoint?)?): List<Miss?> =
-            samples.map { s ->
-                val p = read?.invoke((if (e == null) s else e.correct(s, neutral!!)) ?: return@map null)
-                p?.let { Miss(it.xCm.toDouble() - screen.xCm(s.target.xFrac), it.yCm.toDouble() - screen.yCm(s.target.yFrac)) }
-            }
+        private fun misses(samples: List<GridPointSample>, read: (GridPointSample) -> ScreenPoint?): List<Miss?> = samples.map { s ->
+            read(s)?.let { Miss(it.xCm.toDouble() - screen.xCm(s.target.xFrac), it.yCm.toDouble() - screen.yCm(s.target.yFrac)) }
+        }
 
         /** Cada alvo recentrado por cada um dos outros; o erro dele é a média. */
         private fun recentered(all: List<Miss?>): DoubleArray = DoubleArray(all.size) { i ->
@@ -193,27 +190,24 @@ object LookTrial {
         }
 
         fun result(): LookResult {
-            val readers = mapOf(
-                LookModel.TODAY to (null to regression(null)),
-                LookModel.HOMOGRAPHY to (null to homography(null)),
-                LookModel.HEAD to (effect to effect?.let { regression(it) }),
-                LookModel.HOMOGRAPHY_HEAD to (effect to effect?.let { homography(it) }),
+            val regression = GridRegression.fit(calibration, screen, SignalVariant.IRIS_ONLY)
+            val homography = Homography.fit(calibration, screen)
+            val readers = mapOf<LookModel, (GridPointSample) -> ScreenPoint?>(
+                LookModel.TODAY to { s -> regression?.predict(s) },
+                LookModel.HOMOGRAPHY to { s -> homography?.predict(s.median(GridSignals.H_IRIS), s.median(GridSignals.V_IRIS)) },
             )
-            val stillMisses = readers.mapValues { (_, r) -> misses(still, r.first, r.second) }
-            val movedMisses = readers.mapValues { (_, r) -> misses(moved, r.first, r.second) }
+            val stillMisses = readers.mapValues { (_, read) -> misses(still, read) }
+            val movedMisses = readers.mapValues { (_, read) -> misses(moved, read) }
             fun errors(misses: Map<LookModel, List<Miss?>>, change: HeadChange?) = LookModel.entries.associateWith { m ->
-                when (m) {
-                    LookModel.RECENTER, LookModel.HEAD_RECENTER -> whenPerceived(misses.getValue(m.reference!!), change)
-                    else -> plain(misses.getValue(m))
-                }
+                if (m == LookModel.RECENTER) whenPerceived(misses.getValue(LookModel.TODAY), change) else plain(misses.getValue(m))
             }
             val stillErrors = errors(stillMisses, toStill)
             val movedErrors = errors(movedMisses, toMoved)
             val models = LookModel.entries.associateWith { m ->
-                val axes = m == LookModel.TODAY || m == LookModel.HEAD
+                val axes = m == LookModel.TODAY
                 ModelScore(
-                    still = score(stillErrors.getValue(m), m.reference?.let(stillErrors::getValue), STILL_TARGETS),
-                    moved = score(movedErrors.getValue(m), m.reference?.let(movedErrors::getValue), MOVED_TARGETS),
+                    still = score(stillErrors.getValue(m), if (axes) null else stillErrors[LookModel.TODAY], STILL_TARGETS),
+                    moved = score(movedErrors.getValue(m), if (axes) null else movedErrors[LookModel.TODAY], MOVED_TARGETS),
                     stillReading = if (axes) reading(still, stillMisses.getValue(m)) else null,
                     movedReading = if (axes) reading(moved, movedMisses.getValue(m)) else null,
                     areas = stillMisses[m]?.let(::areas),
@@ -223,7 +217,6 @@ object LookTrial {
             val perCmV = irisPerCm(GridSignals.V_IRIS) { screen.yCm(it.yFrac) }
             return LookResult(
                 models = models,
-                head = headReport(perCmH, -perCmV), // y da tela é para baixo; o da íris e o da cabeça, para cima
                 alwaysRecenterStill = score(recentered(stillMisses.getValue(LookModel.TODAY)), stillErrors[LookModel.TODAY], STILL_TARGETS),
                 irisPerCmHorizontal = perCmH,
                 irisPerCmVertical = perCmV,
@@ -290,22 +283,6 @@ object LookTrial {
         private fun tremor(perCm: Float, mad: (GridPointSample) -> Float): Float {
             val all = (calibration + still).map(mad).filter { it.isFinite() }
             return if (all.isEmpty() || perCm == 0f) Float.NaN else medianOf(all.toFloatArray()) * SIGMA_PER_MAD / abs(perCm)
-        }
-
-        private fun headReport(perCmRight: Float, perCmUp: Float): HeadEffectReport {
-            val distance = distance(calibration)
-            return HeadEffectReport(
-                measured = effect != null,
-                frames = motion?.accepted ?: 0,
-                acceptedMillis = motion?.acceptedMillis ?: 0L,
-                requiredMillis = motion?.minMillis ?: 0L,
-                horizontalSpanDegrees = motion?.horizontalSpanDegrees ?: 0f,
-                verticalSpanDegrees = motion?.verticalSpanDegrees ?: 0f,
-                // Perto do centro, 1 rad de olhar anda ~distância cm na tela.
-                horizontalRatio = if (effect == null) Float.NaN else effect.horizontalPerRadian / (perCmRight * distance),
-                verticalRatio = if (effect == null) Float.NaN else effect.verticalPerRadian / (perCmUp * distance),
-                whileMoving = if (effect == null) null else motion?.errorWhileMoving(fixedPoint, screen, neutral!!, ::regression),
-            )
         }
 
         private fun distance(samples: List<GridPointSample>): Float =

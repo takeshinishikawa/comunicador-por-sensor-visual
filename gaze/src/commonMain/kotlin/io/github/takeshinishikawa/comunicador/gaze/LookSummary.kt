@@ -22,6 +22,12 @@ class EightWayRuns {
         return if (previous == null) score else previous + score
     }
 
+    /** As 8 direções desta execução, somadas; a que não vale ([LookTestResult.leftPlace]) sai sozinha e também não é guardada. */
+    fun add(r: LookTestResult): EightWayScore? {
+        val screen = r.screen ?: return r.eightWay
+        return r.eightWay?.let { if (r.leftPlace) it else add(screen, it) }
+    }
+
     fun clear() {
         last = null
     }
@@ -32,22 +38,23 @@ data class VerdictLine(val title: String, val detail: String, val verdict: Verdi
 
 /** Textos do resumo do teste do olhar (PT-BR, vírgula decimal). Só formata: a decisão é de [LookCriteria]. */
 object LookSummary {
-    /** Os seis vereditos. A numeração é a das mudanças do estudo (1 cabeça, 2 oito direções, 3 recentrar). */
+    /** Primeira linha do resumo quando a execução não vale; `null` = vale. */
+    fun invalid(r: LookTestResult): String? =
+        if (r.leftPlace) "Esta execução NÃO vale: o celular ou a cabeça saiu da posição da calibração nos 24 alvos" else null
+
+    /** Os quatro vereditos. A numeração é a das mudanças do estudo (2 oito direções, 3 recentrar); a 1, efeito da cabeça, saiu em 27/12/2026. */
     fun verdicts(look: LookResult, eightWay: EightWayScore?): List<VerdictLine> {
         val verdicts = look.verdicts
         fun compared(name: String, change: LookChange, model: LookModel): VerdictLine {
             val v = verdicts.getValue(change)
             val retry = if (v == Verdict.SMALL_MOVEMENT) ". Refaça afastando mais o celular para o lado" else ""
-            val bar = if (model == LookModel.HEAD) ". ${movingPart(look)}" else ""
-            return line(name, v, if (v == Verdict.NOT_MEASURED) whyNot(look, model) else numbers(look.models.getValue(model)) + bar + retry)
+            return line(name, v, if (v == Verdict.NOT_MEASURED) whyNot(look, model) else numbers(look.models.getValue(model)) + retry)
         }
         val areas = checkNotNull(look.models.getValue(LookModel.TODAY).areas)
         val areasVerdict = verdicts.getValue(LookChange.AREAS_2X3)
         return listOf(
-            compared("1. Efeito da cabeça", LookChange.HEAD, LookModel.HEAD),
             compared("3. Recentrar com 1 olhar", LookChange.RECENTER, LookModel.RECENTER),
             compared("Homografia", LookChange.HOMOGRAPHY, LookModel.HOMOGRAPHY),
-            compared("Homografia com a 1", LookChange.HOMOGRAPHY_HEAD, LookModel.HOMOGRAPHY_HEAD),
             eightWayLine(eightWay),
             line(
                 "Grade 2×3", areasVerdict,
@@ -65,16 +72,6 @@ object LookSummary {
         Verdict.SMALL_MOVEMENT -> "NÃO MEDIDO (movimento pequeno)"
     }
 
-    /**
-     * Critério de saída da parte de mover o celular, escrito antes do reteste (27/12/2026): a mudança 1, sozinha ou com a 3, tem de
-     * errar isto menos que só recentrar, nas duas execuções. Não muda nenhum veredito.
-     */
-    private const val MOVING_PART_GAIN_CM = 0.2f
-
-    private fun movingPart(look: LookResult) =
-        "Só recentrar: mexeu ${number(look.models.getValue(LookModel.RECENTER).moved.meanErrorCm)} cm; mover o celular só fica no teste se a 1, " +
-            "sozinha ou com a 3 (a mesma nas duas execuções, com as 5 posições medidas), errar ${number(MOVING_PART_GAIN_CM)} cm menos que isso"
-
     private fun numbers(m: ModelScore): String {
         val moved = checkNotNull(m.moved.versus)
         val still = checkNotNull(m.still.versus)
@@ -84,11 +81,9 @@ object LookSummary {
 
     private fun whyNot(look: LookResult, model: LookModel): String {
         val m = look.models.getValue(model)
-        val needsHead = model == LookModel.HEAD || model == LookModel.HOMOGRAPHY_HEAD
         val today = look.models.getValue(LookModel.TODAY)
-        if (needsHead && !look.head.measured) return handProblem(look.head)
         if (today.moved.measured == 0) return "a parte depois de mexer não foi medida"
-        // Os alvos que valem são os que o modelo e a referência mediram.
+        // Os alvos que valem são os que o modelo e o de hoje mediram.
         val inStill = few(m.still.versus?.targets ?: 0, m.still.planned)
         val stage = if (inStill) "parados" else "depois de mexer"
         fun of(s: ModelScore) = if (inStill) s.still else s.moved
@@ -97,28 +92,10 @@ object LookSummary {
         // O de hoje só precisa da íris: se ele mediu, os olhos foram vistos e o que faltou foi outra coisa.
         if (few(seen, planned)) return lost(seen, planned, stage)
         val valid = "valeram ${of(m).versus?.targets ?: 0} de $planned alvos $stage"
-        val homography = model == LookModel.HOMOGRAPHY || model == LookModel.HOMOGRAPHY_HEAD
-        return if (homography && !few(of(look.models.getValue(model.reference!!)).measured, planned)) {
-            "a conta da homografia não fechou: $valid"
-        } else {
-            "faltou a posição da cabeça: $valid"
-        }
+        return if (model == LookModel.HOMOGRAPHY) "a conta da homografia não fechou: $valid" else "faltou a posição da cabeça: $valid"
     }
 
     private fun few(measured: Int, planned: Int) = measured < LookCriteria.MIN_MEASURED * planned
-
-    private fun handProblem(h: HeadEffectReport): String {
-        val config = HeadMotion.Config()
-        return when {
-            h.frames == 0 -> "a parte do celular na mão não foi medida"
-            h.acceptedMillis < h.requiredMillis ->
-                "faltaram posições com o celular na mão: ${seconds(h.acceptedMillis)} s medidos de ${seconds(h.requiredMillis)}"
-            h.frames < config.minFrames -> "sinal perdido com o celular na mão (${h.frames} quadros)"
-            h.horizontalSpanDegrees < config.minSpanDegrees || h.verticalSpanDegrees < config.minSpanDegrees ->
-                "o celular ficou quase no mesmo lugar, ou girou: variou ${span(h)}; precisa de ${number(config.minSpanDegrees, 0)}° nos dois"
-            else -> "faltou a posição da cabeça na calibração"
-        }
-    }
 
     private fun lost(measured: Int, planned: Int, stage: String) = "sinal perdido: $measured de $planned alvos $stage"
 
@@ -148,30 +125,34 @@ object LookSummary {
         } + "3 mesmo sem mexer: parado ${number(look.alwaysRecenterStill.meanErrorCm)} cm"
     }
 
-    /** Desvio, ganho e espalhamento por eixo (hoje e com a mudança 1), sinal por cm e tremor. */
+    /** Desvio, ganho e espalhamento por eixo (hoje), sinal por cm e tremor. */
     fun axisLines(look: LookResult): List<String> {
         fun axis(a: AxisReading) = "${signed(a.biasCm)} ×${number(a.gain, 2)} ±${number(a.spreadCm)}"
-        val readings = listOf(LookModel.TODAY, LookModel.HEAD).flatMap { m ->
-            val s = look.models.getValue(m)
-            listOf("parado" to s.stillReading, "mexeu" to s.movedReading).mapNotNull { (stage, r) ->
-                r?.let { "${MODEL_NAMES.getValue(m).padEnd(7)} ${stage.padEnd(6)} h ${axis(it.horizontal).padEnd(15)} v ${axis(it.vertical)}" }
-            }
+        val today = look.models.getValue(LookModel.TODAY)
+        val readings = listOf("parado" to today.stillReading, "mexeu" to today.movedReading).mapNotNull { (stage, r) ->
+            r?.let { "${stage.padEnd(6)} h ${axis(it.horizontal).padEnd(15)} v ${axis(it.vertical)}" }
         }
         return listOf("desvio (+ = direita/baixo) ×ganho ±espalhamento, cm") + readings +
             "íris por cm h ${signed(look.irisPerCmHorizontal, 4)} v ${signed(look.irisPerCmVertical, 4)}; tremor h ${number(look.tremorHorizontalCm)} v ${number(look.tremorVerticalCm)} cm"
     }
 
     fun headLines(look: LookResult): List<String> {
-        val h = look.head
         fun change(c: HeadChange?, f: (Float) -> String) =
             if (c == null) "sem medida" else "h ${f(c.horizontalDegrees)}° v ${f(c.verticalDegrees)}° distância ${f(c.distanceCm)} cm"
-        return listOfNotNull(
+        return listOf(
             "cabeça entre alvos parados: ${change(look.headRangeStill) { number(it) }}",
             "mudou depois de mexer: ${change(look.stillToMoved) { signed(it) }}",
-            if (h.frames == 0) null else "celular na mão: variou ${span(h)} em ${seconds(h.acceptedMillis)} s",
-            if (!h.measured) null else "cabeça ÷ olhar: h ${signed(h.horizontalRatio, 2)} v ${signed(h.verticalRatio, 2)} (esperado perto de -0,6)",
-            h.whileMoving?.let { "ponto fixo, celular em cada posição: ${number(it.beforeCm)} → ${number(it.afterCm)} cm" },
         )
+    }
+
+    /** Posição do celular por etapa medida, em tabela; a 1ª linha é o cabeçalho. Vazia = nenhuma etapa teve pose. */
+    fun positionLines(r: LookTestResult): List<String> {
+        fun row(name: String, height: String, side: String, distance: String) = name.padEnd(14) + height.padEnd(9) + side.padEnd(9) + distance
+        fun angle(v: Float) = "${signed(v, 0)}°"
+        if (r.positions.isEmpty()) return emptyList()
+        return listOf(row("posição", "altura", "lado", "distância")) + r.positions.map { (step, p) ->
+            row(STAGE_NAMES.getValue(step), angle(p.heightDegrees), angle(p.sideDegrees), "${number(p.distanceCm, 0)} cm")
+        } + "altura +: celular baixo; acima de ${number(PhoneAdvice.LIMIT_DEGREES, 0)}° a voz avisa"
     }
 
     /** Acertos em posição de bússola (3 linhas de 3, de cima para baixo); no meio, o total. */
@@ -210,7 +191,6 @@ object LookSummary {
             if (r.signalLost) "SINAL PERDIDO: encerrado antes" else null,
             if (r.endedEarly) "ENCERRADO NA PAUSA: o resto não foi medido" else null,
             r.failedPoint?.let { "calibração falhou no ponto x ${percent(it.xFrac)} y ${percent(it.yFrac)} da tela (y 0% = em cima)" },
-            r.hand?.takeIf { it.measured < it.planned }?.let(::handLine),
             if (r.movedSettled == false) "não vi o celular parar ao lado: os 12 alvos foram medidos como estava" else null,
             counts.takeIf { it.isNotEmpty() }?.joinToString("; "),
             // Piscadas rejeitam quadros em todo teste: só interessa quando faltou amostra.
@@ -221,23 +201,6 @@ object LookSummary {
             },
         )
     }
-
-    private fun handLine(h: HandPlaces): String {
-        val why = PlaceLoss.entries.mapNotNull { loss ->
-            h.lost.count { it == loss }.takeIf { it > 0 }?.let { n -> "$n " + when (loss) {
-                PlaceLoss.TIME -> "sem encaixar a tempo"
-                PlaceLoss.TURNED -> "com o celular girado"
-                PlaceLoss.MOVED_AWAY -> "por sair do lugar"
-                PlaceLoss.EYES -> "sem ver os olhos"
-            } }
-        }
-        return "celular na mão: ${h.measured} de ${h.planned} posições medidas" + if (why.isEmpty()) "" else "; perdidas: ${why.joinToString(", ")}. Refaça a execução"
-    }
-
-    private fun span(h: HeadEffectReport) = "${number(h.horizontalSpanDegrees)}° para os lados e ${number(h.verticalSpanDegrees)}° para cima e para baixo"
-
-    /** Arredonda para baixo: 7,96 s não pode aparecer como os 8,0 exigidos. */
-    private fun seconds(millis: Long) = number(millis / 100 / 10f)
 
     private fun percent(fraction: Float) = "${(fraction * 100).roundToLong()}%"
 
@@ -255,10 +218,13 @@ object LookSummary {
 
     private val MODEL_NAMES = mapOf(
         LookModel.TODAY to "hoje",
-        LookModel.HEAD to "com a 1",
         LookModel.RECENTER to "com a 3",
-        LookModel.HEAD_RECENTER to "com a 1 e a 3",
         LookModel.HOMOGRAPHY to "homografia",
-        LookModel.HOMOGRAPHY_HEAD to "homografia e a 1",
+    )
+    private val STAGE_NAMES = mapOf(
+        LookTestProtocol.Step.CALIBRATION to "9 pontos",
+        LookTestProtocol.Step.STILL to "24 alvos",
+        LookTestProtocol.Step.MOVED to "12 alvos",
+        LookTestProtocol.Step.ARROWS to "setas",
     )
 }
