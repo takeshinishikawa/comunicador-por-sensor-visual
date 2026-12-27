@@ -360,6 +360,102 @@ class PositionGuardTest {
         }
     }
 
+    /** Celular torto, com o rosto na borda da imagem, ou suporte que cai: sem ver o rosto direito, trava e chama do mesmo jeito. */
+    @Test
+    fun aFaceThatFlickersOrVanishesAfterTheMoveStillLocksAndCalls() {
+        for (every in listOf(100L, 300L, 600L, 900L)) {
+            val room = Room()
+            room.run(1_000)
+            room.move(Shift.PHONE_RIGHT, far)
+            assertTrue(room.run(1_000) { room.guard.suspended } <= 170)
+            var lostAt = room.millis
+            room.change = { f -> if (room.millis - lostAt >= every) FaceFeatures.noFace(f.tsNanos).also { lostAt = room.millis } else f }
+            assertTrue(room.run(5_000) { room.guard.locked } <= 1_100, "pisca a cada $every ms")
+            room.run(3_000)
+            assertEquals(1, room.attentions.size, "pisca a cada $every ms: ${room.texts}")
+        }
+        for (after in listOf(150L, 300L, 600L, 900L)) {
+            val room = Room()
+            room.run(1_000)
+            room.move(Shift.PHONE_RIGHT, far)
+            room.run(after)
+            assertTrue(room.guard.suspended && !room.guard.locked)
+            room.change = { FaceFeatures.noFace(it.tsNanos) }
+            assertTrue(room.run(5_000) { room.guard.locked } <= 1_100, "some depois de $after ms")
+            room.run(3_000)
+            assertEquals(1, room.attentions.size, "some depois de $after ms: ${room.texts}")
+        }
+    }
+
+    /** Onde o molde já encaixa, mas a altura somada passa do que um acerto resolve, a voz e a seta ainda dizem o que falta. */
+    @Test
+    fun theGuideNeverGoesQuietWhereTheAdjustmentIsRefused() {
+        for ((pitch, faceY) in listOf(12.5f to 0.07f, 13f to 0.06f, 13f to 0.07f)) for (sign in listOf(1f, -1f)) {
+            val case = "${sign * pitch}° e ${sign * faceY}"
+            val room = Room()
+            room.run(1_000)
+            // O cuidador traz o celular de longe e larga ali.
+            var left = 1f
+            room.change = { it.copy(headPitch = it.headPitch + sign * pitch, faceY = it.faceY + sign * (faceY + 0.25f * left)) }
+            room.run(3_000)
+            while (left > 0f) {
+                left -= 0.01f
+                room.step()
+            }
+            left = 0f
+            val said = room.said.size
+            room.run(7_000)
+            assertTrue(room.guard.locked, case)
+            assertEquals(if (sign > 0) PhoneSide.UP else PhoneSide.DOWN, assertNotNull(room.guard.scene).arrow, case)
+            val cue = if (sign > 0) "Um pouco mais para cima." else "Um pouco mais para baixo."
+            assertTrue(cue in room.texts.drop(said), "$case ${room.said}")
+            assertTrue(room.guard.locked && room.resumed.isEmpty(), case)
+
+            // Obedecendo, chega a um lugar que aceita o acerto.
+            room.change = { it.copy(headPitch = it.headPitch + sign * pitch, faceY = it.faceY - sign * 0.02f) }
+            assertTrue(room.run(5_000) { room.guard.scene?.look == Direction.CENTER } < 5_000, "$case ${room.texts}")
+        }
+    }
+
+    /** Em toda posição que o acerto recusa há o que dizer, também se um dia mudarem as folgas do molde ou os limites. */
+    @Test
+    fun everyPlaceTheAdjustmentRefusesHasACorrection() {
+        val from = NeutralPose(0f, 0f, 40f, 0f, 0f)
+        val guide = PhoneGuide(GuideTarget.middle(checkNotNull(PhonePose.of(from))))
+        for (yaw in -20..20 step 5) for (pitch in -20..20 step 1) for (x in -10..10 step 4) for (y in -10..10 step 1) for (z in listOf(31f, 33f, 40f, 47f, 49f)) {
+            val f = face(0L).copy(headYaw = yaw.toFloat(), headPitch = pitch.toFloat(), faceX = x / 100f, faceY = y / 100f, headZ = z)
+            guide.update(f)
+            if (!PositionChange.isWithin(PositionLimits.RECENTER, f, from)) assertNotNull(PositionGuard.cueTo(f, guide, from), "$yaw $pitch $x $y $z")
+        }
+    }
+
+    /** Um olhar além de [PositionGuard.Config.maxSides] não é a pessoa atendendo: nem como meio, nem como CIMA. */
+    @Test
+    fun anImplausibleMiddleOrUpIsRefused() {
+        val c = Room().calibration
+        for (axis in listOf(c.irisOnly.horizontal, c.irisOnly.vertical)) for (side in listOf(axis.positiveSpan, axis.negativeSpan)) {
+            fun center(sides: Float): DirectionCalibration? {
+                val reading = CenterReading(c, 800L, 2f)
+                val x = c.irisOnly.horizontal.neutral + if (axis === c.irisOnly.horizontal) sides * side else 0f
+                val y = c.irisOnly.vertical.neutral + if (axis === c.irisOnly.vertical) sides * side else 0f
+                assertTrue((0..90).any { reading.update(face(it * FRAME_NANOS_30FPS, irisX = x, irisY = y, open = 0.3f, blink = 0.05f)) })
+                return reading.result()
+            }
+            assertNotNull(center(1.9f))
+            assertNull(center(2.1f))
+        }
+
+        for (beyond in listOf(0f, 1.5f)) {
+            val room = Room()
+            room.run(1_000)
+            room.move(Shift.PHONE_RIGHT)
+            val more = beyond * c.irisOnly.vertical.positiveSpan
+            room.change = { if (room.guard.scene?.look == Direction.UP) it.copy(irisLeftY = it.irisLeftY + more, irisRightY = it.irisRightY + more) else it }
+            room.run(60_000)
+            assertEquals(beyond == 0f, room.resumed.isNotEmpty(), "CIMA $beyond lado além: ${room.texts}")
+        }
+    }
+
     /** Pessoa que não para quieta: o app não vira um falatório. */
     @Test
     fun aRestlessHeadDoesNotTurnIntoEndlessTalk() {
@@ -431,6 +527,11 @@ class PositionGuardTest {
             room.run(2_000)
         }
         assertTrue(room.said.size <= 4, "${room.said}")
+        room.move(Shift.PHONE_RIGHT, far) // e desta vez saiu mesmo do lugar
+        val waited = room.said.size
+        assertTrue(room.run(30_000) { room.said.size > waited } <= 9_200, "sem olhar e sem voz")
+        room.move(Move())
+        room.run(2_000)
         room.looks = { it ?: Direction.CENTER }
         room.move(Shift.PHONE_RIGHT)
         assertTrue(room.run(60_000) { room.guard.calibration !== room.calibration } <= 30_000)
@@ -461,6 +562,18 @@ class PositionGuardTest {
             room.guard.quiet(false)
             assertTrue(room.run(30_000) { room.resumed.size == 2 } < 9_000, "$name ${room.texts}")
             assertFalse(room.guard.suggestsCalibration)
+        }
+        // Avisado, volta sozinho com a campainha soando: destrava calado.
+        for (ringing in listOf(true, false)) {
+            val back = Room()
+            back.run(1_000)
+            back.move(Shift.PHONE_RIGHT, far)
+            back.run(6_000)
+            back.guard.bellRinging = ringing
+            back.move(Move())
+            back.run(1_000)
+            assertFalse(back.guard.suspended)
+            assertEquals(if (ringing) 0 else 1, back.beeps.count { it.second == PositionGuard.Beep.BACK })
         }
         val room = Room()
         room.run(1_000)
