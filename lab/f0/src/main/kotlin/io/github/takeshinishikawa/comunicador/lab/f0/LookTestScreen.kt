@@ -31,9 +31,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -48,6 +53,7 @@ import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.gaze.EightWay
 import io.github.takeshinishikawa.comunicador.gaze.EightWayRuns
 import io.github.takeshinishikawa.comunicador.gaze.EightWayScore
+import io.github.takeshinishikawa.comunicador.gaze.FaceOval
 import io.github.takeshinishikawa.comunicador.gaze.GridTarget
 import io.github.takeshinishikawa.comunicador.gaze.GuidedBeep
 import io.github.takeshinishikawa.comunicador.gaze.LookPrompt
@@ -56,6 +62,7 @@ import io.github.takeshinishikawa.comunicador.gaze.LookSummary
 import io.github.takeshinishikawa.comunicador.gaze.LookTestOutput
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
 import io.github.takeshinishikawa.comunicador.gaze.LookTestResult
+import io.github.takeshinishikawa.comunicador.gaze.PhoneSide
 import io.github.takeshinishikawa.comunicador.gaze.ScreenGeometry
 import io.github.takeshinishikawa.comunicador.gaze.Verdict
 import io.github.takeshinishikawa.comunicador.gaze.clockwiseDegrees
@@ -68,6 +75,9 @@ import io.github.takeshinishikawa.comunicador.vision.lab.LabFacePointsApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+/** O guia do celular na mão; muda a cada quadro, e por isso só o desenho o lê. [arrow] = para onde anda o **celular**. */
+internal data class LookGuideUi(val mold: FaceOval, val outline: FaceOval?, val arrow: PhoneSide?, val fits: Boolean)
 
 /** Estado do teste do olhar para a tela; só muda de um alvo ou etapa para o outro, nunca por quadro. */
 internal data class LookUi(
@@ -103,6 +113,10 @@ internal class LookSession(
     private val recorder = LookTestRecorder(clock, this, seed = System.nanoTime(), initialRotation = initialRotation)
 
     var ui by mutableStateOf(LookUi())
+        private set
+
+    /** `null` fora do guia: nenhuma outra etapa redesenha por quadro. */
+    var guide by mutableStateOf<LookGuideUi?>(null)
         private set
     var outcome by mutableStateOf<LookOutcome?>(null)
         private set
@@ -232,6 +246,7 @@ internal class LookSession(
             val own = r.eightWay
             outcome = LookOutcome(r, if (screen != null && own != null) runs.add(screen, own) else own, snapshot())
         }
+        guide = p.guide?.let { LookGuideUi(FaceOval.mold(it.target), FaceOval.outline(it), p.phoneArrow, it.fits) }
         ui = LookUi(
             step = p.step,
             target = p.displayTarget,
@@ -245,7 +260,8 @@ internal class LookSession(
 }
 
 /**
- * Tela do teste do olhar. Durante o teste: fundo neutro, um alvo por vez, barra fina de progresso e nenhum texto a ler; **tocar
+ * Tela do teste do olhar. Durante o teste: fundo neutro, um alvo por vez (ou o molde, com o celular na mão), barra fina de progresso e
+ * nenhum texto a ler; **tocar
  * em qualquer lugar pausa** (um botão cobriria um alvo), menos com a mão no celular. [onExit] volta para a tela ao vivo.
  */
 @Composable
@@ -296,7 +312,7 @@ internal fun LookTestScreen(session: LookSession, specs: DeviceSpecs, onExit: ()
                     onExit = leavePause,
                 )
                 LookTestProtocol.Step.FINISHED -> session.outcome?.let { LookSummaryPanel(it, session.save, session.voice.rate, specs, onExit) }
-                else -> LookStage(ui)
+                else -> LookStage(ui) { session.guide }
             }
         }
     }
@@ -304,16 +320,18 @@ internal fun LookTestScreen(session: LookSession, specs: DeviceSpecs, onExit: ()
 
 private fun restartHint(stage: LookTestProtocol.Stage): String = when (stage) {
     LookTestProtocol.Stage.CALIBRATION -> "Continuar volta aos 9 pontos: a cabeça pode ter saído do lugar."
-    LookTestProtocol.Stage.HAND -> "Continuar refaz só a parte com o celular na mão."
+    LookTestProtocol.Stage.HAND -> "Continuar refaz só a parte com o celular na mão, desde o começo dela."
     LookTestProtocol.Stage.RETURN -> "Continuar pede de novo para devolver o celular ao suporte."
-    LookTestProtocol.Stage.MOVED -> "Celular no suporte, meio palmo ao lado. Continuar refaz os 12 pontos."
+    LookTestProtocol.Stage.MOVED -> "Celular no suporte, meio palmo à direita. Continuar refaz os 12 pontos; fora do lugar, a voz e o bipe guiam antes."
     LookTestProtocol.Stage.ARROWS -> "Continuar refaz só as setas."
 }
 
 @Composable
-private fun LookStage(ui: LookUi) {
+private fun LookStage(ui: LookUi, guide: () -> LookGuideUi?) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.align(Alignment.TopStart).fillMaxWidth(ui.progress.coerceIn(0f, 1f)).height(3.dp).background(Color(0xFF4A4D52)))
+        if (ui.step == LookTestProtocol.Step.HAND_ASK) Canvas(Modifier.fillMaxSize()) { drawHowToHold() }
+        Canvas(Modifier.fillMaxSize()) { guide()?.let { drawGuide(it) } }
         val t = ui.target
         val arrow = ui.arrow
         if (t != null) {
@@ -328,16 +346,68 @@ private fun LookStage(ui: LookUi) {
                     // Triângulo grande, visto de canto de olho; inteiro na tela, com a ponta para fora.
                     val r = 44.dp.toPx()
                     val center = Offset(x.coerceIn(r, size.width - r), y.coerceIn(r, size.height - r))
-                    val up = Path().apply {
-                        moveTo(center.x, center.y - r)
-                        lineTo(center.x + r * 0.87f, center.y + r / 2)
-                        lineTo(center.x - r * 0.87f, center.y + r / 2)
-                        close()
-                    }
-                    rotate(arrow.clockwiseDegrees, pivot = center) { drawPath(up, if (ui.lit) Color(0xFFFFD54F) else Color(0xFF6B6E72)) }
+                    drawArrow(center, r, arrow.clockwiseDegrees, if (ui.lit) Color(0xFFFFD54F) else Color(0xFF6B6E72))
                 }
             }
         }
+    }
+}
+
+private fun DrawScope.drawArrow(center: Offset, r: Float, clockwiseDegrees: Float, color: Color) {
+    val up = Path().apply {
+        moveTo(center.x, center.y - r)
+        lineTo(center.x + r * 0.87f, center.y + r / 2)
+        lineTo(center.x - r * 0.87f, center.y + r / 2)
+        close()
+    }
+    rotate(clockwiseDegrees, pivot = center) { drawPath(up, color) }
+}
+
+private val PhoneSide.clockwiseDegrees: Float get() = when (this) {
+    PhoneSide.UP -> 0f
+    PhoneSide.RIGHT -> 90f
+    PhoneSide.DOWN -> 180f
+    PhoneSide.LEFT -> 270f
+}
+
+/** A direção de [side] na tela. */
+private fun PhoneSide.toOffset(distance: Float): Offset = when (this) {
+    PhoneSide.UP -> Offset(0f, -distance)
+    PhoneSide.RIGHT -> Offset(distance, 0f)
+    PhoneSide.DOWN -> Offset(0f, distance)
+    PhoneSide.LEFT -> Offset(-distance, 0f)
+}
+
+/** Enquanto a voz explica: o celular, uma mão em cada lateral e as 4 direções. */
+private fun DrawScope.drawHowToHold() {
+    val unit = size.minDimension
+    val phone = Size(unit * 0.26f, unit * 0.52f)
+    val corner = Offset(center.x - phone.width / 2, center.y - phone.height / 2)
+    drawRoundRect(Color.White, corner, phone, CornerRadius(unit * 0.03f), style = Stroke(4.dp.toPx()))
+    val hand = Size(unit * 0.09f, unit * 0.24f)
+    for (x in listOf(corner.x - hand.width * 0.7f, corner.x + phone.width - hand.width * 0.3f)) {
+        drawRoundRect(Color(0xFFFFCC80), Offset(x, center.y - hand.height / 2), hand, CornerRadius(hand.width / 2))
+    }
+    for (side in PhoneSide.entries) {
+        val away = if (side == PhoneSide.UP || side == PhoneSide.DOWN) phone.height / 2 + unit * 0.09f else phone.width / 2 + unit * 0.16f
+        drawArrow(center + side.toOffset(away), unit * 0.04f, side.clockwiseDegrees, Color(0xFFFFD54F))
+    }
+}
+
+/** Molde tracejado, contorno do rosto e seta do celular; tudo verde ao encaixar. Os lugares saem de [FaceOval]. */
+private fun DrawScope.drawGuide(g: LookGuideUi) {
+    val unit = size.minDimension
+    fun oval(o: FaceOval, color: Color, style: Stroke) = Size(o.width * unit, o.height * unit).let {
+        drawOval(color, Offset(center.x + o.right * unit - it.width / 2, center.y + o.down * unit - it.height / 2), it, style = style)
+    }
+    val color = if (g.fits) Color(0xFF66BB6A) else Color.White
+    val dash = 14.dp.toPx()
+    oval(g.mold, color, Stroke(5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))))
+    g.outline?.let { oval(it, if (g.fits) color else Color(0xFF80D8FF), Stroke(6.dp.toPx())) }
+    g.arrow?.let { side ->
+        val r = 32.dp.toPx()
+        val half = if (side == PhoneSide.UP || side == PhoneSide.DOWN) size.height / 2 else size.width / 2
+        drawArrow(center + side.toOffset(half - r * 1.5f), r, side.clockwiseDegrees, Color(0xFFFFD54F))
     }
 }
 
@@ -348,10 +418,10 @@ private fun LookStartPanel(session: LookSession, onExit: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Label("Teste do olhar", size = 22, bold = true)
-        Label("Tudo é por voz, uns 2 minutos e meio. Aumente o volume e ponha o celular em pé num suporte, com espaço ao lado.")
+        Label("Tudo é por voz, uns 3 minutos e meio. Aumente o volume e ponha o celular em pé num suporte, com um palmo livre à direita dele.")
         Label(
-            "No meio, você tira o celular do suporte e o move com a mão. Nessa parte tocar na tela não pausa; nas outras, pausa. " +
-                "Voltar pausa sempre.",
+            "No meio, você tira o celular do suporte e o desliza com a mão até onde a voz pedir: quanto mais rápido o bipe, mais perto. " +
+                "Sem pressa: ele espera. Nessa parte tocar na tela não pausa; nas outras, pausa. Voltar pausa sempre.",
         )
         Label("No fim, fotografe a tela de resultados.")
         if (session.hasPrevious) {

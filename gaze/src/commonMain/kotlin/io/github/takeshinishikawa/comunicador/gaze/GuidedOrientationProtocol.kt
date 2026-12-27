@@ -87,8 +87,8 @@ sealed interface GuidedPrompt {
     data class EndedEarly(val reason: GuidedOrientationProtocol.EndReason) : GuidedPrompt
 }
 
-/** Bipes curtos do teste: alvo apareceu, acerto, erro (ou tempo esgotado) e fim de uma parte. */
-enum class GuidedBeep { TARGET, HIT, MISS, END }
+/** Bipes curtos do teste: alvo apareceu, acerto, erro (ou tempo esgotado), fim de uma parte e guia do celular (só no teste do olhar). */
+enum class GuidedBeep { TARGET, HIT, MISS, END, GUIDE }
 
 /**
  * Saída do roteiro, implementada por quem tem áudio e tela. [say] começa a falar e, ao terminar (de qualquer jeito:

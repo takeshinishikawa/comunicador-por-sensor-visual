@@ -3,9 +3,11 @@ package io.github.takeshinishikawa.comunicador.lab.recording
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.gaze.EightWay
 import io.github.takeshinishikawa.comunicador.gaze.GridTarget
+import io.github.takeshinishikawa.comunicador.gaze.LookPrompt
 import io.github.takeshinishikawa.comunicador.gaze.LookSummary
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
 import io.github.takeshinishikawa.comunicador.gaze.LookTestResult
+import io.github.takeshinishikawa.comunicador.gaze.PhonePlace
 import io.github.takeshinishikawa.comunicador.gaze.ScreenGeometry
 
 // Gravação do Teste do olhar (TK-230), só do Lab: exceção de privacidade aprovada pelo dono para ele mesmo (AGENTS.md §1).
@@ -26,9 +28,19 @@ internal class RecordedPoints(
 )
 
 /** O que o roteiro pedia quando o quadro chegou a ele (antes de o quadro ser contado). */
-internal data class LookMoment(val step: LookTestProtocol.Step, val target: GridTarget?, val arrow: EightWay?, val collecting: Boolean) {
+internal data class LookMoment(
+    val step: LookTestProtocol.Step,
+    val target: GridTarget?,
+    val arrow: EightWay?,
+    val collecting: Boolean,
+    /** Onde o celular tinha de ficar e se estava lá ([LookTestProtocol.inPlace], pelo quadro anterior). */
+    val place: PhonePlace?,
+    val inPlace: Boolean,
+    /** A fala em curso. */
+    val spoken: LookPrompt?,
+) {
     companion object {
-        fun of(p: LookTestProtocol) = LookMoment(p.step, p.displayTarget, p.displayArrow, p.collecting)
+        fun of(p: LookTestProtocol) = LookMoment(p.step, p.displayTarget, p.displayArrow, p.collecting, p.place, p.inPlace, p.spoken)
     }
 }
 

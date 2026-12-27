@@ -7,6 +7,8 @@ import io.github.takeshinishikawa.comunicador.gaze.GridTarget
 import io.github.takeshinishikawa.comunicador.gaze.LookTestOutput
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
 import io.github.takeshinishikawa.comunicador.gaze.LookTestResult
+import io.github.takeshinishikawa.comunicador.gaze.PhoneGuide
+import io.github.takeshinishikawa.comunicador.gaze.PhoneSide
 import io.github.takeshinishikawa.comunicador.gaze.ScreenGeometry
 
 /**
@@ -57,6 +59,8 @@ internal class LookTestRecorder(
     val collecting: Boolean get() = protocol.collecting
     val displayTarget: GridTarget? get() = protocol.displayTarget
     val displayArrow: EightWay? get() = protocol.displayArrow
+    val guide: PhoneGuide? get() = protocol.guide
+    val phoneArrow: PhoneSide? get() = protocol.phoneArrow
     val progress: Float get() = protocol.progress
     val result: LookTestResult? get() = protocol.result
 
@@ -219,7 +223,7 @@ internal class LookTestRecorder(
     }
 
     companion object {
-        /** ~10 min a 30 quadros por segundo; o teste leva uns 2 min e meio. */
+        /** ~10 min a 30 quadros por segundo; o teste leva uns 3 min e meio e, com tudo no limite, cabe uma vez inteira. */
         const val MAX_FRAMES = 18_000
 
         /** Os quadros e os tiques (20 por segundo) do mesmo tempo, com folga. */

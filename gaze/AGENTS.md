@@ -21,11 +21,12 @@ se vê num arquivo só.
 | `LongBlinkDetector` | `update` → `SwitchEvent(LONG_BLINK)` **ao reabrir** o olho |
 | `GridCalibrationCollector` → `GridRegression.fitBoth` → `CalibrationModel` | medianas por alvo → `predict` → `ScreenPoint` em cm (não limitado à tela) ou `null`; `DriftCorrection` só translada |
 | `GridScore`, `GridCriteria` | acerto por célula e critérios da Fase 0 da grade |
-| `HeadMotion` → `HeadEffect`, `Homography`, `LookTrial` → `LookResult` | teste do olhar (só Lab): quadros do celular andando ensinam quanto a cabeça mexe na íris; 6 modelos sobre as mesmas amostras; só agregados. `HeadMotion.append` junta posições medidas à parte |
+| `HeadMotion` → `HeadEffect`, `Homography`, `LookTrial` → `LookResult` | teste do olhar (só Lab): quadros com o celular em 5 posições ensinam quanto a cabeça mexe na íris; 6 modelos sobre as mesmas amostras; só agregados. `HeadMotion.append` junta posições medidas à parte |
 | `PhoneGuide` (`GuideTarget`, `PhonePose` → `PhoneCue`) | guia quem segura o celular até uma posição: contorno, molde, erro, encaixou, girou e para onde o **celular** anda (rosto à direita do molde = celular para a direita). Só a conta; tempo, fala, bipe e tela são de quem usa. Folgas em `GuideLimits` |
+| `FaceOval` | molde e contorno do guia na tela **espelhada**: celular para a direita = molde à esquerda; perto = maior |
 | `EightWay`, `EightWayTrial` | 8 direções além da borda, só do Lab; canto = soma dos lados, `ClosedEyes` diz se o alvo seria lido fechado |
 | `LookCriteria` | vereditos do teste do olhar; valores escritos antes do teste, **não mudam depois do resultado** |
-| `GuidedOrientationProtocol` (retrato × paisagem), `LookTestProtocol` (olhar) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`LookTestOutput`. As falas do olhar estão em `LookPrompt`. `LookTestProtocol.collector` e `attemptMotion` são públicos **só para leitura** do `:tools:replay` (contar quadros recusados por motivo): ninguém de fora lhes entrega quadros |
+| `GuidedOrientationProtocol` (retrato × paisagem), `LookTestProtocol` (olhar) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`LookTestOutput`. As falas do olhar estão em `LookPrompt`; os lugares do celular na mão, em `PhonePlace`; `LookTestProtocol.guide`, `place`, `inPlace` e `phoneArrow` são o que a tela desenha e o Lab grava. `LookTestProtocol.collector` e `attemptMotion` são públicos **só para leitura** do `:tools:replay` (contar quadros recusados por motivo): ninguém de fora lhes entrega quadros |
 | `LookSummary`, `EightWayRuns` | textos do resumo do teste do olhar e soma das 8 direções (anterior + atual, só RAM) |
 | `MovementPlan` → `GuidedOrientationProtocol(movement = …)` | teste de movimento no mesmo roteiro: uma calibração, a medida parada e uma por movimento; um `OrientationResult.movement` por etapa (4 leituras, deslocamento do centro medido × previsto) |
 | `DirectionAccuracyTrial`, `LongBlinkTrial` | contam acertos, erros e falsos dentro dos testes |
@@ -65,6 +66,9 @@ se vê num arquivo só.
 - **No teste do olhar nada mistura posições nem perde etapa pronta** (`restartStage`): pausa ou giro nos 9 pontos ou nos 24 alvos volta
   aos 9 pontos; depois, refaz só a etapa. Com a mão no celular o toque não pausa (`onTouch`; vale a etapa em que o dedo encostou,
   `onTouchDown`), e o 3º giro larga a etapa.
+- **Celular na mão: só se mede parado no lugar**, olhando o ponto do meio, depois do "pare aí"; nada do trajeto entra, e quem sai do lugar perde
+  aquela posição inteira. Os 4 lados partem do meio medido **na mão** (a inclinação dela não é a do suporte). Voz e bipe bastam sem ver a
+  tela, e a seta desenhada nunca contradiz a última fala. Só a correção falada corre junto com o guia; as outras falas seguram o roteiro.
 - **O efeito da cabeça é só inclinação:** o centro dos quadros em que foi aprendido não entra na correção (recentraria de carona). Sem
   6° de variação de `H − K` nos dois eixos **e** os 8 s aceitos que o roteiro exige, a mudança 1 fica "não medida".
 - Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.

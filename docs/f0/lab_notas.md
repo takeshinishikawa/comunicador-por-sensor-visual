@@ -26,12 +26,14 @@ fazer cada teste: [`lab_roteiro.md`](lab_roteiro.md). Guia do código: [`lab/f0/
 
 ## Teste do olhar (TK-228)
 - Tocar em qualquer lugar pausa porque um botão cobriria um alvo. Com o celular na mão o toque não pausa: segurar encosta na tela.
-- **Duração simulada**, com fala a 19 caracteres/s (≈ 1,3×): 152 s (trava em 170). 9 pontos 14; 24 alvos 33; mão 23 (15 de fala e de pegar); devolver
-  9; 12 alvos 16; setas 37 + 8 de fala. No aparelho, somar o que a pessoa demorar para devolver o celular.
+- **Duração simulada**, com fala a 19 caracteres/s (≈ 1,3×): ~3 min 35 s para quem segue só a voz e o bipe a 8 cm/s; ~4 min a 3 cm/s; 185 s com
+  mão perfeita (trava em 220). 9 pontos 14; 24 alvos 33; mão e devolução ~97 (66 com mão perfeita); 12 alvos 16; setas 37 + 8 de fala.
+- **Pior caso**: medindo as 5 posições com 18 s de procura e duas saídas em cada, 336 s; somando todos os limites, ~8 min 30 s, dentro dos 10 da gravação.
 - **O celular anda depois dos 24 alvos**, não antes: sozinha, a pessoa não o devolve ao mesmo lugar, e devolvê-lo já serve de "mexer".
 - **Seta em vez de voz por alvo:** a voz custaria ~25 s a mais.
-- **Na 2ª tentativa com o celular na mão** valem as duas juntas ou a 2ª sozinha: os quadros quase parados da 1ª encolhem a faixa p10–p90 e
-  esconderiam um movimento bom. Sem 8 s aceitos de um desses jeitos, a mudança 1 sai "não medida", mesmo com variação de sobra.
+- **Celular na mão com molde e bipe** (TK-232): o tempo espera o encaixe em vez de correr, porque o dono achou rápido demais. Bipe do guia: 900 ms a 5
+  folgas do lugar, 200 ms nele; toca na hora ou se perde, para não atrasar o bipe do alvo. Perder 1 das 5 posições ainda dá 8,8 s dos 8 s
+  exigidos; perder 2, não, e a etapa acaba na hora.
 - **O toque vale pela etapa em que o dedo encostou:** um dedo esquecido na tela desde a devolução pausaria os 12 alvos ao soltar. Só pausa
   ao soltar: ao encostar, o gesto de Voltar pausaria e sairia de uma vez.
 

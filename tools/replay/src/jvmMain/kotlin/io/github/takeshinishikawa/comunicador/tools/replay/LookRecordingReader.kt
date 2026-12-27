@@ -4,7 +4,9 @@ import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.QualityFlags
 import io.github.takeshinishikawa.comunicador.gaze.EightWay
 import io.github.takeshinishikawa.comunicador.gaze.GridTarget
+import io.github.takeshinishikawa.comunicador.gaze.LookPrompt
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
+import io.github.takeshinishikawa.comunicador.gaze.PhonePlace
 import io.github.takeshinishikawa.comunicador.gaze.ScreenGeometry
 import io.github.takeshinishikawa.comunicador.lab.recording.Incomplete
 import io.github.takeshinishikawa.comunicador.lab.recording.LookEvent
@@ -91,6 +93,7 @@ internal object LookRecordingReader {
             if (number == 1) {
                 val magic = text.split(' ')
                 if (magic[0] != LookRecordingFormat.MAGIC) bad("não é uma gravação do Teste do olhar")
+                if (magic.getOrNull(1) == "1") throw LookRecordingException("versão 1 do arquivo, de antes do molde: o commit c04f4b6 a lê")
                 if (magic.getOrNull(1) != "${LookRecordingFormat.VERSION}") {
                     throw LookRecordingException("versão ${magic.getOrNull(1)} do arquivo desconhecida: esta ferramenta lê a ${LookRecordingFormat.VERSION}")
                 }
@@ -152,8 +155,8 @@ internal object LookRecordingReader {
             val x = f.next()
             val y = f.next()
             val target = if (x == LookRecordingFormat.NONE) null else GridTarget(x.toFloat(), y.toFloat())
-            val arrow = f.next().takeIf { it != LookRecordingFormat.NONE }?.let(EightWay::valueOf)
-            return LookMoment(step, target, arrow, f.bit())
+            fun <T> optional(read: (String) -> T): T? = f.next().takeIf { it != LookRecordingFormat.NONE }?.let(read)
+            return LookMoment(step, target, optional(EightWay::valueOf), f.bit(), optional(PhonePlace::valueOf), f.bit(), optional(LookPrompt::valueOf))
         }
 
         private fun frame(t: Long, f: Fields): LookEvent {

@@ -107,24 +107,24 @@ teste guiado; **Continuar** depois de um movimento pede o movimento de novo e re
 da 1ª medida: volte à posição de antes e a etapa é repetida; em 60 s sem voltar, acaba com as etapas prontas. **Uma sessão de uma pessoa não decide o ganho nem o limite.**
 
 ## Teste do olhar (botão Teste do olhar, TK-228)
-Em **retrato**, tudo por voz, **~2 min e meio**. Mede se dá para saber o ponto da tela, e não só a direção. Uma pessoa sozinha faz.
-Celular em pé num suporte, a ~40 cm, com espaço livre ao lado. No lugar do teste da grade.
+Em **retrato**, tudo por voz, **~3 min e meio**. Mede se dá para saber o ponto da tela, e não só a direção. Uma pessoa sozinha faz.
+Celular em pé num suporte, a ~40 cm, com um palmo livre **à direita** dele. No lugar do teste da grade.
 
 | Etapa | O que fazer | Toque na tela |
 | :--- | :--- | :--- |
 | 9 pontos e 24 alvos | só **olhar** cada ponto que acender; cabeça parada | pausa |
-| Celular na mão | **pegar** o celular pelas laterais; no bipe, olhar o ponto do meio e deslizar o celular: lados, depois cima e baixo, sem girar nem inclinar | não pausa |
-| Devolver | pôr no suporte **meio palmo ao lado** e soltar; o teste espera parar (até 10 s) | não pausa |
+| Celular na mão | **pegar** o celular pelas laterais e **deslizar**, sem girar, para onde a voz disser (meio, direita, esquerda, em cima, embaixo). Bipe mais rápido = mais perto. Em "Pare aí", parar e olhar o ponto do meio até o bipe | não pausa |
+| Devolver | pôr no suporte **meio palmo à direita**, com o mesmo bipe; soltar quando a voz mandar (até 30 s) | não pausa |
 | 12 alvos | só **olhar** cada ponto | pausa |
 | Setas (3 rodadas de ponto do meio + 8) | olhar **para fora do celular**, para onde a seta aponta; no ponto, olhar o ponto | pausa |
 
 O gesto ou botão **voltar** e sair do app pausam sempre. **Continuar** refaz só a etapa interrompida (nos 9 pontos ou nos 24 alvos,
-volta aos 9 pontos). Girou o celular: a voz avisa; volte para em pé. Se faltar movimento, a voz pede uma vez mais e segue. **Sair**
+volta aos 9 pontos). Girou o celular: a voz avisa; volte para em pé. Cada posição espera até 25 s; não achou, a voz segue para a próxima, e com duas perdidas pula a parte. **Sair**
 na pausa com os 24 alvos prontos mostra o que houver.
 
 **Começar gravando ou sem gravar:** o teste é o mesmo. Gravando, o Lab guarda 44 pontos dos olhos, íris e narinas e a posição da cabeça, sem
 foto, para refazer as contas no computador sem outra sessão. **Só para o responsável pelo projeto testar em si mesmo; não grave outra pessoa.**
-1. No fim, espere aparecer **Gravação guardada** (uns segundos) e só então saia ou toque em **Compartilhar**. São uns 2,5 MB por execução.
+1. No fim, espere aparecer **Gravação guardada** (uns segundos) e só então saia ou toque em **Compartilhar**. São uns 3,5 MB por execução.
 2. O arquivo fica só no celular até você compartilhar. As gravações guardadas aparecem na tela inicial do teste.
 3. Depois de enviar, **Apagar gravações** tira tudo do Lab, mas não o que já foi compartilhado. Desinstalar o Lab também apaga: compartilhe antes
    de instalar outra versão.

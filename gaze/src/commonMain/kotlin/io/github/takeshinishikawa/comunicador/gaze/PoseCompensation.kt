@@ -220,7 +220,7 @@ internal class PoseCompensation(
          * Tangente por unidade de `faceX`/`faceY` (fração do lado menor do quadro), com o mesmo campo de 63° no lado menor
          * que o MediaPipe supõe na matriz de pose: assim posição e distância erram juntas se a câmera real for outra.
          */
-        private val TAN_PER_FACE_UNIT = 2f * tan(63f / 2f * RADIANS)
+        internal val TAN_PER_FACE_UNIT = 2f * tan(63f / 2f * RADIANS)
 
         /**
          * `H − K` em radianos: ângulo da cabeça em relação à direção da câmera vista do olho, num eixo ([headDegrees] = yaw com

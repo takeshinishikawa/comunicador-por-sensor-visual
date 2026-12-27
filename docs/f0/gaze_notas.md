@@ -138,11 +138,15 @@ Erro por alvo contra onde o olho de fato olhou, mediana das previsões, 12 centr
   fixação), as duas, e homografia sem e com a 1. Tudo no fim, sobre as mesmas medianas. Critérios em `LookCriteria`, escritos antes.
 - **Um número por eixo**, a inclinação da íris por `H − K`: na simulação da coordenação, uma regressão livre em 5 números da pose não
   ajudou (3,8 → 3,9 cm; um número só, 3,8 → 1,7) e corrigir pela distância ganhou menos de 0,1 cm.
-- **O celular anda sem girar:** girado junto com o rosto, `H − K` não muda. As metades do diagnóstico alternam blocos de 0,5 s porque o
-  roteiro anda primeiro num eixo e depois no outro.
+- **O celular anda sem girar:** girado junto com o rosto, `H − K` não muda. As metades do diagnóstico alternam blocos de 0,5 s para cada
+  posição ficar nas duas.
+- **Mede-se parado em 5 posições** (TK-232), não andando: nas gravações de 27/12/2026 o celular girou em vez de deslizar.
 - **Recentrar:** cada alvo corrige os outros (todos os pares), só com mudança percebida (3° ou 4 cm).
 - **No `EyeScene`** (40 pessoas, celular 8 cm ao lado; sanidade, não evidência), erro parado / depois de mexer, em cm: hoje 0,69 / 4,98;
-  mudança 1 0,73 / 0,77; mudança 3 0,69 / 0,94; as duas 0,73 / 0,99; homografia 0,71 / 5,19; homografia com a 1 0,74 / 0,78.
+  mudança 1 0,73 / 0,79; mudança 3 0,69 / 1,01; as duas 0,73 / 1,05; homografia 0,71 / 5,20; homografia com a 1 0,74 / 0,80. Aprendida nas 5
+  posições, com até 1,5 cm e 5° de erro da mão (celular andando sem parar, antes: 0,73 / 0,77).
+- **Com uma posição lateral perdida** a mudança 1 ainda é medida, mas aprende pior: numa pessoa sem ruído, o erro depois de mexer foi de 0,4 a 2,4 cm,
+  contra 0,4 com as 5. O resumo diz quantas foram medidas.
 - **Movimento pequeno:** no mesmo modelo (100 pessoas, sementes i·7919, conta avulsa), o de hoje fica abaixo de 4,6 cm, e a mudança 1 sem julgamento,
   em 37% das pessoas com o celular 8 cm ao lado, 13% com 12 cm e 3% com 15 cm.
 - **Piora parada:** a pose tem ruído, e a correção o passa à leitura; 13 das mesmas 100 pessoas passam do limite de 0,1 cm

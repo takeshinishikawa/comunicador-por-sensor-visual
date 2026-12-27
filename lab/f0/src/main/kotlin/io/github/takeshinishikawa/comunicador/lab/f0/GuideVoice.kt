@@ -90,6 +90,8 @@ internal class GuideVoice(private val context: Context, private val scope: Corou
     private var speechJob: Job? = null
     private val tones = Channel<GuidedBeep>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val toneGenerator: ToneGenerator? = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, TONE_VOLUME) }.getOrNull()
+    /** Um bipe da fila está tocando. */
+    private var toning = false
     private var closed = false
 
     private var systemOffline = false
@@ -168,14 +170,28 @@ internal class GuideVoice(private val context: Context, private val scope: Corou
                 GuidedBeep.HIT -> ToneGenerator.TONE_PROP_ACK to 330L
                 GuidedBeep.MISS -> ToneGenerator.TONE_PROP_NACK to 450L
                 GuidedBeep.END -> ToneGenerator.TONE_PROP_PROMPT to 300L
+                GuidedBeep.GUIDE -> continue // nunca entra na fila: ver [beep]
             }
-            runCatching { toneGenerator?.startTone(tone, millis.toInt()) }
-            delay(millis + 60L)
+            toning = true
+            try {
+                runCatching { toneGenerator?.startTone(tone, millis.toInt()) }
+                delay(millis + 60L)
+            } finally {
+                toning = false
+            }
         }
     }
 
+    /**
+     * O bipe do guia (grave e curto, até 5 por segundo) toca na hora ou se perde, sem fila: não acumula nem atrasa os outros, e o que
+     * chega em seguida o corta.
+     */
     fun beep(beep: GuidedBeep) {
-        tones.trySend(beep)
+        if (beep != GuidedBeep.GUIDE) {
+            tones.trySend(beep)
+        } else if (!toning) {
+            runCatching { toneGenerator?.startTone(ToneGenerator.TONE_SUP_DIAL, GUIDE_BEEP_MILLIS) }
+        }
     }
 
     /** Fala [text] (interrompe a anterior); [onDone] recebe se **alguma voz** falou (texto + bipe não conta). */
@@ -231,6 +247,7 @@ internal class GuideVoice(private val context: Context, private val scope: Corou
         private const val VOICE_LOAD_TIMEOUT_MILLIS = 20_000L
         private const val VOICE_THREADS = 2
         private const val TONE_VOLUME = 80
+        private const val GUIDE_BEEP_MILLIS = 60
         private const val KEY_RATE = "guide_rate"
     }
 }

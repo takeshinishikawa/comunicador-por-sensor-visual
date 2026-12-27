@@ -13,7 +13,7 @@ import java.util.zip.ZipOutputStream
  */
 internal object LookRecordingFormat {
     const val MAGIC = "teste-do-olhar"
-    const val VERSION = 1
+    const val VERSION = 2
     const val ENTRY = "gravacao.txt"
 
     /** Prefixo do nome do arquivo; o `.gitignore` do repositório barra tudo o que começa assim. */
@@ -57,8 +57,9 @@ internal object LookRecordingFormat {
     private val GUIDE = listOf(
         "# L t esquerda topo larguraTela alturaTela | S t largura altura xdpi ydpi | I t (começou) | T t (tique) | F t fala audivel",
         "# G t rotacao | D t (encostou) | U t (soltou) | P t motivo | C t (continuou) | E t (encerrou antes)",
-        "# Q t etapa alvoX alvoY seta colhendo tsQuadro rosto blendshapes qualidade ${FEATURE_COLUMNS.joinToString(" ")} PONTOS",
-        "# N t etapa alvoX alvoY seta colhendo PONTOS (quadro não entregue ao teste)",
+        "# Q t MOMENTO tsQuadro rosto blendshapes qualidade ${FEATURE_COLUMNS.joinToString(" ")} PONTOS",
+        "# N t MOMENTO PONTOS (quadro não entregue ao teste)",
+        "# MOMENTO = etapa alvoX alvoY seta colhendo posicao noLugar fala (o que o teste pedia quando o quadro chegou)",
         "# PONTOS = - ou: tsQuadro chegada rosto larguraQuadro alturaQuadro rotacaoQuadro nPontos x0 y0 x1 y1… nMatriz m0 m1…",
     )
 
@@ -124,6 +125,7 @@ internal object LookRecordingFormat {
     private fun moment(line: StringBuilder, m: LookMoment) {
         line.append(' ').append(m.step.name).append(' ').append(m.target?.xFrac ?: NONE).append(' ').append(m.target?.yFrac ?: NONE)
             .append(' ').append(m.arrow?.name ?: NONE).append(' ').append(bit(m.collecting))
+            .append(' ').append(m.place?.name ?: NONE).append(' ').append(bit(m.inPlace)).append(' ').append(m.spoken?.name ?: NONE)
     }
 
     private fun points(line: StringBuilder, p: RecordedPoints?) {
