@@ -54,6 +54,8 @@ rejects app/build.gradle.kts 'kotlin.srcDir(rootProject.file("lab/f0/src/recordi
 rejects app/build.gradle.kts 'kotlin.srcDir("$rootDir/lab/f0/src/recording/kotlin")'
 rejects app/build.gradle.kts 'kotlin.srcDir(rootDir.resolve("lab").resolve("f0"))'
 rejects app/build.gradle.kts 'kotlin.srcDir(project(":lab:f0").file("src/recording/kotlin"))'
+rejects app/build.gradle.kts '    *arrayOf("../lab/f0/src/recording/kotlin"))'
+rejects app/build.gradle.kts '    * file("../lab/f0/src/recording/kotlin")'
 rejects build.gradle.kts 'subprojects { file("lab/f0/src") }'
 rejects gaze/build.gradle "srcDir '../lab/f0/src/recording/kotlin'"
 rejects settings.gradle.kts 'project(":app").projectDir = file("lab/f0")'
