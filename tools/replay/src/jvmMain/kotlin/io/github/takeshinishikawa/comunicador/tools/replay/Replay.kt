@@ -92,10 +92,18 @@ fun replay(lines: Sequence<String>, out: Appendable) {
     r.finish()
 }
 
-private const val USAGE = "uso: replay <arquivo.ffs>"
+private const val USAGE = "uso: replay <arquivo.ffs> | olhar <gravacao.zip> [--csv </fora/do/repositorio/saida.csv>]"
 
-/** Ponto de entrada testável: 0 = ok, 1 = arquivo inválido ou ilegível, 2 = argumentos errados. */
+/** Ponto de entrada testável: 0 = ok, 1 = arquivo inválido ou ilegível, 2 = argumentos errados; `olhar`: ver [runLookCli]. */
 fun runCli(args: Array<String>, out: Appendable, err: Appendable): Int {
+    if (args.firstOrNull() == "olhar") {
+        val file = args.getOrNull(1)?.takeUnless { it.startsWith("-") }
+        val csv = args.getOrNull(3)?.takeUnless { it.startsWith("-") }
+        if (file != null && args.size == 2) return runLookCli(File(file), null, out, err)
+        if (file != null && args.size == 4 && args[2] == "--csv" && csv != null) return runLookCli(File(file), File(csv), out, err)
+        err.append(USAGE).append('\n')
+        return 2
+    }
     if (args.size != 1 || args[0].startsWith("-")) {
         err.append(USAGE).append('\n')
         return 2

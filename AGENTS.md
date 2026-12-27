@@ -38,6 +38,7 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
   só durante esse teste e só com escolha explícita na tela; só o dono testando em si mesmo (outra pessoa exige consentimento
   escrito e nova decisão dele); só 44 pontos dos olhos, íris e narinas + posição da cabeça e os números de `FaceFeatures` que
   o teste usa (sem `eyeLook*`), nunca foto nem os 478 pontos; fica na área privada do Lab, sai só quando ele toca em Compartilhar e pode ser apagada na tela;
+  arquivo recebido para análise, e o que sair dele, é apagado depois da comparação, no máximo em 30 dias;
   gravação ou trecho dela nunca entra no repositório, em teste, issue, PR ou log. Única porta: `LabFacePoints`, de `:vision`,
   que `scripts/check-face-points` barra fora de `vision/` e `lab/f0/`. Ampliar é decisão do dono, não da tarefa.
 - `:data` e `:safety` não dependem de `:vision`.

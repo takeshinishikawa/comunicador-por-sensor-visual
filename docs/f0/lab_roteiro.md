@@ -4,7 +4,8 @@
 participa, condições (distância, luz, postura) e critérios de parada: [`protocolo.md`](protocolo.md). Por que cada teste é
 assim: [`lab_notas.md`](lab_notas.md). Guia do código: [`lab/f0/AGENTS.md`](../../lab/f0/AGENTS.md).
 
-Todos os testes: celular num suporte, volume alto, rotação automática ligada. Nada da câmera é gravado. **Nos testes guiado, de
+Todos os testes: celular num suporte, volume alto, rotação automática ligada. Nenhuma imagem é gravada; números do rosto, só no teste do
+olhar e só se você escolher **Começar gravando**. **Nos testes guiado, de
 movimento, do olhar e de piscada, os resultados ficam só na tela final: fotografe ou anote antes de sair.** Benchmark e latência só viram
 arquivo se você tocar em **Exportar CSV**; a sessão longa grava sozinha um CSV, uma linha por minuto. Diga também como apoiou
 o celular.
@@ -120,6 +121,13 @@ Celular em pé num suporte, a ~40 cm, com espaço livre ao lado. No lugar do tes
 O gesto ou botão **voltar** e sair do app pausam sempre. **Continuar** refaz só a etapa interrompida (nos 9 pontos ou nos 24 alvos,
 volta aos 9 pontos). Girou o celular: a voz avisa; volte para em pé. Se faltar movimento, a voz pede uma vez mais e segue. **Sair**
 na pausa com os 24 alvos prontos mostra o que houver.
+
+**Começar gravando ou sem gravar:** o teste é o mesmo. Gravando, o Lab guarda 44 pontos dos olhos, íris e narinas e a posição da cabeça, sem
+foto, para refazer as contas no computador sem outra sessão. **Só para o responsável pelo projeto testar em si mesmo; não grave outra pessoa.**
+1. No fim, espere aparecer **Gravação guardada** (uns segundos) e só então saia ou toque em **Compartilhar**. São uns 2,5 MB por execução.
+2. O arquivo fica só no celular até você compartilhar. As gravações guardadas aparecem na tela inicial do teste.
+3. Depois de enviar, **Apagar gravações** tira tudo do Lab, mas não o que já foi compartilhado. Desinstalar o Lab também apaga: compartilhe antes
+   de instalar outra versão.
 
 **Faça duas execuções, sem fechar o Lab:** as 8 direções somam a execução anterior com a atual (nunca mais de duas). **Zerar soma**, na
 tela inicial do teste, ou fechar o Lab recomeça.

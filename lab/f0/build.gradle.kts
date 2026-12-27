@@ -55,6 +55,11 @@ android {
         noCompress += listOf("task", "onnx")
     }
 
+    // Gravador do Teste do olhar (TK-230): Kotlin puro, compilado também por :tools:replay. Nenhum outro módulo o inclui.
+    sourceSets.named("main") {
+        kotlin.directories += "src/recording/kotlin"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -13,3 +13,7 @@ captures/
 *.task
 *.onnx
 *.onnx.json
+
+# Gravações do Teste do olhar (pontos do rosto do dono): nunca no repositório, nem as tabelas tiradas delas
+gravacao-olhar-*
+gravacoes/

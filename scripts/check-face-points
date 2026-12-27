@@ -3,7 +3,8 @@
 #   1. código ou build (.kt, .kts, .java, .gradle, .toml, .properties) fora de vision/ e lab/f0/ que cite LabFacePoints
 #      (pega LabFacePointsApi) ou facePointsListener, mesmo em comentário;
 #   2. arquivo de build (.kts, .gradle) fora de lab/f0/ e tools/replay/ que cite a pasta lab/ ou, fora da lista de
-#      módulos, o projeto :lab: por aí o gravador entraria como fonte em outro módulo. Linha de comentário não conta.
+#      módulos, o projeto :lab: por aí o gravador entraria como fonte em outro módulo. Linha que começa com // não conta;
+#      a que começa com * conta, porque também pode ser código (`*arrayOf(…)`).
 #
 # Não vê: outra API pública de :vision que devolva os pontos com outro nome, nome montado em pedaços ou reflexão, código
 # copiado, link simbólico, srcDir de uma pasta acima de lab/, caminho montado em pedaços, build em .kt (buildSrc) e o que
@@ -48,7 +49,7 @@ while IFS= read -r -d '' f; do
     settings.gradle.kts | gradle/module-rules.gradle.kts) ;; # listam os módulos: podem citar ":lab:f0", não a pasta
     *) pattern="$pattern|:lab([^A-Za-z0-9_]|\$)" ;;
   esac
-  if hits="$(grep -nE "$pattern" "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*)')"; then
+  if hits="$(grep -nE "$pattern" "$f" | grep -vE '^[0-9]+:[[:space:]]*//')"; then
     report "build fora de lab/f0/ e tools/replay/ cita a pasta ou o projeto do laboratório" "$f" "$hits"
   fi
 done < <(find . \( -name .git -o -name .gradle -o -name .kotlin \) -prune -o -type f \

@@ -231,7 +231,9 @@ class LookTestProtocol(
 
     private class Phase(val samples: List<GridPointSample>, val skipped: Int)
 
-    private var collector: GridCalibrationCollector? = null
+    /** Coleta em curso; pública só para a ferramenta de replay contar os quadros recusados por motivo. Ninguém de fora lhe entrega quadros. */
+    var collector: GridCalibrationCollector? = null
+        private set
     private var partScreen: ScreenGeometry? = null
     private var calibration: List<GridPointSample>? = null
     private var neutralOpenness = Float.NaN
@@ -252,8 +254,9 @@ class LookTestProtocol(
     private var handTurns = 0
     private var handAttempt = 0
 
-    /** Só os quadros da tentativa atual; [motion] tem os de todas. */
-    private var attemptMotion: HeadMotion? = null
+    /** Só os quadros da tentativa atual; [motion] tem os de todas. Pública pelo mesmo motivo de [collector]. */
+    var attemptMotion: HeadMotion? = null
+        private set
     private var handSinceNanos = NONE
     private var grabSinceNanos = NONE
     private var watcher: MovementWatcher? = null

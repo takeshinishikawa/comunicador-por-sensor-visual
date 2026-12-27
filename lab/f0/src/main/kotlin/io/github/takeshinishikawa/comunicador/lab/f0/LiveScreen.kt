@@ -98,7 +98,8 @@ private const val CALIBRATION_LEAD_IN_NANOS = 1_000_000_000L
 /**
  * Tela ao vivo do laboratório: pré-visualização da câmera frontal + painel com fps, latência de inferência p50/p95,
  * rosto sim/não, sinais brutos e calibrados por eixo, direção calibrada das duas variantes e a ficha do aparelho.
- * Tela sempre ligada (`keepScreenOn`, sem permissão). Só as medianas da calibração são gravadas ([CalibrationStore]).
+ * Tela sempre ligada (`keepScreenOn`, sem permissão). Daqui só as medianas da calibração são gravadas ([CalibrationStore]); a única
+ * série gravável é a do teste do olhar, por escolha ([LookRecordings]).
  *
  * Orientação: retrato e paisagem liberados. A rotação vem de [rememberDisplayRotation]; mudar a rotação cancela a
  * coleta e a nova só liga câmera e Landmarker depois que a anterior desligou por completo (garantido por
@@ -444,7 +445,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     Button(onClick = {
                         notice = null
                         look?.close()
-                        look = LookSession(context, scope, rotation, eightWayRuns) { perfSnapshot() }
+                        look = LookSession(context, scope, rotation, eightWayRuns, source, specs) { perfSnapshot() }
                         mode = LabMode.LOOK
                     }) { Text("Teste do olhar") }
                     Spacer(Modifier.width(8.dp))

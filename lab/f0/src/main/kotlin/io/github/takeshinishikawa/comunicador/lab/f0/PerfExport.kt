@@ -67,16 +67,16 @@ internal fun shareCsvText(context: Context, fileName: String, content: String) {
 }
 
 /** Abre a folha de compartilhamento para [file] (precisa estar num caminho de `res/xml/export_paths.xml`). */
-internal fun shareFile(context: Context, file: File, subject: String) {
+internal fun shareFile(context: Context, file: File, subject: String, mime: String = "text/csv", title: String = "Exportar CSV") {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.export", file)
     val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/csv"
+        type = mime
         putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_SUBJECT, subject)
         clipData = ClipData.newRawUri(subject, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(send, "Exportar CSV").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }
 
 /** PSS total do processo em MB (`Debug.MemoryInfo`, sem permissão). Leva de alguns a dezenas de ms: fora da principal. */
