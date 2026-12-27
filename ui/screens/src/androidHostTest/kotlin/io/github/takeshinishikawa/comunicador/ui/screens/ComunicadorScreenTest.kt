@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.BellPhase
@@ -31,6 +33,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.BellHold
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.Draft
+import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.core.ui.Region
 import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
@@ -46,6 +49,7 @@ import kotlin.test.assertTrue
 @Config(qualifiers = "w1000dp-h1000dp-xhdpi")
 class ComunicadorScreenTest : UiHostTest() {
     private var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
+    private var position by mutableStateOf<PositionUi?>(null)
     private val actions = mutableListOf<UiAction>()
 
     private val phrases = AppUiState(
@@ -60,7 +64,7 @@ class ComunicadorScreenTest : UiHostTest() {
 
     private fun showing(first: AppUiState, closeNotice: Boolean = true, block: ComposeUiTest.() -> Unit) = runComposeUiTest {
         state = first
-        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(state, { actions += it }, "0.1.7-abc") } }
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(state, { actions += it }, "0.1.7-abc", position = position) } }
         if (closeNotice && onAllNodesWithText("Entendi").fetchSemanticsNodes().isNotEmpty()) onNodeWithText("Entendi").performClick()
         waitForIdle()
         block()
@@ -177,7 +181,8 @@ class ComunicadorScreenTest : UiHostTest() {
     fun everyScreenSaysWhyTheGazeIsOffAndTouchStillWorks() = showing(phrases) {
         for (screen in AppScreen.entries) for (reason in GazeUnavailableReason.entries - GazeUnavailableReason.NOT_CALIBRATED) {
             show(phrases.copy(screen = screen, gaze = GazeAvailability.Unavailable(reason)))
-            onNodeWithText(unavailableText(reason)).assertIsDisplayed()
+            val calibrating = screen == AppScreen.CALIBRATION && reason == GazeUnavailableReason.OUT_OF_PLACE
+            onNodeWithText(if (calibrating) "Calibrando o olhar." else unavailableText(reason)).assertIsDisplayed()
             actions.clear()
             tap("Tocar a campainha")
             assertEquals(listOf<UiAction>(UiAction.RingBell), actions, "$screen $reason")
@@ -199,6 +204,47 @@ class ComunicadorScreenTest : UiHostTest() {
             onNodeWithText("Calibrando o olhar.").performClick()
             assertEquals(1, actions.size)
         }
+    }
+
+    private val outOfPlace = GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE)
+
+    /** O ponto a olhar aparece por cima e o toque passa por ele; o aviso de versão sai da frente. */
+    @Test
+    fun theLockedGazeKeepsEveryTouchEvenUnderThePointToLookAt() = showing(phrases, closeNotice = false) {
+        position = PositionUi("O celular saiu do lugar. Ponha na frente do rosto.")
+        show(phrases.copy(gaze = outOfPlace))
+        onNodeWithText(NOTICE_TEXT).assertIsDisplayed() // quem cuida pode estar lendo
+        position = PositionUi("Olhe para cima.", Direction.UP)
+        waitForIdle()
+        absent(NOTICE_TEXT)
+        val point = onNodeWithContentDescription("Olhe para cima").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val up = onNodeWithContentDescription("Cima: ", substring = true)
+        val card = up.fetchSemanticsNode().boundsInRoot
+        assertTrue(card.contains(point.center))
+        up.performTouchInput { click(point.center - card.topLeft) }
+        assertEquals(1, actions.size)
+        onNodeWithText("Frio").performClick()
+        onNodeWithText("Campainha").performClick()
+        assertEquals(listOf(UiAction.SelectItem("frio"), UiAction.RingBell), actions.drop(1))
+        position = null
+        show(phrases)
+        onNodeWithText("Olhe para o meio").assertIsDisplayed()
+        absent("Olhe para cima.")
+    }
+
+    @Test
+    fun calibratingIsOneTouchAwayOnlyWhenTheAdjustmentKeepsFailing() = showing(phrases) {
+        position = PositionUi("O celular saiu do lugar. Ponha na frente do rosto.")
+        show(phrases.copy(gaze = outOfPlace))
+        onNodeWithText(unavailableText(GazeUnavailableReason.OUT_OF_PLACE)).performClick()
+        assertEquals(emptyList(), actions)
+        position = PositionUi("Ponha o celular na frente do rosto.", offersCalibration = true)
+        waitForIdle()
+        onNodeWithText("Toque aqui para calibrar", substring = true).performClick()
+        assertEquals(listOf<UiAction>(UiAction.StartCalibration), actions)
+        show(AppUiState(AppScreen.PAUSE, gaze = outOfPlace))
+        absent("Toque aqui para calibrar")
+        onNodeWithText("Ponha o celular na frente do rosto.").assertIsDisplayed()
     }
 
     @Test

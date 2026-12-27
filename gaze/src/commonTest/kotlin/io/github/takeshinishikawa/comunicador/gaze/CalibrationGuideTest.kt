@@ -26,6 +26,9 @@ class CalibrationGuideTest {
         var frames = true
         var face = true
 
+        /** Como o celular está posto: altera a pose do quadro. */
+        var pose: (FaceFeatures) -> FaceFeatures = { it }
+
         /** Alcance do olhar em cada lado; 0 = a pessoa não chega lá. */
         val reach = mutableMapOf(Direction.UP to 1f, Direction.DOWN to 1f, Direction.LEFT to 1f, Direction.RIGHT to 1f)
 
@@ -54,7 +57,7 @@ class CalibrationGuideTest {
             if (frames) {
                 val step = guide.ui?.step
                 if (step != null && lookedAt.lastOrNull() != step) lookedAt += step
-                guide.onFrame(look(step ?: Direction.CENTER), now)
+                guide.onFrame(pose(look(step ?: Direction.CENTER)), now)
             }
             guide.onTick(now)
         }
@@ -105,6 +108,70 @@ class CalibrationGuideTest {
         assertEquals(emptySet(), room.results.single().weakSides())
         assertNull(room.guide.ui)
         assertTrue(took in 12_000..18_000, "levou $took ms")
+    }
+
+    /** O conselho sai uma vez, espera um pouco e a calibração segue, com o celular arrumado ou não. */
+    @Test
+    fun aBadlyPlacedPhoneIsToldOnceAndNeverBlocks() {
+        for ((advice, tilt) in mapOf<PhoneAdvice, (FaceFeatures) -> FaceFeatures>(
+            PhoneAdvice.LOW to { it.copy(headPitch = 22f) }, PhoneAdvice.HIGH to { it.copy(headPitch = -18f) },
+            PhoneAdvice.ASIDE to { it.copy(headYaw = -20f) }, PhoneAdvice.CROOKED to { it.copy(headRoll = 20f) },
+        )) {
+            val aligned = Room().calibrate()
+            val room = Room()
+            room.pose = tilt
+            val took = room.calibrate()
+            assertEquals(1, room.results.size)
+            assertEquals(listOf("Vamos calibrar. Olhe para o meio.", advice.text, "Olhe para o meio.", "Olhe para cima."), room.said.take(4))
+            assertEquals(1, room.said.count { it == advice.text })
+            val extra = took - aligned - (250 + advice.text.length * 42) - (250 + "Olhe para o meio.".length * 42)
+            assertTrue(extra in 5_000..5_600, "$advice $extra")
+        }
+    }
+
+    @Test
+    fun straighteningThePhoneShortensTheWaitAndAStuckVoiceDoesNotHoldIt() {
+        val room = Room()
+        room.pose = { it.copy(headPitch = 22f) }
+        room.guide.start(room.now)
+        room.run(10_000) { room.said.last() == PhoneAdvice.LOW.text }
+        room.run(4_000) // ainda ouvindo ou logo depois
+        room.pose = { it.copy(headPitch = 8f) }
+        assertTrue(room.run(10_000) { room.said.last() == "Olhe para o meio." } in 1_000..1_200)
+        room.run(60_000) { !room.guide.isActive }
+        assertEquals(8f, room.results.single().neutralPose?.headPitch)
+
+        val hung = Room()
+        hung.pose = { it.copy(headPitch = 22f) }
+        hung.speech = { null }
+        hung.calibrate()
+        assertEquals(1, hung.results.size)
+
+        val turned = Room() // girou: recomeça, sem repetir o conselho
+        turned.pose = { it.copy(headPitch = 22f) }
+        turned.guide.start(turned.now)
+        turned.run(10_000) { turned.said.last() == PhoneAdvice.LOW.text }
+        turned.guide.rotated(turned.now)
+        turned.run(60_000) { !turned.guide.isActive }
+        assertEquals(1, turned.said.count { it == PhoneAdvice.LOW.text })
+        assertEquals(1, turned.results.size)
+    }
+
+    @Test
+    fun withoutTheFacePositionTheMiddleIsRedoneAndThenFailsWithTheReason() {
+        val room = Room()
+        room.pose = { it.copy(headZ = Float.NaN) }
+        room.calibrate()
+        assertEquals(2, room.said.count { it == "De novo. Olhe para o meio." })
+        assertTrue(assertNotNull(room.guide.ui).message.contains("posição do rosto"))
+        assertTrue(room.results.isEmpty())
+
+        room.pose = { it }
+        room.calibrate()
+        val good = room.results.single()
+        assertTrue(CalibrationGuide.isUsable(good))
+        assertFalse(CalibrationGuide.isUsable(good.copy(neutralPose = null)))
+        assertFalse(CalibrationGuide.isUsable(assertNotNull(DirectionCalibrationCodec.decode(DirectionCalibrationCodec.encode(good.copy(neutralPose = null))))))
     }
 
     @Test

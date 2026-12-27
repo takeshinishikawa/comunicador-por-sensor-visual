@@ -49,7 +49,6 @@ class AppGraph(context: Context) {
     private val voice = AndroidVoice(context, clock, log, scope)
     val camera = AndroidCamera(context, clock)
 
-    // Lugar da Issue 27 (guiar a pessoa de volta à posição): entra no AppController, que já tem quadros, calibração e voz.
     val app = AppController(
         phrases = DefaultPhraseRepository(),
         settings = settings,

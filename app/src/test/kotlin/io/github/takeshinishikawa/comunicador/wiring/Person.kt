@@ -36,6 +36,24 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.PI
+import kotlin.math.tan
+
+/**
+ * O celular longe de onde estava ao calibrar, sem girar: [side] e [height] em graus vistos do olho (> 0 = foi para a esquerda, desceu),
+ * [distance] em fração, e para que lado isso desloca a leitura do olhar, em 1,2 do extremo: o meio passa a ser lido como [reads].
+ */
+data class Place(val side: Float = 0f, val height: Float = 0f, val distance: Float = 0f, val reads: Direction = Direction.CENTER) {
+    val faceX get() = slide(side)
+    val faceY get() = slide(height)
+    val irisX get() = when (reads) { Direction.LEFT -> -SHIFT; Direction.RIGHT -> SHIFT; else -> 0f }
+    val irisY get() = when (reads) { Direction.DOWN -> -SHIFT; Direction.UP -> SHIFT; else -> 0f }
+
+    private companion object {
+        const val SHIFT = 1.2f * 0.15f
+        fun slide(degrees: Float) = (tan(degrees * PI / 180) / (2 * tan(31.5 * PI / 180))).toFloat() // campo de 63°, como em `:gaze`
+    }
+}
 
 /** Câmera de mentira a ~30 fps, em tempo virtual: a pessoa olha para [look]. Conta coletas = Landmarkers vivos. */
 class FakeCamera(private val clock: Clock) : CameraPort {
@@ -48,6 +66,12 @@ class FakeCamera(private val clock: Clock) : CameraPort {
 
     /** Queixo ~6° mais baixo, com os números do A56 (25/12): pose, +1,35 no vertical dos blendshapes e +0,31 no da íris. */
     var chinDown = false
+
+    /** Onde o celular está agora. */
+    var place = Place()
+
+    /** Altura do rosto vista do celular, em graus: > 0 = celular baixo ou reclinado. */
+    var pitch = 0f
 
     /** Olhos fechados: abertura e `eyeBlink` lidos. A pálpebra não muda com o olhar aberto: 0,30 e 0,05 em qualquer direção. */
     var shut: Pair<Float, Float>? = null
@@ -96,9 +120,9 @@ class FakeCamera(private val clock: Clock) : CameraPort {
         if (!face) return FaceFeatures.noFace(ts)
         val at = look()
         val noise = if (ts / 33_000_000L % 2 == 0L) 0.002f else -0.002f
-        val x = noise + when (at) { Direction.LEFT -> -0.15f; Direction.RIGHT -> 0.15f; else -> 0f }
+        val x = noise + when (at) { Direction.LEFT -> -0.15f; Direction.RIGHT -> 0.15f; else -> 0f } + place.irisX
         val iris = if (at == irisMisses) Direction.CENTER else at
-        val y = noise + when (iris) { Direction.UP -> 0.15f; Direction.DOWN -> -0.15f; else -> 0f } + 0.15f * (skew + if (chinDown) 0.31f else 0f)
+        val y = noise + when (iris) { Direction.UP -> 0.15f; Direction.DOWN -> -0.15f; else -> 0f } + 0.15f * (skew + if (chinDown) 0.31f else 0f) + place.irisY
         val up = 0.1f + noise + 0.4f * (skew + if (chinDown) 1.35f else 0f) + if (at == Direction.UP) 0.4f else 0f
         val down = 0.1f + if (at == Direction.DOWN) 0.4f else 0f
         return FaceFeatures(
@@ -107,8 +131,8 @@ class FakeCamera(private val clock: Clock) : CameraPort {
             eyeLookInLeft = 0f, eyeLookOutLeft = 0f, eyeLookUpLeft = up, eyeLookDownLeft = down,
             eyeLookInRight = 0f, eyeLookOutRight = 0f, eyeLookUpRight = up, eyeLookDownRight = down,
             eyeBlinkLeft = shut?.second ?: 0.05f, eyeBlinkRight = shut?.second ?: 0.05f, headYaw = if (chinDown) 2.3f else 0f,
-            headPitch = if (chinDown) -5.7f else 0f, headRoll = 0f, headZ = if (chinDown) 43.9f else 45f,
-            faceX = if (chinDown) 0.01f else 0f, faceY = if (chinDown) -0.02f else 0f, irisDiameterPx = 12f, faceLuma = Float.NaN, qualityFlags = QualityFlags.NONE,
+            headPitch = pitch + if (chinDown) -5.7f else 0f, headRoll = 0f, headZ = (if (chinDown) 43.9f else 45f) * (1 + place.distance),
+            faceX = place.faceX + if (chinDown) 0.01f else 0f, faceY = place.faceY + if (chinDown) -0.02f else 0f, irisDiameterPx = 12f, faceLuma = Float.NaN, qualityFlags = QualityFlags.NONE,
         )
     }
 }
@@ -127,6 +151,9 @@ class FakeVoice(private val clock: Clock) : VoiceOutput {
     var swallowsCancel = false
     var failure: (() -> Throwable)? = null
     val texts get() = said.map { it.text }
+
+    /** O que a pessoa falou, sem a orientação, que sai mais rápida. */
+    val phrases get() = said.filter { it.rate == 1f }.map { it.text }
 
     override suspend fun say(text: String, rate: Float): Boolean {
         failure?.let { throw it() }
@@ -224,6 +251,11 @@ class AppRig(
     fun look(at: Direction, millis: Long) {
         camera.look = { at }
         pass(millis)
+    }
+
+    /** A pessoa olha para onde a trava pede, e para o meio quando ela não pede nada. */
+    fun follow() {
+        camera.look = { app.position.value?.look ?: Direction.CENTER }
     }
 
     /** Toca em Calibrar e a pessoa segue os alvos. */

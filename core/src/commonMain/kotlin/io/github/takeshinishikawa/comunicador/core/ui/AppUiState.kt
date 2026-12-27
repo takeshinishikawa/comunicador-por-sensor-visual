@@ -59,7 +59,7 @@ data class CalibrationUi(
 data class Draft(val text: String, val spoken: Boolean)
 
 /**
- * Tudo que as telas mostram. Imutável e sem Compose; quem produz é `:interaction`, as telas só desenham.
+ * O que as telas mostram ([PositionUi] vem à parte). Imutável e sem Compose; quem produz é `:interaction`, as telas só desenham.
  *
  * @property bellHold `null` = sem gesto da campainha.
  * @property speaking frase sendo falada agora; enquanto não é `null`, a tela oferece "Parar".

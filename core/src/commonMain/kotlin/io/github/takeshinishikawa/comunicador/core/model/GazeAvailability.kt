@@ -19,6 +19,9 @@ enum class GazeUnavailableReason {
     NO_FACE,
     NOT_CALIBRATED,
 
+    /** O celular ou o rosto saiu do lugar da calibração: o meio poderia ser lido como um lado. */
+    OUT_OF_PLACE,
+
     /** Desligado de propósito ([AccessMode.TOUCH_ONLY]). */
     TOUCH_ONLY,
 }
