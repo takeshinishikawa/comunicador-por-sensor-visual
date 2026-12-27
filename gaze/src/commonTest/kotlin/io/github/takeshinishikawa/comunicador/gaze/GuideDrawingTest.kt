@@ -22,23 +22,19 @@ class GuideDrawingTest {
     @Test
     fun theMoldAppearsOppositeToThePhoneAndThePhoneBringsTheOutlineToIt() {
         val middle = assertNotNull(PhonePose.of(see()))
-        // lado → (molde à direita, molde abaixo, celular em cm)
-        val cases = mapOf(
-            PhoneSide.RIGHT to Triple(-1, 0, 9.0 to 0.0), PhoneSide.LEFT to Triple(1, 0, -9.0 to 0.0),
-            PhoneSide.UP to Triple(0, 1, 0.0 to 9.0), PhoneSide.DOWN to Triple(0, -1, 0.0 to -9.0),
-        )
-        for ((side, expected) in cases) {
-            val (across, down, phone) = expected
-            val guide = PhoneGuide(GuideTarget.side(side, middle))
-            val mold = FaceOval.mold(guide.target)
-            val start = outline(guide)
-            fun way(v: Float) = if (abs(v) < 0.02f) 0 else if (v > 0) 1 else -1
-            assertEquals(across to down, way(mold.right - start.right) to way(mold.down - start.down), "molde, $side")
-            val half = outline(guide, phone.first / 2, phone.second / 2)
-            assertEquals(across to down, way(half.right - start.right) to way(half.down - start.down), "contorno, $side")
-            val there = outline(guide, phone.first, phone.second)
-            assertTrue(guide.fits, "$side")
-            assertTrue(abs(there.right - mold.right) < 0.035f && abs(there.down - mold.down) < 0.035f, "$side: $there $mold")
+        val guide = PhoneGuide(GuideTarget.stand(middle)) // celular para a direita
+        val mold = FaceOval.mold(guide.target)
+        val start = outline(guide)
+        fun way(v: Float) = if (abs(v) < 0.02f) 0 else if (v > 0) 1 else -1
+        assertEquals(-1 to 0, way(mold.right - start.right) to way(mold.down - start.down))
+        val there = outline(guide, 11.0)
+        assertTrue(guide.fits)
+        assertTrue(abs(there.right - mold.right) < 0.035f && abs(there.down - mold.down) < 0.035f, "$there $mold")
+        // lado para onde o celular vai (cm) → para onde o contorno anda, na tela espelhada
+        val ways = mapOf((5.0 to 0.0) to (-1 to 0), (-5.0 to 0.0) to (1 to 0), (0.0 to 5.0) to (0 to 1), (0.0 to -5.0) to (0 to -1))
+        for ((phone, expected) in ways) {
+            val moved = outline(guide, phone.first, phone.second)
+            assertEquals(expected, way(moved.right - start.right) to way(moved.down - start.down), "$phone")
         }
     }
 

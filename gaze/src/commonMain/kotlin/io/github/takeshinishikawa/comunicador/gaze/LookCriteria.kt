@@ -3,21 +3,16 @@ package io.github.takeshinishikawa.comunicador.gaze
 enum class Verdict { PASSED, FAILED, NOT_MEASURED, SMALL_MOVEMENT }
 
 /** O que o teste do olhar julga. As 8 direções ficam à parte ([LookCriteria.eightWay]): precisam de duas execuções. */
-enum class LookChange { HEAD, RECENTER, HOMOGRAPHY, HOMOGRAPHY_HEAD, AREAS_2X3 }
+enum class LookChange { RECENTER, HOMOGRAPHY, AREAS_2X3 }
 
 /**
  * Critérios do teste do olhar, **escritos antes do teste** (26/12/2026; `docs/f0/gaze_notas.md`): não mudam depois do resultado. Uma
- * execução não decide; duas confirmam. As comparações com a referência usam os alvos que os dois modelos mediram; se forem
+ * execução não decide; duas confirmam. As comparações com o de hoje usam os alvos que os dois modelos mediram; se forem
  * menos de [MIN_MEASURED] dos previstos, em qualquer etapa, não julga.
  */
 object LookCriteria {
     const val MIN_MEASURED: Float = 0.8f
     const val MAX_WORSE_CM: Float = 0.1f
-    const val HEAD_MOVED_MAX_CM: Float = 3.0f
-    const val HEAD_MOVED_MAX_RATIO: Float = 0.5f
-
-    /** Abaixo disto o de hoje errou pouco depois de mexer: metade seria menos que o melhor já medido (2,3 cm). */
-    const val SMALL_MOVEMENT_BELOW_CM: Float = 4.6f
     const val RECENTER_MOVED_MAX_CM: Float = 2.3f
     const val HOMOGRAPHY_MIN_GAIN_CM: Float = 0.2f
     const val AREAS_MIN_HITS: Float = 0.9f
@@ -31,23 +26,11 @@ object LookCriteria {
     fun judge(r: LookResult): Map<LookChange, Verdict> {
         fun of(m: LookModel) = r.models.getValue(m)
         return mapOf(
-            LookChange.HEAD to head(of(LookModel.HEAD).still, of(LookModel.HEAD).moved),
             LookChange.RECENTER to
                 recenter(of(LookModel.RECENTER).still, of(LookModel.RECENTER).moved, r.calibrationToMoved?.isPerceived == true),
             LookChange.HOMOGRAPHY to homography(of(LookModel.HOMOGRAPHY).still, of(LookModel.HOMOGRAPHY).moved),
-            LookChange.HOMOGRAPHY_HEAD to homography(of(LookModel.HOMOGRAPHY_HEAD).still, of(LookModel.HOMOGRAPHY_HEAD).moved),
             LookChange.AREAS_2X3 to areas(checkNotNull(of(LookModel.TODAY).areas)),
         )
-    }
-
-    /** Mudança 1. Com movimento pequeno e erro ≤ 3 cm não julga, nem para aprovar. */
-    fun head(still: StageScore, moved: StageScore): Verdict = judged(still, moved) { s, m ->
-        when {
-            m.referenceErrorCm < SMALL_MOVEMENT_BELOW_CM - EPS && m.meanErrorCm <= HEAD_MOVED_MAX_CM + EPS -> Verdict.SMALL_MOVEMENT
-            else -> passed(
-                m.meanErrorCm <= HEAD_MOVED_MAX_CM + EPS && m.meanErrorCm <= HEAD_MOVED_MAX_RATIO * m.referenceErrorCm + EPS && notWorse(s),
-            )
-        }
     }
 
     /**
@@ -62,7 +45,6 @@ object LookCriteria {
         }
     }
 
-    /** Homografia, contra a referência dela ([LookModel.reference]). */
     fun homography(still: StageScore, moved: StageScore): Verdict =
         judged(still, moved) { s, m -> passed(s.differenceCm <= -HOMOGRAPHY_MIN_GAIN_CM + EPS && notWorse(m)) }
 

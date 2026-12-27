@@ -224,7 +224,7 @@ internal class PoseCompensation(
 
         /**
          * `H − K` em radianos: ângulo da cabeça em relação à direção da câmera vista do olho, num eixo ([headDegrees] = yaw com
-         * [face] = `faceX`, ou pitch com `faceY`). [HeadEffect] usa a mesma conta.
+         * [face] = `faceX`, ou pitch com `faceY`). [PositionChange] e o teste do olhar usam a mesma conta.
          */
         fun headFromCamera(headDegrees: Float, face: Float): Float = headDegrees * RADIANS - atan(-face * TAN_PER_FACE_UNIT)
 

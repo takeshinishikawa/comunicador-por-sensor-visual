@@ -15,20 +15,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Teste do olhar de ponta a ponta com as peças reais: roteiro → coletor → [HeadMotion] → [LookTrial] → [EightWayTrial], com
- * relógio e fala falsos e uma pessoa do [EyeScene] que obedece à voz e olha o alvo aceso. Sanidade, não evidência.
+ * Teste do olhar de ponta a ponta com as peças reais: roteiro → coletor → [LookTrial] → [EightWayTrial], com relógio e
+ * fala falsos e uma pessoa do [EyeScene] que obedece à voz e olha o ponto aceso ou, nas setas, o lado que **ouviu**. Sanidade, não evidência.
  */
 class LookTestProtocolTest {
     /**
-     * A pessoa olha exatamente o alvo (ou 4 cm além da borda na seta) 250 ms depois do bipe, e longe do meio enquanto leva o celular;
-     * [noise] = ruído dos quadros.
+     * A pessoa olha exatamente o ponto 250 ms depois do bipe e, nas setas, 4 cm além da borda 860 ms depois de ouvir o lado, sem usar a
+     * tela; e longe do meio enquanto leva o celular. [noise] = ruído dos quadros.
      */
     private class Harness(
         seed: Long = 5L,
         private val charsPerSecond: Double = Double.POSITIVE_INFINITY,
         noise: Double = 0.0,
         rotation: Int = 0,
-        /** O que faz com o celular na mão ou sendo devolvido, a cada quadro: [right], [up], [yaw], [pitch]. */
+        /** O que faz com o celular quando a voz pede para mexer nele, a cada quadro: [right], [up], [yaw], [pitch]. */
         var handle: Harness.() -> Unit = { follow() },
         var noFace: (Harness) -> Boolean = { false },
         /** Pálpebras: altera cada quadro. */
@@ -43,7 +43,7 @@ class LookTestProtocolTest {
         val prompts = mutableListOf<LookPrompt>()
         val beeps = mutableListOf<GuidedBeep>()
 
-        /** (etapa, alvo, seta) no instante de cada bipe de alvo. */
+        /** (etapa, alvo, seta) no instante de cada bipe de alvo ou lado falado. */
         val lit = mutableListOf<Triple<Step, GridTarget?, EightWay?>>()
         val stepMillis = LinkedHashMap<Step, Long>()
         var cameraOff = false
@@ -53,6 +53,9 @@ class LookTestProtocolTest {
         var up = 0.0
         var yaw = 0.0
         var pitch = 0.0
+
+        /** Para [lids]: graus somados à altura medida. */
+        var pitchOffset = 0f
         private var towards: PhoneCue? = null
 
         /** Quadros que ainda anda depois de encaixar: para dentro da folga, não na beira. */
@@ -65,9 +68,13 @@ class LookTestProtocolTest {
         val spokenAtMillis = mutableListOf<Pair<Long, LookPrompt>>()
         private var pendingId: Int? = null
         private var spokenAt = 0L
-        private var beepAt = 0L
-        private var gaze = at(GridTarget(0.5f, 0.5f), null)
+        private var gaze = at(GridTarget(0.5f, 0.5f))
         private var next = gaze
+        private var arrivesAt = 0L
+
+        /** (instante do fim da última fala, instante do quadro) de cada quadro aceito nas setas, em ms. */
+        val arrowFrames = mutableListOf<Pair<Long, Long>>()
+        private var saidAt = 0L
 
         val step get() = protocol.step
         val result get() = assertNotNull(protocol.result)
@@ -77,6 +84,15 @@ class LookTestProtocolTest {
             spokenAtMillis += clock.nowNanos() / 1_000_000 to prompt
             pendingId = id
             spokenAt = clock.nowNanos()
+            val way = heard[prompt] ?: return
+            lit += Triple(protocol.step, protocol.displayTarget, protocol.displayArrow)
+            look(side(way), spokenAt + (prompt.text.length / charsPerSecond * 1e9).toLong() + 860_000_000L)
+        }
+
+        private fun look(at: Vec, arrives: Long) {
+            if (clock.nowNanos() >= arrivesAt) gaze = next
+            next = at
+            arrivesAt = arrives
         }
 
         override fun stopSpeech() {
@@ -88,26 +104,20 @@ class LookTestProtocolTest {
             if (beep == GuidedBeep.GUIDE) guideBeeps += clock.nowNanos() / 1_000_000 to (protocol.speaking || protocol.guide?.seesFace != true)
             if (beep != GuidedBeep.TARGET) return
             lit += Triple(protocol.step, protocol.displayTarget, protocol.displayArrow)
-            gaze = next
-            next = at(protocol.displayTarget ?: GridTarget(0.5f, 0.5f), protocol.displayArrow)
-            beepAt = clock.nowNanos()
+            look(at(protocol.displayTarget ?: GridTarget(0.5f, 0.5f)), clock.nowNanos() + 250_000_000L)
         }
 
-        private fun at(t: GridTarget, arrow: EightWay?): Vec = if (arrow != null) {
-            Vec(arrow.dx * (PHONE_PORTRAIT.widthCm / 2.0 + 4), arrow.dy * (PHONE_PORTRAIT.heightCm / 2.0 + 4), 0.0)
-        } else {
+        private fun side(way: EightWay) =
+            Vec(way.dx * (PHONE_PORTRAIT.widthCm / 2.0 + 4), way.dy * (PHONE_PORTRAIT.heightCm / 2.0 + 4), 0.0)
+
+        private fun at(t: GridTarget) =
             Vec(PHONE_PORTRAIT.xCm(t.xFrac - 0.5f).toDouble(), -PHONE_PORTRAIT.yCm(t.yFrac - 0.5f).toDouble(), 0.0)
-        }
 
-        val place get() = protocol.place
-        fun handMillis() = HANDS_ON.sumOf { stepMillis[it] ?: 0L } / 1_000
-
-        /** Leva o celular para onde o guia manda, [cm] por quadro (~10 cm/s), até um pouco depois de encaixar; devolve sempre na altura do suporte. */
+        /** Leva o celular para onde o guia manda, [cm] por quadro (~10 cm/s), até um pouco depois de encaixar; sem guia, de volta à calibração. */
         fun follow(cm: Double = 0.33) {
-            if (place == PhonePlace.STAND) {
+            if (step == Step.BACK_TO_PLACE) {
+                right -= right.coerceIn(-cm, cm)
                 up -= up.coerceIn(-cm, cm)
-                yaw = 0.0
-                pitch = 0.0
             }
             val g = protocol.guide ?: return
             val cue = g.cue
@@ -126,17 +136,6 @@ class LookTestProtocolTest {
             }
         }
 
-        /** Em vez de deslizar, gira o celular para levar o rosto ao molde, e insiste. */
-        fun turnInstead() {
-            when (place) {
-                PhonePlace.RIGHT -> yaw = (yaw - 0.5).coerceAtLeast(-14.0)
-                PhonePlace.LEFT -> yaw = (yaw + 0.5).coerceAtMost(14.0)
-                PhonePlace.TOP -> pitch = (pitch - 0.5).coerceAtLeast(-14.0)
-                PhonePlace.BOTTOM -> pitch = (pitch + 0.5).coerceAtMost(14.0)
-                else -> follow()
-            }
-        }
-
         fun step() {
             clock.advanceNanos(FRAME_NANOS_30FPS)
             stepMillis[step] = (stepMillis[step] ?: 0L) + FRAME_NANOS_30FPS / 1_000
@@ -144,14 +143,16 @@ class LookTestProtocolTest {
             val id = pendingId
             if (id != null && !endless(prompts.last()) && now - spokenAt >= prompts.last().text.length / charsPerSecond * 1e9) {
                 pendingId = null
+                saidAt = now
                 protocol.onSpeechDone(id, audible)
             }
             protocol.onTick()
             if (step in HANDS_ON) handle()
             scene.apply(Move(phoneRight = right, phoneUp = up, phoneYawDeg = yaw, phonePitchDeg = pitch))
-            val at = if (protocol.guide != null) AWAY else if (now - beepAt < 250_000_000L) gaze else next
+            val at = if (protocol.guide != null) AWAY else if (now < arrivesAt) gaze else next
             val f = lids(this, scene.frame(at))
             if (!cameraOff) protocol.onFrame(if (noFace(this)) FaceFeatures.noFace(f.tsNanos) else f)
+            if (step == Step.ARROWS && protocol.collector?.lastFrameAccepted == true && !protocol.speaking) arrowFrames += saidAt / 1_000_000 to now / 1_000_000
             assertFalse(protocol.collecting && protocol.speaking)
         }
 
@@ -180,18 +181,16 @@ class LookTestProtocolTest {
         fun count(prompt: LookPrompt) = prompts.count { it == prompt }
 
         private companion object {
-            val HANDS_ON = setOf(Step.HAND_ASK, Step.HAND_GUIDE, Step.HAND, Step.RETURN)
+            val HANDS_ON = setOf(Step.ADJUST_PHONE, Step.BACK_TO_PLACE, Step.MOVE_PHONE)
             val AWAY = Vec(9.0, -12.0, 0.0)
-        }
-    }
 
-    private fun ask(place: PhonePlace) = when (place) {
-        PhonePlace.MIDDLE -> LookPrompt.AT_MIDDLE
-        PhonePlace.RIGHT -> LookPrompt.AT_RIGHT
-        PhonePlace.LEFT -> LookPrompt.AT_LEFT
-        PhonePlace.TOP -> LookPrompt.AT_TOP
-        PhonePlace.BOTTOM -> LookPrompt.AT_BOTTOM
-        PhonePlace.STAND -> LookPrompt.RETURN
+            /** O que cada fala manda olhar, escrito aqui de novo: trocar duas falas no roteiro tem de aparecer como erro. */
+            val heard = mapOf(
+                "Meio." to EightWay.CENTER, "Cima." to EightWay.UP, "Cima e direita." to EightWay.UP_RIGHT, "Direita." to EightWay.RIGHT,
+                "Baixo e direita." to EightWay.DOWN_RIGHT, "Baixo." to EightWay.DOWN, "Baixo e esquerda." to EightWay.DOWN_LEFT,
+                "Esquerda." to EightWay.LEFT, "Cima e esquerda." to EightWay.UP_LEFT,
+            ).mapKeys { (text, _) -> LookPrompt.entries.single { it.text == text } }
+        }
     }
 
     private fun LookTestResult.measured(m: LookModel) = assertNotNull(look).models.getValue(m).let { it.still.measured to it.moved.measured }
@@ -202,28 +201,26 @@ class LookTestProtocolTest {
         val look = assertNotNull(r.look)
         // Pessoa exata: um alvo trocado, ou um quadro de outra posição no meio, apareceria como erro de vários cm.
         assertTrue(look.models.getValue(LookModel.TODAY).still.meanErrorCm < 0.6f, "${look.models[LookModel.TODAY]?.still}")
-        assertTrue(look.models.getValue(LookModel.HEAD).moved.meanErrorCm < 1.5f, "${look.models[LookModel.HEAD]?.moved}")
+        assertTrue(look.models.getValue(LookModel.RECENTER).moved.meanErrorCm < 1.5f, "${look.models[LookModel.RECENTER]?.moved}")
         assertTrue(look.models.getValue(LookModel.TODAY).moved.meanErrorCm > 3f)
         assertTrue(assertNotNull(look.headRangeStill).horizontalDegrees < 0.5f, "o parado viu o celular andar: ${look.headRangeStill}")
         assertEquals(AreaScore(12, 12, 12), look.models.getValue(LookModel.TODAY).areas)
         val s = assertNotNull(r.eightWay)
         assertEquals(24, s.measured)
         assertEquals(24, s.totalHits, "$s")
-        assertFalse(r.signalLost || r.endedEarly)
+        assertFalse(r.signalLost || r.endedEarly || r.leftPlace)
+        assertEquals(listOf(Step.CALIBRATION, Step.STILL, Step.MOVED, Step.ARROWS), r.positions.keys.toList())
     }
 
     @Test
-    fun oneRunMeasuresTheSixModelsAndTheEightWays() {
+    fun oneRunMeasuresTheThreeModelsAndTheEightWays() {
         val h = Harness()
         val r = h.finish()
         assertComplete(r)
         assertEquals(
-            listOf(LookPrompt.PREPARATION, LookPrompt.STILL_INTRO, LookPrompt.HAND) +
-                listOf(LookPrompt.AT_MIDDLE, LookPrompt.AT_RIGHT, LookPrompt.AT_LEFT, LookPrompt.AT_TOP, LookPrompt.AT_BOTTOM).flatMap { listOf(it, LookPrompt.HOLD) } +
-                listOf(LookPrompt.RETURN, LookPrompt.RELEASE, LookPrompt.ARROWS, LookPrompt.FINISHED),
-            h.prompts,
+            listOf(LookPrompt.PREPARATION, LookPrompt.STILL_INTRO, LookPrompt.MOVE_PHONE, LookPrompt.RELEASE, LookPrompt.ARROWS, LookPrompt.FINISHED),
+            h.prompts.filter { !it.name.startsWith("LOOK_") },
         )
-        assertEquals(HandPlaces(5, emptyList()), r.hand)
         assertEquals(setOf(GuidedBeep.TARGET, GuidedBeep.GUIDE, GuidedBeep.END), h.beeps.toSet()) // nunca acerto nem erro
         assertEquals(true, r.movedSettled)
         assertEquals(emptyList(), LookSummary.incidents(r))
@@ -235,11 +232,11 @@ class LookTestProtocolTest {
         assertEquals(GRID_3X4_CENTERS.toSet(), still.filter { t -> still.count { it == t } == 1 }.toSet())
         val areas = (0 until 6).map(LookTrial.AREAS::target).toSet()
         assertEquals(areas, still.filter { t -> still.count { it == t } == 2 }.toSet())
-        assertEquals(List(5) { GridTarget(0.5f, 0.5f) }, h.lit(Step.HAND).map { it.second })
         assertEquals(GRID_3X4_CENTERS.toSet(), h.lit(Step.MOVED).map { it.second }.toSet())
         assertEquals(12, h.lit(Step.MOVED).size)
         val arrows = h.lit(Step.ARROWS)
         assertEquals(27, arrows.size)
+        assertEquals(arrows.map { (it.third ?: EightWay.CENTER).prompt }, h.prompts.filter { it.name.startsWith("LOOK_") })
         for (round in arrows.chunked(9)) {
             assertNull(round.first().third)
             assertEquals(GridTarget(0.5f, 0.5f), round.first().second)
@@ -270,193 +267,57 @@ class LookTestProtocolTest {
         )
     }
 
-    /** Velocidade é princípio do produto: com falas a ~19 caracteres/s (1,3×), no máximo 220 s, e só a mão e a devolução cresceram. */
+    /** A medida de cada seta espera 1,0 s depois do **fim** da fala, também com fala lenta, e dura 0,8 s. */
     @Test
-    fun aCleanRunTakesLessThan220Seconds() {
+    fun arrowsAreMeasuredOneSecondAfterTheVoice() {
+        for (speed in listOf(8.0, 19.0)) {
+            val h = Harness(charsPerSecond = speed)
+            assertComplete(h.finish())
+            val each = h.arrowFrames.groupBy({ it.first }, { it.second }).toList()
+            assertEquals(27, each.size)
+            for ((said, frames) in each) {
+                assertTrue(frames.first() - said in 1_000L..1_070L, "$speed: 1º quadro ${frames.first() - said} ms depois da fala")
+                assertTrue(frames.last() - frames.first() in 730L..800L, "$speed: ${frames.last() - frames.first()} ms")
+            }
+        }
+    }
+
+    /** Velocidade é princípio do produto: com falas a ~19 caracteres/s (1,3×). */
+    @Test
+    fun aCleanRunTakesLessThan180Seconds() {
         val h = Harness(charsPerSecond = 19.0)
         val r = h.finish()
         println("OLHAR roteiro com fala: ${r.durationMillis} ms; por passo (s): " + h.stepMillis.entries.joinToString { "${it.key} ${cm(it.value / 1e6)}" })
         assertComplete(r)
-        assertTrue(r.durationMillis in 170_000L..220_000L, "${r.durationMillis} ms")
-        val hand = h.handMillis()
-        assertTrue(r.durationMillis - hand < 125_000L, "o resto do teste ficou mais lento: ${r.durationMillis - hand} ms")
+        assertTrue(r.durationMillis in 120_000L..180_000L, "${r.durationMillis} ms")
+        assertTrue(assertNotNull(h.stepMillis[Step.ARROWS]) < 70_000_000L, "${h.stepMillis}")
     }
 
-    /** Quem não leva o celular ouve as correções, perde duas posições e segue sem a mudança 1. */
+    // --- levar o celular ao novo lugar ----------------------------------------------------------------------------
+
+    /** Girar em vez de deslizar é dito antes das outras correções e nunca encaixa. */
     @Test
-    fun aPhoneThatStaysPutLosesTwoPlacesAndTheTestGoesOn() {
-        val h = Harness(handle = { if (place != PhonePlace.MIDDLE && step != Step.RETURN) Unit else follow() })
+    fun turningInsteadOfSlidingIsToldAndNeverFits() {
+        val h = Harness(charsPerSecond = 19.0, handle = { yaw = (yaw - 0.5).coerceAtLeast(-14.0) })
         val r = h.finish()
-        assertEquals(HandPlaces(1, listOf(PlaceLoss.TIME, PlaceLoss.TIME)), r.hand)
-        assertTrue(h.count(LookPrompt.MORE_RIGHT) in 5..7 && h.count(LookPrompt.MORE_LEFT) in 5..7, "${h.prompts}")
-        assertEquals(1, h.count(LookPrompt.NEXT_POSITION))
-        assertEquals(1, h.count(LookPrompt.HAND_SKIPPED))
-        assertFalse(LookPrompt.AT_TOP in h.prompts)
-        val head = assertNotNull(r.look).head
-        assertFalse(head.measured)
-        assertTrue(head.acceptedMillis in 2_200L..2_300L, "$head")
-        assertEquals(0 to 0, r.measured(LookModel.HEAD))
-        assertEquals(24 to 12, r.measured(LookModel.TODAY))
-        assertEquals(24, assertNotNull(r.eightWay).totalHits)
-        assertEquals(true, r.movedSettled)
-        assertEquals(listOf("celular na mão: 1 de 5 posições medidas; perdidas: 2 sem encaixar a tempo. Refaça a execução"), LookSummary.incidents(r))
-        assertEquals(
-            "faltaram posições com o celular na mão: 2,2 s medidos de 8,0",
-            LookSummary.verdicts(r.look!!, r.eightWay).first().detail,
-        )
-        // Só andou depois de ouvir a correção: basta.
-        val later = Harness(handle = { if (place == PhonePlace.MIDDLE || step == Step.RETURN || prompts.last().name.startsWith("MORE")) follow() })
-        assertComplete(later.finish())
-        assertEquals(HandPlaces(5, emptyList()), later.result.hand)
-    }
-
-    /** Uma posição perdida ainda dá os 8 s; qual delas e por quê não importa. */
-    @Test
-    fun fourPlacesAreEnough() {
-        for (missing in PhonePlace.HAND) {
-            val r = Harness(lids = { h, f -> if (h.place == missing) f.copy(openLeft = 0.02f, openRight = 0.02f, eyeBlinkLeft = 0.9f, eyeBlinkRight = 0.9f) else f })
-                .also { assertComplete(it.finish()) }
-            assertEquals(HandPlaces(4, listOf(PlaceLoss.EYES)), r.result.hand)
-            assertEquals(1, r.count(LookPrompt.EYES_UNSEEN), "$missing")
-            assertTrue(assertNotNull(r.result.look).head.acceptedMillis in 8_800L..9_100L)
-            assertEquals(if (missing == PhonePlace.BOTTOM) 0 else 1, r.count(LookPrompt.NEXT_POSITION)) // depois da última não há próxima
-        }
-    }
-
-    @Test
-    fun turningInsteadOfSlidingIsToldAndNeverMeasured() {
-        val h = Harness(charsPerSecond = 19.0, handle = { turnInstead() })
-        val r = h.finish()
-        assertEquals(HandPlaces(1, listOf(PlaceLoss.TURNED, PlaceLoss.TURNED)), r.hand)
         assertTrue(h.count(LookPrompt.TURNED) >= 4, "${h.prompts}")
-        assertFalse(assertNotNull(r.look).head.measured)
-        assertEquals(24, assertNotNull(r.eightWay).totalHits)
-        // O 1º aviso não espera os 4 s das outras correções.
-        val asked = h.spokenAtMillis.first { it.second == LookPrompt.AT_RIGHT }
+        assertFalse(LookPrompt.RELEASE in h.prompts)
+        assertEquals(false, r.movedSettled)
+        val asked = h.spokenAtMillis.first { it.second == LookPrompt.MOVE_PHONE }
         val warned = h.spokenAtMillis.first { it.second == LookPrompt.TURNED }
-        assertTrue(warned.first - asked.first - LookPrompt.AT_RIGHT.text.length / 19.0 * 1_000 in 1_900.0..2_300.0, "$asked $warned")
-        // Obedeceu ao aviso: mede tudo.
-        val obeys = Harness(handle = {
-            if (prompts.last() == LookPrompt.TURNED) { yaw -= yaw.coerceIn(-1.0, 1.0); pitch -= pitch.coerceIn(-1.0, 1.0) }
-            if (LookPrompt.TURNED in prompts.takeLastWhile { it != place?.let(::ask) }) follow() else turnInstead()
-        })
-        assertComplete(obeys.finish())
-        assertEquals(HandPlaces(5, emptyList()), obeys.result.hand)
+        assertTrue(warned.first - asked.first - LookPrompt.MOVE_PHONE.text.length / 19.0 * 1_000 in 1_900.0..2_300.0, "$asked $warned")
     }
 
-    /** Sair no meio da medida joga fora aquela posição inteira, guia de novo e mede do começo; na 3ª saída, larga. */
+    /** O limite só conta com o pedido já dito: fala lenta não rouba tempo de quem leva o celular. */
     @Test
-    fun leavingThePlaceWhileMeasuringLeavesNoFrames() {
-        fun leaver(times: Int) = Harness().apply {
-            var left = 0
-            var since = 0L
-            handle = {
-                follow()
-                if (place == PhonePlace.RIGHT && protocol.collecting) {
-                    if (since == 0L) since = clock.nowNanos()
-                    if (left < times && clock.nowNanos() - since > 1_500_000_000L) up += 1.0
-                } else {
-                    if (since != 0L) left++
-                    since = 0L
-                }
-            }
-        }
-        for (times in 1..2) {
-            val h = leaver(times)
-            assertComplete(h.finish())
-            assertEquals(times, h.count(LookPrompt.MOVED_AWAY))
-            assertEquals(HandPlaces(5, emptyList()), h.result.hand)
-            assertTrue(assertNotNull(h.result.look).head.acceptedMillis in 11_000L..11_300L, "${h.result.look?.head}")
-        }
-        val h = leaver(9)
-        assertTrue(assertNotNull(h.finish().look).head.measured)
-        assertEquals(HandPlaces(4, listOf(PlaceLoss.MOVED_AWAY)), h.result.hand)
-        assertEquals(2, h.count(LookPrompt.MOVED_AWAY))
-    }
-
-    /** Rosto que some na medida: refaz a posição e diz o motivo certo, não "saiu do lugar". */
-    @Test
-    fun aFaceLostWhileMeasuringIsNotCalledLeavingThePlace() {
-        var since = 0L
-        val h = Harness(noFace = {
-            val measuring = it.protocol.place == PhonePlace.LEFT && it.protocol.collecting
-            if (measuring && since == 0L) since = it.clock.nowNanos()
-            since != 0L && it.clock.nowNanos() - since in 500_000_000L..1_200_000_000L
-        })
-        assertComplete(h.finish())
-        assertEquals(1, h.count(LookPrompt.FACE_LOST))
-        assertEquals(0, h.count(LookPrompt.MOVED_AWAY))
-        assertEquals(HandPlaces(5, emptyList()), h.result.hand)
-    }
-
-    /** Um instante fora do lugar não refaz a medida, mas também não entra nela. */
-    @Test
-    fun aShortSlipIsSkippedNotRestarted() {
-        val h = Harness()
-        var slips = 0
-        var before = 0
-        var out = 0
-        h.handle = {
-            follow()
-            // Conta feita no quadro seguinte: o que estava fora do lugar não entrou.
-            val accepted = protocol.attemptMotion?.accepted ?: 0
-            if (protocol.collecting && !protocol.inPlace) {
-                assertEquals(before, accepted)
-                out++
-            }
-            before = accepted
-            if (place == PhonePlace.TOP && protocol.collecting && slips < 6) up += if (slips++ % 2 == 0) 8.0 else -8.0
-        }
-        assertComplete(h.finish())
-        assertEquals(6, slips)
-        assertEquals(3, out)
-        assertEquals(0, h.count(LookPrompt.MOVED_AWAY))
-        assertEquals(HandPlaces(5, emptyList()), h.result.hand)
-    }
-
-    /** Ninguém segura na mesma inclinação do suporte: os lados partem do meio medido na mão, não da calibração. */
-    @Test
-    fun theSidesStartFromTheMiddleInTheHand() {
-        for ((y, p) in listOf(9.0 to -9.0, -9.0 to 9.0)) {
-            val h = Harness(handle = {
-                follow()
-                if (step == Step.HAND_ASK) { yaw = y; pitch = p }
-            })
-            assertComplete(h.finish())
-            assertEquals(HandPlaces(5, emptyList()), h.result.hand)
-            assertEquals(0, h.count(LookPrompt.TURNED))
-        }
-    }
-
-    /** Meio perdido: os lados partem da última posição vista; nunca visto, da calibração. */
-    @Test
-    fun aLostMiddleStillGivesTheSidesAReference() {
-        // Segura 5 cm acima e 8° virado e não sai de lá até a voz pedir um lado.
-        val h = Harness(handle = { if (step == Step.HAND_ASK || place == PhonePlace.MIDDLE) { up = 9.0; yaw = 8.0 } else follow() })
-        h.startTo(Step.HAND_ASK)
-        h.runUntil { h.place == PhonePlace.RIGHT }
-        assertEquals(9.0, h.up)
-        assertComplete(h.finish())
-        assertEquals(HandPlaces(4, listOf(PlaceLoss.TIME)), h.result.hand)
-        assertEquals(0, h.count(LookPrompt.TURNED))
-
-        val unseen = Harness(noFace = { it.place == PhonePlace.MIDDLE })
-        assertComplete(unseen.finish())
-        assertTrue(unseen.count(LookPrompt.FACE_LOST) >= 4)
-        assertEquals(HandPlaces(4, listOf(PlaceLoss.TIME)), unseen.result.hand)
-    }
-
-    /** O limite só conta com a voz calada sobre o lugar: fala lenta não rouba tempo de quem procura. */
-    @Test
-    fun theLimitStartsAfterTheVoiceSaysThePlace() {
-        for (speed in listOf(5.0, 19.0)) {
-            val h = Harness(charsPerSecond = speed, handle = { if (place != PhonePlace.RIGHT) follow() })
-            h.startTo(Step.HAND_ASK)
-            h.runUntil { h.prompts.last() == LookPrompt.AT_RIGHT }
+    fun theLimitStartsAfterTheVoiceAsks() {
+        for (speed in listOf(8.0, 19.0)) {
+            val h = Harness(charsPerSecond = speed, handle = {})
+            h.startTo(Step.MOVE_PHONE)
             val asked = h.clock.nowNanos()
-            h.runUntil { h.prompts.last() == LookPrompt.NEXT_POSITION }
-            val guided = (h.clock.nowNanos() - asked) / 1e9 - LookPrompt.AT_RIGHT.text.length / speed
-            assertTrue(guided in 25.0..25.5, "$speed: $guided s")
+            h.runTo(Step.MOVED)
+            val guided = (h.clock.nowNanos() - asked) / 1e9 - LookPrompt.MOVE_PHONE.text.length / speed
+            assertTrue(guided in 30.0..30.5, "$speed: $guided s")
         }
     }
 
@@ -464,112 +325,227 @@ class LookTestProtocolTest {
     @Test
     fun fittingDuringACorrectionCutsIt() {
         val h = Harness(charsPerSecond = 4.0)
-        h.handle = { if (place != PhonePlace.RIGHT || prompts.last() != LookPrompt.AT_RIGHT) follow(0.5) }
-        h.startTo(Step.HAND_ASK)
+        h.handle = { if (prompts.last() != LookPrompt.MOVE_PHONE) follow(0.5) }
+        h.startTo(Step.MOVE_PHONE)
         h.runUntil { h.prompts.last() == LookPrompt.MORE_RIGHT }
         val said = h.clock.nowNanos()
-        h.runUntil { h.step == Step.HAND }
+        h.runUntil { h.prompts.last() == LookPrompt.RELEASE }
         val cut = (h.clock.nowNanos() - said) / 1_000_000
-        assertTrue(cut < 1_500, "$cut ms") // a fala inteira levaria 9 s
-        assertEquals(LookPrompt.HOLD, h.prompts.last())
+        assertTrue(cut < 2_500, "$cut ms") // a fala inteira levaria 9 s
         assertComplete(h.finish())
     }
 
     @Test
     fun theGuideBeepsFasterNearThePlaceAndIsMuteWhenItShouldBe() {
-        val h = Harness(charsPerSecond = 19.0, handle = { follow(0.12) }, noFace = { it.place == PhonePlace.LEFT && it.clock.nowNanos() / 500_000_000L % 7 == 0L })
+        val h = Harness(charsPerSecond = 19.0, handle = { if (prompts.last() != LookPrompt.MOVE_PHONE || !protocol.speaking) follow(0.08) }, noFace = { it.step == Step.MOVE_PHONE && it.clock.nowNanos() / 500_000_000L % 7 == 0L })
         assertComplete(h.finish())
         assertTrue(h.guideBeeps.none { it.second }, "bipe com a voz falando ou sem rosto")
         val gaps = h.guideBeeps.zipWithNext { a, b -> b.first - a.first }
         assertTrue(gaps.all { it >= 200 } && gaps.any { it in 200..234 }, "$gaps")
-        val still = Harness(handle = { if (place != PhonePlace.RIGHT) follow() })
-        still.startTo(Step.HAND_ASK)
-        still.runUntil { still.prompts.last() == LookPrompt.AT_RIGHT }
-        val before = still.guideBeeps.size
+        val still = Harness(handle = {})
+        still.startTo(Step.MOVE_PHONE)
         still.runUntil { still.prompts.last() == LookPrompt.MORE_RIGHT }
-        assertTrue(still.guideBeeps.drop(before).zipWithNext { a, b -> b.first - a.first }.all { it in 900..934 }, "${still.guideBeeps}")
+        val far = still.guideBeeps.zipWithNext { a, b -> b.first - a.first }
+        assertTrue(far.isNotEmpty() && far.all { it in 600..934 }, "$far")
     }
 
     /** A seta nunca contradiz a voz, e some quando o celular passou do lugar ou encaixou. */
     @Test
     fun theArrowSaysTheSameAsTheVoice() {
-        val h = Harness(handle = { if (place != PhonePlace.TOP) follow() })
-        h.startTo(Step.HAND_ASK)
-        val sides = mapOf(PhonePlace.RIGHT to PhoneSide.RIGHT, PhonePlace.LEFT to PhoneSide.LEFT, PhonePlace.TOP to PhoneSide.UP)
+        val h = Harness(handle = {})
+        h.startTo(Step.STILL)
         assertNull(h.protocol.phoneArrow)
-        for ((place, side) in sides) {
-            h.runUntil { h.place == place && h.protocol.guide != null }
-            h.run(0.2)
-            assertEquals(side, h.protocol.phoneArrow, "$place")
-        }
-        h.up += 20.0 // passou do lugar
+        assertNull(h.protocol.inPlace)
+        h.runTo(Step.MOVE_PHONE)
+        h.run(0.2)
+        assertEquals(PhoneSide.RIGHT, h.protocol.phoneArrow)
+        assertEquals(false, h.protocol.inPlace)
+        assertNull(h.protocol.displayTarget)
+        h.right = 25.0 // passou do lugar
         h.run(0.2)
         assertNull(h.protocol.phoneArrow)
-        h.runUntil { h.prompts.last() == LookPrompt.MORE_DOWN }
-        assertEquals(PhoneSide.DOWN, h.protocol.phoneArrow)
-        h.runUntil { h.step == Step.HAND_GUIDE && h.place == PhonePlace.BOTTOM }
-        h.runTo(Step.HAND)
-        assertNull(h.protocol.phoneArrow)
-        assertNull(h.protocol.guide) // na medida, só o ponto do meio
-        assertEquals(GridTarget(0.5f, 0.5f), h.protocol.displayTarget)
-        h.runTo(Step.RETURN)
+        h.runUntil { h.prompts.last() == LookPrompt.MORE_LEFT }
+        assertEquals(PhoneSide.LEFT, h.protocol.phoneArrow)
+        h.handle = { follow() }
+        h.runUntil { h.prompts.last() == LookPrompt.RELEASE }
         h.run(0.1)
-        assertEquals(PhoneSide.RIGHT, h.protocol.phoneArrow)
-        assertNull(h.protocol.displayTarget)
+        assertNull(h.protocol.phoneArrow)
+        assertNull(h.protocol.guide) // já no lugar, só o ponto do meio
+        assertEquals(true, h.protocol.inPlace)
+        assertEquals(GridTarget(0.5f, 0.5f), h.protocol.displayTarget)
+        assertComplete(h.finish())
     }
 
-    /** Sem a posição da cabeça não há como guiar: não mede a mão, pede a devolução e segue. */
+    /** Sem a posição da cabeça não há como guiar nem conferir o lugar: mede como estiver e segue. */
     @Test
     fun aCameraWithoutHeadPoseSkipsTheGuide() {
-        val h = Harness(lids = { _, f -> f.copy(headYaw = Float.NaN) }, handle = {})
-        val r = h.finish()
-        assertEquals(HandPlaces(0, emptyList()), r.hand)
+        val r = Harness(lids = { _, f -> f.copy(headYaw = Float.NaN) }, handle = {}).finish()
         assertEquals(false, r.movedSettled)
+        assertFalse(r.leftPlace)
+        assertEquals(emptyMap(), r.positions)
+        assertEquals(emptyList(), LookSummary.positionLines(r))
         assertEquals(24 to 12, r.measured(LookModel.TODAY))
         assertEquals(24, assertNotNull(r.eightWay).totalHits)
     }
 
-    /** O que uma pessoa pior possível gasta na mão e na devolução, tudo no limite: acaba, e a gravação de 10 min ainda cabe. */
+    // --- posição do celular ---------------------------------------------------------------------------------------
+
+    /** O conselho sai uma vez, antes dos 9 pontos, e nunca impede: quem não arruma espera 15 s; quem arruma e para, menos. */
     @Test
-    fun theWorstPersonStillFinishes() {
-        // Procura por 18 s em cada posição e sai duas vezes perto do fim da medida.
-        val out = Harness(charsPerSecond = 19.0)
-        var place: PhonePlace? = null
-        var since = 0L
-        var measuring = 0L
-        var left = 0
-        out.handle = {
-            val now = clock.nowNanos()
-            if (this.place != place) { place = this.place; left = 0; since = 0L }
-            if (since == 0L && !protocol.speaking) since = now
-            if (since != 0L && now - since > 18_000_000_000L) follow()
-            if (protocol.collecting) {
-                if (measuring == 0L) measuring = now
-                if (left < 2 && now - measuring > 2_000_000_000L) up += 1.0
-            } else {
-                if (measuring != 0L) left++
-                measuring = 0L
-            }
+    fun thePhoneAdviceIsSaidOnceAndNeverBlocks() {
+        fun tilted(degrees: Float, fixes: Boolean) = Harness(
+            charsPerSecond = 19.0,
+            lids = { h, f -> f.copy(headPitch = f.headPitch + if (fixes && h.step == Step.ADJUST_PHONE && !h.protocol.speaking) 0f else h.pitchOffset) },
+        ).apply { pitchOffset = degrees }
+        val ignores = tilted(40f, fixes = false)
+        ignores.startTo(Step.CALIBRATION)
+        assertEquals(listOf(LookPrompt.PREPARATION, LookPrompt.PHONE_LOW), ignores.prompts)
+        val waited = assertNotNull(ignores.stepMillis[Step.ADJUST_PHONE]) / 1_000 - (LookPrompt.PHONE_LOW.text.length / 19.0 * 1_000).toLong()
+        assertTrue(waited in 15_000L..15_400L, "$waited ms")
+        assertComplete(ignores.finish())
+        assertEquals(1, ignores.count(LookPrompt.PHONE_LOW))
+        val fixes = tilted(40f, fixes = true)
+        fixes.startTo(Step.CALIBRATION)
+        val short = assertNotNull(fixes.stepMillis[Step.ADJUST_PHONE]) / 1_000 - (LookPrompt.PHONE_LOW.text.length / 19.0 * 1_000).toLong()
+        assertTrue(short in 1_000L..1_500L, "$short ms")
+
+        val advice = mapOf<(FaceFeatures) -> FaceFeatures, LookPrompt?>(
+            { f: FaceFeatures -> f.copy(headPitch = -20f, headYaw = 0f, headRoll = 0f) } to LookPrompt.PHONE_HIGH,
+            { f: FaceFeatures -> f.copy(headPitch = 0f, headYaw = 20f, headRoll = 0f) } to LookPrompt.PHONE_ASIDE,
+            { f: FaceFeatures -> f.copy(headPitch = 0f, headYaw = 0f, headRoll = -20f) } to LookPrompt.PHONE_CROOKED,
+            { f: FaceFeatures -> f.copy(headPitch = 14f, headYaw = 14f, headRoll = 14f) } to null,
+        )
+        for ((change, said) in advice) {
+            val h = Harness(charsPerSecond = 19.0, lids = { _, f -> change(f) })
+            h.startTo(Step.CALIBRATION)
+            assertEquals(listOfNotNull(LookPrompt.PREPARATION, said), h.prompts)
         }
-        val r = out.finish()
-        println("OLHAR pior caso medindo tudo: ${r.durationMillis} ms, mão e devolução ${out.handMillis()} ms, ${r.hand}")
-        assertEquals(HandPlaces(5, emptyList()), r.hand)
-        val lost = Harness(charsPerSecond = 19.0, handle = {}).finish()
-        println("OLHAR duas perdidas e nunca devolvido: ${lost.durationMillis} ms, ${lost.hand}")
-        assertTrue(maxOf(r.durationMillis, lost.durationMillis) < 480_000L)
-        assertEquals(24, assertNotNull(lost.eightWay).totalHits)
+        // Um instante torto no meio da fala não é conselho; quase sem rosto, não se sabe.
+        val moment = Harness(charsPerSecond = 19.0, lids = { h, f -> if (h.step == Step.PREPARATION && h.clock.nowNanos() < 2_000_000_000L) f.copy(headPitch = 40f) else f })
+        moment.startTo(Step.CALIBRATION)
+        assertEquals(listOf(LookPrompt.PREPARATION), moment.prompts)
+        var seen = 0
+        val hidden = Harness(charsPerSecond = 19.0, noFace = { it.step == Step.PREPARATION && ++seen > 4 }, lids = { _, f -> f.copy(headPitch = 40f) })
+        hidden.startTo(Step.CALIBRATION)
+        assertEquals(listOf(LookPrompt.PREPARATION), hidden.prompts)
+    }
+
+    /** Pausa no conselho volta à preparação; o toque de quem arruma o celular não pausa. */
+    @Test
+    fun pausingDuringTheAdviceStartsOver() {
+        val h = Harness(charsPerSecond = 19.0, lids = { _, f -> f.copy(headPitch = 30f) })
+        h.startTo(Step.ADJUST_PHONE)
+        h.protocol.onTouch()
+        assertEquals(Step.ADJUST_PHONE, h.step)
+        h.protocol.pause()
+        h.protocol.resume()
+        assertEquals(listOf(LookPrompt.PREPARATION, LookPrompt.PHONE_LOW, LookPrompt.PREPARATION), h.prompts)
+        assertComplete(h.finish())
+        assertEquals(0, h.result.interruptions)
+    }
+
+    /** Saiu do lugar antes dos 24 alvos: a voz avisa, espera a volta e a execução vale. */
+    @Test
+    fun leavingThePlaceBeforeTheTargetsWaitsForTheReturn() {
+        for ((r, u) in listOf(6.0 to 0.0, -6.0 to 0.0, 0.0 to 10.0, 0.0 to -10.0)) {
+            val h = Harness(charsPerSecond = 19.0)
+            h.startTo(Step.STILL_INTRO)
+            h.right = r
+            h.up = u
+            assertComplete(h.finish())
+            assertEquals(1, h.count(LookPrompt.LEFT_PLACE), "$r $u")
+            assertNull(LookSummary.invalid(h.result))
+            assertTrue(assertNotNull(h.stepMillis[Step.BACK_TO_PLACE]) < 6_000_000L, "${h.stepMillis}")
+        }
+        // Mudança pequena não avisa.
+        val near = Harness(charsPerSecond = 19.0)
+        near.startTo(Step.STILL_INTRO)
+        near.right = 2.0
+        near.runTo(Step.STILL)
+        assertFalse(LookPrompt.LEFT_PLACE in near.prompts)
+    }
+
+    /** Não voltou: 10 s depois mede assim mesmo, e o resumo diz que a execução não vale. */
+    @Test
+    fun whoDoesNotReturnIsMeasuredAndTheRunDoesNotCount() {
+        for (stuck in listOf(false, true)) {
+            val h = Harness(charsPerSecond = 19.0, handle = { if (step == Step.MOVE_PHONE) follow() }, endless = { stuck && it == LookPrompt.LEFT_PLACE })
+            h.startTo(Step.STILL_INTRO)
+            h.right = 6.0
+            h.runTo(Step.STILL)
+            val said = if (stuck) 30_000L else (LookPrompt.LEFT_PLACE.text.length / 19.0 * 1_000).toLong()
+            val waited = assertNotNull(h.stepMillis[Step.BACK_TO_PLACE]) / 1_000 - said
+            assertTrue(waited in 10_000L..10_400L, "$stuck: $waited ms")
+            val r = h.finish()
+            assertTrue(r.leftPlace)
+            assertEquals(24 to 12, r.measured(LookModel.TODAY))
+            assertTrue(assertNotNull(LookSummary.invalid(r)).startsWith("Esta execução NÃO vale: "))
+            // E não soma nas 8 direções, nem fica guardada para a próxima.
+            val runs = EightWayRuns()
+            assertEquals(1, assertNotNull(runs.add(r)).runs)
+            assertFalse(runs.hasPrevious)
+            assertEquals(1, assertNotNull(runs.add(r.copy(leftPlace = false))).runs)
+            assertEquals(1, assertNotNull(runs.add(r)).runs)
+            assertEquals(2, assertNotNull(runs.add(r.copy(leftPlace = false))).runs)
+        }
+    }
+
+    /** Durante os 24 alvos nada para: até 1 s fora, vale; mais que isso, não. Rosto perdido não é sair do lugar. */
+    @Test
+    fun leavingDuringTheTargetsOnlyMarksTheRun() {
+        for ((millis, counts) in listOf(900L to true, 1_200L to false)) {
+            val h = Harness()
+            h.startTo(Step.STILL)
+            h.run(5.0)
+            h.right = 6.0
+            h.run(millis / 1_000.0)
+            h.right = 0.0
+            val r = h.finish()
+            assertEquals(!counts, r.leftPlace, "$millis ms")
+            assertFalse(LookPrompt.LEFT_PLACE in h.prompts)
+            assertEquals(0, r.pauses)
+        }
+        val hidden = Harness(noFace = { it.step == Step.STILL && it.lit(Step.STILL).size in 5..6 })
+        assertFalse(hidden.finish().leftPlace)
+    }
+
+    /** Pausar refaz os 9 pontos e os 24 alvos: o que saiu do lugar antes não conta mais. */
+    @Test
+    fun startingOverForgetsThatThePhoneLeft() {
+        val h = Harness()
+        h.startTo(Step.STILL)
+        h.right = 6.0
+        h.run(3.0)
+        h.right = 0.0
+        h.protocol.pause()
+        h.protocol.resume()
+        assertComplete(h.finish())
+    }
+
+    /** O resumo mostra altura, lado e distância de cada etapa. */
+    @Test
+    fun positionsPerStageAreTheMediansOfTheTargets() {
+        val h = Harness(lids = { p, f -> if (p.step == Step.STILL) f.copy(headPitch = f.headPitch + 4f, headZ = 47f) else f })
+        val r = h.finish()
+        val nine = r.positions.getValue(Step.CALIBRATION)
+        val still = r.positions.getValue(Step.STILL)
+        assertEquals(nine.heightDegrees + 4f, still.heightDegrees, 0.3f)
+        assertEquals(47f, still.distanceCm, 0.01f)
+        val lines = LookSummary.positionLines(r)
+        assertEquals("posição       altura   lado     distância", lines[0])
+        assertEquals(listOf("9 pontos", "24 alvos", "12 alvos", "setas"), lines.subList(1, 5).map { it.take(14).trim() })
+        assertTrue(lines[2].endsWith("47 cm") && lines.all { it.length <= 50 }, "$lines")
     }
 
     /** Pálpebra baixa depois de calibrar: aberta para o neutro desta pessoa, fechada para o limite fixo. Cada caso precisa de um dos neutros. */
     @Test
-    fun targetsAndHandUseTheNeutralOfTheCalibration() {
+    fun targetsUseTheNeutralOfTheCalibration() {
         fun FaceFeatures.lids(open: Float, blink: Float) = copy(openLeft = open, openRight = open, eyeBlinkLeft = blink, eyeBlinkRight = blink)
         // Neutro 0,16 e 0,3: fechado abaixo de 0,08 e acima de 0,72.
         for ((open, blink) in listOf(0.09f to 0.9f, 0.05f to 0.6f)) {
             val r = Harness(lids = { h, f -> if (h.step == Step.CALIBRATION) f.lids(0.16f, 0.3f) else f.lids(open, blink) }).finish()
             assertEquals(0, r.rejectedEyesClosed, "$open $blink")
             for (m in LookModel.entries) assertEquals(24 to 12, r.measured(m), "$open $blink $m")
-            assertTrue(assertNotNull(r.look).head.measured)
             assertEquals(24, assertNotNull(r.eightWay).measured)
         }
     }
@@ -587,38 +563,36 @@ class LookTestProtocolTest {
             h.runUntil(maxSeconds = 260) { h.step == Step.FINISHED }
             val r = h.result
             val name = "$lost sempre=$forever ${h.prompts}"
-            assertTrue(reached, name)
+            assertTrue(reached || lost == Step.ADJUST_PHONE || lost == Step.BACK_TO_PLACE, name) // só com o celular fora do lugar
+            if (!reached && lost in setOf(Step.ADJUST_PHONE, Step.BACK_TO_PLACE)) continue
             val before = lost in setOf(Step.WAIT_READY, Step.CALIBRATION, Step.STILL_INTRO, Step.STILL)
-            if (lost == Step.STILL_INTRO && !forever || lost == Step.HAND_ASK && !forever) {
+            if ((lost == Step.STILL_INTRO || lost == Step.ARROWS_INTRO) && !forever) {
                 assertComplete(r) // só a fala não viu o rosto
             } else if (before) {
                 assertTrue(r.look == null || r.look!!.models.getValue(LookModel.TODAY).still.measured == 0, name)
             } else {
                 assertEquals(24, r.measured(LookModel.TODAY).first, name)
             }
-            if (lost == Step.HAND_GUIDE || lost == Step.HAND && forever) {
-                assertTrue(LookPrompt.HAND_SKIPPED in h.prompts, name)
-                assertFalse(assertNotNull(r.look).head.measured)
-                if (!forever) assertEquals(24, assertNotNull(r.eightWay).totalHits, name)
-            }
-            if (lost == Step.RETURN) assertEquals(false, r.movedSettled, name)
+            if (lost == Step.MOVE_PHONE) assertEquals(false, r.movedSettled, name)
             if (lost == Step.ARROWS || lost == Step.ARROWS_INTRO && forever) {
                 assertTrue(r.signalLost, name)
                 assertEquals(0, assertNotNull(r.eightWay).measured, name)
-                assertEquals(24 to 12, r.measured(LookModel.HEAD), name)
+                assertEquals(24 to 12, r.measured(LookModel.RECENTER), name)
             }
         }
     }
 
     @Test
     fun aStoppedCameraPausesInEveryCollectingStep() {
-        for (at in listOf(Step.CALIBRATION, Step.STILL, Step.HAND_GUIDE, Step.HAND, Step.RETURN, Step.MOVED, Step.ARROWS)) {
-            val h = Harness()
+        for (at in listOf(Step.CALIBRATION, Step.STILL, Step.BACK_TO_PLACE, Step.MOVE_PHONE, Step.MOVED, Step.ARROWS)) {
+            val h = Harness(charsPerSecond = 19.0)
+            if (at == Step.BACK_TO_PLACE) { h.startTo(Step.STILL_INTRO); h.right = 6.0 }
             h.startTo(at)
             h.cameraOff = true
-            h.runUntil(maxSeconds = 5) { h.step == Step.PAUSED }
+            h.runUntil(maxSeconds = 15) { h.step == Step.PAUSED }
             assertEquals(PauseReason.NO_FRAMES, h.protocol.pauseReason)
             h.cameraOff = false
+            if (at == Step.BACK_TO_PLACE) h.right = 0.0
             h.protocol.resume()
             assertComplete(h.finish())
         }
@@ -630,40 +604,40 @@ class LookTestProtocolTest {
 
     @Test
     fun aSpeechThatNeverEndsIsCutInEveryStep() {
-        for (stuck in listOf(LookPrompt.PREPARATION, LookPrompt.STILL_INTRO, LookPrompt.HAND, LookPrompt.AT_RIGHT, LookPrompt.HOLD, LookPrompt.RETURN, LookPrompt.RELEASE, LookPrompt.ARROWS)) {
-            val r = Harness(endless = { it == stuck }).finish()
-            assertComplete(r)
-            assertEquals(HandPlaces(5, emptyList()), r.hand, "$stuck")
-        }
-        // Correção, aviso de giro, de rosto, de saída e de perda.
-        for (h in listOf<Harness.() -> Unit>({}, { turnInstead() })) {
-            val r = Harness(handle = h, endless = { it.name.startsWith("MORE") || it in setOf(LookPrompt.TURNED, LookPrompt.NEXT_POSITION, LookPrompt.HAND_SKIPPED) }).finish()
+        val said = listOf(LookPrompt.PREPARATION, LookPrompt.STILL_INTRO, LookPrompt.MOVE_PHONE, LookPrompt.RELEASE, LookPrompt.ARROWS, LookPrompt.LOOK_UP_LEFT)
+        for (stuck in said) assertComplete(Harness(endless = { it == stuck }).finish())
+        // Conselho, correção, aviso de giro e de rosto.
+        assertComplete(Harness(charsPerSecond = 19.0, lids = { _, f -> f.copy(headPitch = 30f) }, endless = { it == LookPrompt.PHONE_LOW }).finish())
+        for (h in listOf<Harness.() -> Unit>({}, { yaw = (yaw - 0.5).coerceAtLeast(-14.0) })) {
+            val r = Harness(handle = h, endless = { it.name.startsWith("MORE") || it == LookPrompt.TURNED }).finish()
             assertEquals(24, assertNotNull(r.eightWay).totalHits)
-            assertEquals(2, assertNotNull(r.hand).lost.size)
+            assertEquals(false, r.movedSettled)
         }
-        val faceless = Harness(noFace = { it.step == Step.HAND_GUIDE || it.step == Step.RETURN }, endless = { it == LookPrompt.FACE_LOST }).finish()
+        val faceless = Harness(noFace = { it.step == Step.MOVE_PHONE }, endless = { it == LookPrompt.FACE_LOST }).finish()
         assertEquals(24, assertNotNull(faceless.eightWay).totalHits)
-        val all = Harness(endless = { true }).finish()
+        // Nenhum fim de fala avisado: o teste acaba e ainda cabe na gravação de 10 min.
+        val all = Harness(charsPerSecond = 19.0, endless = { true }).finish()
         assertComplete(all)
-        assertTrue(all.durationMillis < 630_000L, "${all.durationMillis}")
+        println("OLHAR sem nenhum fim de fala: ${all.durationMillis} ms")
+        assertTrue(all.durationMillis < 480_000L, "${all.durationMillis}")
         // Muito lenta: tudo é dito e medido.
         assertComplete(Harness(charsPerSecond = 8.0).finish())
     }
 
-    /** Quem encaixa no suporte e sai sem parar não estica a devolução além do limite, nem com a voz presa. */
+    /** Quem encaixa e sai sem parar não estica a espera além do limite, nem com a voz presa. */
     @Test
-    fun aRestlessReturnHasALimit() {
+    fun aRestlessPhoneHasALimit() {
         for (stuck in listOf(false, true)) {
             val h = Harness(charsPerSecond = 19.0, endless = { stuck && it == LookPrompt.RELEASE })
             var fitted = 0
             h.handle = {
                 follow()
-                if (step == Step.RETURN && protocol.guide == null && ++fitted % 15 == 0) right -= 6.0
+                if (step == Step.MOVE_PHONE && protocol.guide == null && ++fitted % 15 == 0) right -= 6.0
             }
             val r = h.finish()
             assertEquals(false, r.movedSettled)
-            val spent = assertNotNull(h.stepMillis[Step.RETURN]) / 1_000
-            assertTrue(spent < 30_000 + 10_000, "$stuck: $spent ms")
+            val spent = assertNotNull(h.stepMillis[Step.MOVE_PHONE]) / 1_000
+            assertTrue(spent < 30_000 + 15_000, "$stuck: $spent ms")
         }
     }
 
@@ -675,14 +649,20 @@ class LookTestProtocolTest {
         h.audible = true
         h.protocol.resume()
         assertEquals(listOf(LookPrompt.PREPARATION, LookPrompt.PREPARATION), h.prompts)
-        h.runTo(Step.HAND_ASK)
+        h.runTo(Step.MOVE_PHONE)
         h.audible = false
         h.runTo(Step.PAUSED)
         h.audible = true
         h.protocol.resume()
+        h.runTo(Step.ARROWS)
+        assertEquals(2, h.count(LookPrompt.MOVE_PHONE))
+        // Lado que ninguém ouviu: pausa em vez de medir.
+        h.audible = false
+        h.runTo(Step.PAUSED)
+        assertEquals(PauseReason.NO_VOICE, h.protocol.pauseReason)
+        h.audible = true
+        h.protocol.resume()
         assertComplete(h.finish())
-        // A que ninguém ouviu não conta como explicada.
-        assertEquals(2, h.prompts.count { it == LookPrompt.HAND })
     }
 
     /** Pausa ou giro no meio de cada etapa: só ela é refeita, com amostras de uma posição só. */
@@ -691,10 +671,7 @@ class LookTestProtocolTest {
         val cases = listOf(
             Step.CALIBRATION to Stage.CALIBRATION,
             Step.STILL to Stage.CALIBRATION,
-            Step.HAND_ASK to Stage.HAND,
-            Step.HAND_GUIDE to Stage.HAND,
-            Step.HAND to Stage.HAND,
-            Step.RETURN to Stage.RETURN,
+            Step.MOVE_PHONE to Stage.MOVE_PHONE,
             Step.MOVED to Stage.MOVED,
             Step.ARROWS to Stage.ARROWS,
         )
@@ -702,7 +679,7 @@ class LookTestProtocolTest {
             val name = "$at giro=$turn"
             val h = Harness()
             h.startTo(at)
-            h.run(if (at in setOf(Step.RETURN, Step.HAND_GUIDE)) 0.4 else 2.5)
+            h.run(when (at) { Step.MOVE_PHONE -> 0.4; Step.ARROWS -> 3.0; else -> 2.5 }) // 2 alvos, onde há alvos
             assertEquals(at, h.step, name)
             assertEquals(stage, h.protocol.restartStage, name)
             if (turn) {
@@ -721,53 +698,28 @@ class LookTestProtocolTest {
             val r = h.finish()
             assertComplete(r)
             assertEquals(if (turn) 1 to 0 else 0 to 1, r.interruptions to r.pauses, name)
-            // Alvos acesos: os de sempre, mais o começo (2,5 s = 2 alvos) da etapa interrompida.
-            val once = mapOf(Step.CALIBRATION to 9, Step.STILL to 24, Step.HAND to 5, Step.MOVED to 12, Step.ARROWS to 27)
+            // Alvos acesos: os de sempre, mais o começo (2 alvos) da etapa interrompida.
+            val once = mapOf(Step.CALIBRATION to 9, Step.STILL to 24, Step.MOVED to 12, Step.ARROWS to 27)
             for ((s, n) in once) {
-                val again = if (s == at) (if (s == Step.HAND) 0 else minOf(n, 2)) else if (at == Step.STILL && s == Step.CALIBRATION) n else 0
+                val again = if (s == at) 2 else if (at == Step.STILL && s == Step.CALIBRATION) n else 0
                 assertEquals(n + again, h.lit(s).size, "$name $s")
             }
-            // Já devolvido, não pede de novo: "meio palmo ao lado" duas vezes tiraria o rosto do quadro.
-            assertEquals(if (at == Step.RETURN) 2 else 1, h.prompts.count { it == LookPrompt.RETURN }, name)
-            assertTrue(assertNotNull(r.look).head.acceptedMillis in 11_000L..11_300L, "$name: quadros de antes do incidente ficaram")
+            // Já levado, não pede de novo: "meio palmo ao lado" duas vezes tiraria o rosto do quadro.
+            assertEquals(if (at == Step.MOVE_PHONE) 2 else 1, h.count(LookPrompt.MOVE_PHONE), name)
         }
     }
 
     @Test
-    fun turningThePhoneInTheHandForgetsThoseFramesAndHasALimit() {
-        val h = Harness()
-        h.startTo(Step.HAND)
-        repeat(2) {
-            h.runUntil { h.place == PhonePlace.TOP }
-            h.protocol.onRotation(90)
-            h.protocol.onRotation(0)
-            h.runTo(Step.HAND)
-            assertEquals(PhonePlace.MIDDLE, h.place) // do começo: o meio na mão pode ter mudado
-        }
-        assertEquals(2, h.prompts.count { it == LookPrompt.HAND_AGAIN })
-        h.run(1.0)
-        h.protocol.onRotation(270)
-        assertEquals(Stage.RETURN, h.protocol.restartStage) // na 3ª, larga a etapa
-        h.protocol.onRotation(0)
-        val r = h.finish()
-        assertEquals(3, r.interruptions)
-        assertNull(r.hand)
-        assertFalse(assertNotNull(r.look).head.measured)
-        assertEquals(24 to 12, r.measured(LookModel.TODAY))
-        assertEquals(24, assertNotNull(r.eightWay).totalHits)
-    }
-
-    @Test
-    fun touchDoesNotPauseWhileTheHandIsOnThePhoneButTheSystemDoes() {
-        val holding = setOf(Step.HAND_ASK, Step.HAND_GUIDE, Step.HAND, Step.RETURN)
-        for (at in Step.entries - setOf(Step.NOT_STARTED, Step.PAUSED, Step.FINISHED)) {
+    fun touchDoesNotPauseWhileThePhoneIsBeingMovedButTheSystemDoes() {
+        for (at in Step.entries - setOf(Step.NOT_STARTED, Step.ADJUST_PHONE, Step.PAUSED, Step.FINISHED)) {
             val h = Harness(charsPerSecond = 19.0)
+            if (at == Step.BACK_TO_PLACE) { h.startTo(Step.STILL_INTRO); h.right = 6.0 }
             h.startTo(at)
             h.run(0.3)
             h.protocol.onTouch()
-            assertEquals(if (at in holding) at else Step.PAUSED, h.step)
-            if (at !in holding) continue
-            // Girou com ele na mão: a espera também é com a mão no celular.
+            assertEquals(if (at == Step.BACK_TO_PLACE || at == Step.MOVE_PHONE) at else Step.PAUSED, h.step)
+            if (at != Step.MOVE_PHONE) continue
+            // Girou ao levar: a espera também é com a mão no celular.
             h.protocol.onRotation(90)
             h.protocol.onTouch()
             assertEquals(Step.WAIT_READY, h.step)
@@ -781,9 +733,9 @@ class LookTestProtocolTest {
 
     /** O toque vale pela etapa em que o dedo encostou, não por aquela em que soltou. */
     @Test
-    fun aFingerRestingSinceTheReturnDoesNotPauseTheTargets() {
+    fun aFingerRestingSinceTheMoveDoesNotPauseTheTargets() {
         val h = Harness()
-        h.startTo(Step.RETURN)
+        h.startTo(Step.MOVE_PHONE)
         h.protocol.onTouchDown()
         h.runTo(Step.MOVED)
         h.run(0.5)
@@ -798,7 +750,7 @@ class LookTestProtocolTest {
         assertComplete(h.finish())
 
         val dragged = Harness()
-        dragged.startTo(Step.RETURN)
+        dragged.startTo(Step.MOVE_PHONE)
         dragged.protocol.onTouchDown()
         dragged.runTo(Step.MOVED)
         dragged.protocol.onTouchDown()
@@ -817,56 +769,55 @@ class LookTestProtocolTest {
         h.handle = {}
         h.protocol.resume()
         h.run(8.0)
-        assertEquals(Step.RETURN, h.step)
+        assertEquals(Step.MOVE_PHONE, h.step)
         assertEquals(PhoneSide.RIGHT, h.protocol.phoneArrow)
         assertEquals(LookPrompt.MORE_RIGHT, h.prompts.last())
         h.handle = { follow() }
         val r = h.finish()
         assertComplete(r)
         assertEquals(true, r.movedSettled)
-        assertEquals(1, h.count(LookPrompt.RETURN))
+        assertEquals(1, h.count(LookPrompt.MOVE_PHONE))
 
         val there = Harness()
         there.startTo(Step.MOVED)
         there.protocol.pause()
         val said = there.prompts.size
         there.protocol.resume()
-        there.runTo(Step.RETURN)
+        there.runTo(Step.MOVE_PHONE)
         there.run(1.7)
         assertEquals(Step.MOVED, there.step)
         assertEquals(said, there.prompts.size)
     }
 
-    /** Encaixar no suporte não basta: manda soltar e espera 1,5 s parado depois da fala; mexeu ao soltar, espera de novo. */
+    /** Encaixar não basta: manda soltar e espera 1,5 s parado depois da fala; mexeu ao soltar, espera de novo. */
     @Test
-    fun theReturnWaitsForTheHandToLetGo() {
+    fun theTargetsWaitForTheHandToLetGo() {
         val h = Harness(charsPerSecond = 19.0)
-        h.startTo(Step.RETURN)
+        h.startTo(Step.MOVE_PHONE)
         h.runUntil { h.prompts.last() == LookPrompt.RELEASE }
         h.runUntil { !h.protocol.speaking }
         h.run(1.0)
-        assertEquals(Step.RETURN, h.step)
+        assertEquals(Step.MOVE_PHONE, h.step)
         h.right += 2.0 // a mão soltou
         h.run(1.2)
-        assertEquals(Step.RETURN, h.step)
+        assertEquals(Step.MOVE_PHONE, h.step)
         h.run(0.6)
         assertEquals(Step.MOVED, h.step)
         assertComplete(h.finish())
         // Passou pelo lugar sem parar: não encaixa.
-        val passing = Harness(handle = { if (step == Step.RETURN) { up = 0.0; if (right < 25) right += 0.33 } else follow() })
-        passing.startTo(Step.RETURN)
+        val passing = Harness(handle = { if (right < 25) right += 0.33 })
+        passing.startTo(Step.MOVE_PHONE)
         passing.run(20.0)
         assertFalse(LookPrompt.RELEASE in passing.prompts)
     }
 
     @Test
     fun aPhoneThatNeverLeavesThePlaceIsMeasuredAsItIsAfterTheLimit() {
-        val h = Harness(handle = { if (step == Step.RETURN) { right = 0.0; up = 0.0 } else follow() })
+        val h = Harness(charsPerSecond = 19.0, handle = {})
         val r = h.finish()
         assertEquals(false, r.movedSettled)
-        assertTrue(assertNotNull(h.stepMillis[Step.RETURN]) / 1_000 in 30_000L..31_000L, "${h.stepMillis}")
         assertEquals(24 to 12, r.measured(LookModel.TODAY))
-        assertEquals(Verdict.SMALL_MOVEMENT, assertNotNull(r.look).verdicts[LookChange.HEAD])
+        assertEquals(Verdict.SMALL_MOVEMENT, assertNotNull(r.look).verdicts[LookChange.RECENTER])
     }
 
     @Test
@@ -878,8 +829,8 @@ class LookTestProtocolTest {
         h.protocol.endEarly()
         assertEquals(Step.PAUSED, h.step) // nada medido ainda: sair é sair
         h.protocol.resume()
-        h.runTo(Step.HAND)
-        h.run(3.0)
+        h.runTo(Step.MOVE_PHONE)
+        h.run(0.5)
         h.protocol.pause()
         h.protocol.endEarly()
         val r = h.result
@@ -893,7 +844,7 @@ class LookTestProtocolTest {
         late.run(5.0)
         late.protocol.pause()
         late.protocol.endEarly()
-        assertEquals(24 to 12, late.result.measured(LookModel.HEAD))
+        assertEquals(24 to 12, late.result.measured(LookModel.RECENTER))
         assertNull(late.result.eightWay)
     }
 

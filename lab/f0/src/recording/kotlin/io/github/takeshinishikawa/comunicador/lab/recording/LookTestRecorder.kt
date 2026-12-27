@@ -223,7 +223,7 @@ internal class LookTestRecorder(
     }
 
     companion object {
-        /** ~10 min a 30 quadros por segundo; o teste leva uns 3 min e meio e, com tudo no limite, cabe uma vez inteira. */
+        /** ~10 min a 30 quadros por segundo; o teste leva uns 3 min e, com tudo no limite, cabe uma vez inteira. */
         const val MAX_FRAMES = 18_000
 
         /** Os quadros e os tiques (20 por segundo) do mesmo tempo, com folga. */

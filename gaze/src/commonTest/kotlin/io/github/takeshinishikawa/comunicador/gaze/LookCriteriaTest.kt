@@ -12,21 +12,6 @@ class LookCriteriaTest {
     private fun moved(reference: Float, error: Float, targets: Int = 12) = stage(12, reference, error, targets)
 
     @Test
-    fun headEffect() {
-        fun judge(reference: Float, error: Float, worse: Float = 0f) = LookCriteria.head(still(worse), moved(reference, error))
-        assertEquals(Verdict.PASSED, judge(6f, 3f))
-        assertEquals(Verdict.FAILED, judge(6.2f, 3.01f)) // menos da metade, mas acima de 3 cm
-        assertEquals(Verdict.FAILED, judge(5f, 2.51f)) // abaixo de 3 cm, mas mais que a metade
-        assertEquals(Verdict.PASSED, judge(6f, 3f, worse = 0.1f))
-        assertEquals(Verdict.FAILED, judge(6f, 3f, worse = 0.11f))
-        assertEquals(Verdict.PASSED, judge(4.6f, 2.3f)) // 4,6 já julga
-        assertEquals(Verdict.FAILED, judge(4.6f, 2.31f))
-        assertEquals(Verdict.SMALL_MOVEMENT, judge(4.59f, 3f))
-        assertEquals(Verdict.SMALL_MOVEMENT, judge(4.59f, 1f))
-        assertEquals(Verdict.FAILED, judge(4.59f, 3.01f))
-    }
-
-    @Test
     fun recenter() {
         fun judge(error: Float, worse: Float = 0f, perceived: Boolean = true) = LookCriteria.recenter(still(worse), moved(4f, error), perceived)
         assertEquals(Verdict.PASSED, judge(2.3f))
@@ -47,7 +32,7 @@ class LookCriteriaTest {
 
     @Test
     fun lessThanEightyPercentMeasuredIsNotMeasuredInAnyStage() {
-        for (judge in listOf<(StageScore, StageScore) -> Verdict>(LookCriteria::head, LookCriteria::homography, { s, m -> LookCriteria.recenter(s, m, true) })) {
+        for (judge in listOf<(StageScore, StageScore) -> Verdict>(LookCriteria::homography, { s, m -> LookCriteria.recenter(s, m, true) })) {
             val good = still(-0.2f, targets = 20)
             assertEquals(Verdict.PASSED, judge(good, moved(6f, 2f, targets = 10)))
             assertEquals(Verdict.NOT_MEASURED, judge(still(-0.2f, targets = 19), moved(6f, 2f)))

@@ -1,12 +1,11 @@
 package io.github.takeshinishikawa.comunicador.tools.replay
 
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
-import io.github.takeshinishikawa.comunicador.gaze.HandPlaces
+import io.github.takeshinishikawa.comunicador.gaze.EightWay
+import io.github.takeshinishikawa.comunicador.gaze.LookModel
 import io.github.takeshinishikawa.comunicador.gaze.LookPrompt
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol.PauseReason
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol.Step
-import io.github.takeshinishikawa.comunicador.gaze.PhonePlace
-import io.github.takeshinishikawa.comunicador.gaze.PlaceLoss
 import io.github.takeshinishikawa.comunicador.lab.recording.Incomplete
 import io.github.takeshinishikawa.comunicador.lab.recording.LookEvent
 import io.github.takeshinishikawa.comunicador.lab.recording.LookRecording
@@ -83,71 +82,85 @@ class LookRecordingTest {
         return replay
     }
 
-    private val HAND_STEPS = setOf(Step.HAND_ASK, Step.HAND_GUIDE, Step.HAND, Step.RETURN)
-
     private fun LookReplay.total(u: FrameUse) = uses.values.sumOf { it[u.ordinal] }
 
     @Test
     fun aWholeRunComesBackEqual() {
         val p = LookPerson().finish()
         val look = assertNotNull(p.result.look)
-        assertTrue(look.head.measured && look.stillToMoved != null, "$look")
+        assertTrue(look.stillToMoved != null, "$look")
+        assertTrue(lookSummaryLines(p.result).first().startsWith("3. Recentrar"))
         assertEquals(24, p.result.eightWay?.measured)
-        assertEquals(HandPlaces(5, emptyList()), p.result.hand)
         assertEquals(true, p.result.movedSettled)
         val replay = assertReplays(p)
         assertEquals(p.sent.size, replay.uses.values.sumOf { it.sum() })
-        assertTrue(replay.total(FrameUse.ACCEPTED) > 1_500, "${replay.total(FrameUse.ACCEPTED)}")
+        assertTrue(replay.total(FrameUse.ACCEPTED) > 1_300, "${replay.total(FrameUse.ACCEPTED)}")
         assertEquals(0, replay.total(FrameUse.UNDELIVERED))
         // As contas novas precisam da posição da câmera em relação aos alvos.
         assertEquals(LookEvent.Place(0, 0, 97, 1080, 2340), read(bytes(p.recording)).events.filterIsInstance<LookEvent.Place>().single().copy(t = 0))
     }
 
-    /** Só pela voz e pelo bipe, sem ver a tela: normal, lento e com outras sementes, as 5 posições saem medidas e o replay bate. */
+    /** Só pela voz e pelo bipe, sem ver a tela: normal, lento e com outras sementes, o celular chega, as setas saem certas e o replay bate. */
     @Test
-    fun aPersonFollowsTheGuideByVoiceAndBeepAlone() {
+    fun aPersonFollowsTheTestByVoiceAndBeepAlone() {
         for ((name, speed) in listOf("normal" to 8.0, "lento" to 3.0)) for (seed in 5L..8L) {
             val p = LookPerson(seed, charsPerSecond = 19.0, handSpeed = speed).finish()
-            val hand = p.recording.events.filterIsInstance<LookEvent.Frame>().filter { it.moment.step in HAND_STEPS }.let { (it.last().t - it.first().t) / 1_000_000 }
-            println("OLHAR pela voz, $name, semente $seed: teste ${p.result.durationMillis} ms, mão e devolução $hand ms, ${p.prompts.size} falas")
-            assertEquals(HandPlaces(5, emptyList()), p.result.hand, "$name $seed: ${p.prompts}")
+            fun millis(vararg steps: Step) =
+                p.recording.events.filterIsInstance<LookEvent.Frame>().filter { it.moment.step in steps }.let { (it.last().t - it.first().t) / 1_000_000 }
+            println(
+                "OLHAR pela voz, $name, semente $seed: teste ${p.result.durationMillis} ms, levar ${millis(Step.MOVE_PHONE)} ms, " +
+                    "setas ${millis(Step.ARROWS_INTRO, Step.ARROWS)} ms, ${p.prompts.size} falas",
+            )
             assertEquals(true, p.result.movedSettled, "$name $seed: ${p.prompts}")
-            val head = assertNotNull(p.result.look).head
-            assertTrue(head.measured, "$name $seed")
-            // Íris por cabeça do olho sintético: −0,2 e −0,15. O trajeto, com o olho longe da tela, não entrou.
-            assertEquals(-0.2f / (0.009f * 45f), head.horizontalRatio, 0.12f, "$name $seed")
-            assertEquals(-0.15f / (0.007f * 45f), head.verticalRatio, 0.12f, "$name $seed")
+            assertFalse(p.result.leftPlace)
+            // Metade da medida com o olho ainda a caminho, ou o lado errado, derrubaria os acertos.
+            assertEquals(24, p.result.eightWay?.totalHits, "$name $seed")
+            // O trajeto, com o olho longe da tela, não entrou nos 12 alvos.
+            assertTrue(assertNotNull(p.result.look).models.getValue(LookModel.RECENTER).moved.meanErrorCm < 1.5f, "$name $seed")
             if (seed == 5L) assertReplays(p)
         }
     }
 
     @Test
-    fun whoTurnsOrNeverFindsAPlaceGoesOnAndReplaysEqual() {
+    fun whoTurnsInsteadOfSlidingGoesOnAndReplaysEqual() {
         val turned = LookPerson(charsPerSecond = 19.0, turns = true).finish()
         assertTrue(turned.prompts.count { it == LookPrompt.TURNED } >= 4, "${turned.prompts}")
-        assertEquals(HandPlaces(1, listOf(PlaceLoss.TURNED, PlaceLoss.TURNED)), turned.result.hand, "${turned.prompts}")
-        assertFalse(assertNotNull(turned.result.look).head.measured)
-        assertEquals(true, turned.result.movedSettled)
-        assertTrue(lookSummaryLines(turned.result).any { it.startsWith("1. Efeito da cabeça: NÃO MEDIDO") })
+        assertEquals(false, turned.result.movedSettled)
+        assertTrue(lookSummaryLines(turned.result).any { it.startsWith("não vi o celular parar ao lado") })
         assertReplays(turned)
-        // Não obedece a "agora desça" nem às correções para baixo: perde só essa.
-        val lostOne = LookPerson(charsPerSecond = 19.0, deafTo = setOf(LookPrompt.AT_BOTTOM, LookPrompt.MORE_DOWN)).finish()
-        assertEquals(HandPlaces(4, listOf(PlaceLoss.TIME)), lostOne.result.hand, "${lostOne.prompts}")
-        assertTrue(assertNotNull(lostOne.result.look).head.measured)
-        assertReplays(lostOne)
+    }
+
+    /** Conselho de altura, aviso e volta, e a execução que não vale: tudo refeito igual, com o motivo na primeira linha do arquivo. */
+    @Test
+    fun positionWarningsReplayEqual() {
+        val low = LookPerson(charsPerSecond = 19.0) { tilt = 25f }.finish()
+        assertEquals(LookPrompt.PHONE_LOW, low.prompts[1])
+        assertReplays(low)
+        val returns = LookPerson(charsPerSecond = 19.0) { once("s", step == Step.STILL_INTRO) { right = 6.0 } }.finish()
+        assertTrue(LookPrompt.LEFT_PLACE in returns.prompts)
+        assertFalse(returns.result.leftPlace)
+        assertReplays(returns)
+        val stays = LookPerson { if (step in setOf(Step.STILL_INTRO, Step.BACK_TO_PLACE, Step.STILL)) right = 6.0 }.finish()
+        assertTrue(stays.result.leftPlace)
+        val out = StringBuilder()
+        assertReplays(stays)
+        assertEquals(0, runCli(arrayOf("olhar", temp(".zip", bytes(stays.recording)).path), out, out))
+        assertTrue(out.lines()[1].startsWith("Esta execução NÃO vale: "), "$out")
+        assertEquals(1, out.lines().count { "NÃO vale" in it })
+        assertTrue(out.lines().any { it.startsWith("24 alvos ") && it.endsWith("45 cm") }, "$out")
     }
 
     @Test
-    fun theFileSaysWhereThePhoneHadToBeAndWhatWasSaid() {
+    fun theFileSaysIfThePhoneWasInPlaceAndWhatWasSaid() {
         val p = LookPerson().finish()
         val frames = read(bytes(p.recording)).events.filterIsInstance<LookEvent.Frame>()
         assertEquals(p.recording.events.filterIsInstance<LookEvent.Frame>().map { it.moment }, frames.map { it.moment })
-        for (place in PhonePlace.entries) {
-            val here = frames.filter { it.moment.place == place }
-            assertTrue(here.any { it.moment.inPlace } && here.any { it.moment.spoken != null }, "$place")
-        }
-        assertTrue(frames.filter { it.moment.step == Step.HAND && it.moment.collecting }.let { it.size > 300 && it.all { f -> f.moment.inPlace && f.moment.spoken == null } })
-        assertTrue(frames.filter { it.moment.step == Step.STILL }.all { it.moment.place == null && !it.moment.inPlace })
+        val moving = frames.filter { it.moment.step == Step.MOVE_PHONE }
+        assertTrue(moving.any { it.moment.inPlace == true } && moving.any { it.moment.inPlace == false } && moving.any { it.moment.spoken != null })
+        assertTrue(frames.filter { it.moment.step == Step.STILL }.all { it.moment.inPlace == null })
+        val arrows = frames.filter { it.moment.step == Step.ARROWS }
+        assertTrue(arrows.any { it.moment.spoken == LookPrompt.LOOK_UP_LEFT && it.moment.arrow == EightWay.UP_LEFT && !it.moment.collecting })
+        assertTrue(arrows.none { it.moment.collecting && it.moment.spoken != null })
     }
 
     /** O roteiro lê o relógio várias vezes numa chamada; o arquivo só tem um valor. Com leituras 3 ms distantes, um relógio solto não bateria. */
@@ -180,8 +193,8 @@ class LookRecordingTest {
                 }
             },
             "toque" to {
-                once("d", step == Step.HAND) { recorder.onTouchDown(); recorder.onTouch() } // com a mão: não pausa
-                once("a", step == Step.RETURN) { recorder.onTouchDown() } // o dedo esquecido
+                once("d", step == Step.MOVE_PHONE) { recorder.onTouchDown(); recorder.onTouch() } // com a mão: não pausa
+                once("a", step == Step.MOVE_PHONE) { recorder.onTouchDown() } // o dedo esquecido
                 once("b", step == Step.MOVED) { recorder.onTouch() }
                 once("e", step == Step.ARROWS) { recorder.onTouchDown(); recorder.onTouch() }
                 once("f", step == Step.PAUSED) { recorder.resume() }
@@ -195,7 +208,7 @@ class LookRecordingTest {
                 once("q", step == Step.PAUSED) { cameraOn = true; recorder.resume() }
             },
             "rosto perdido" to { visible = !(step == Step.STILL && seconds % 5 < 2) },
-            "olho fechado" to { eyes = if (step in setOf(Step.STILL, Step.HAND) && seconds % 4 < 0.4) 0.02f else 0.3f },
+            "olho fechado" to { eyes = if (step in setOf(Step.STILL, Step.ARROWS) && seconds % 3.7 < 0.4) 0.02f else 0.3f },
             "não entregues" to { dropNext = (seconds * 30).toInt() % 7 < 2 },
             "sem pontos no começo" to { pointsOn = step != Step.PREPARATION },
             "câmera religada" to {
@@ -203,7 +216,7 @@ class LookRecordingTest {
                 dropNext = seconds % 5 > 4.9 // o último quadro antes de desligar não chega
             },
             "encerrar antes" to {
-                once("x", step == Step.HAND) { recorder.pause(PauseReason.USER) }
+                once("x", step == Step.MOVE_PHONE) { recorder.pause(PauseReason.USER) }
                 once("y", step == Step.PAUSED) { recorder.endEarly() }
             },
             "calibração falha" to { visible = step != Step.CALIBRATION || recorder.progress < 0.05f },
@@ -223,17 +236,17 @@ class LookRecordingTest {
         assertEquals(1, of("toque").first.result.pauses)
         assertTrue(of("encerrar antes").first.result.endedEarly)
         of("calibração falha").first.result.let { assertNull(it.look); assertNotNull(it.failedPoint) }
-        // As recusas contadas pelo leitor são as do roteiro (que não conta as com o celular na mão).
+        // As recusas contadas pelo leitor são as do roteiro.
         for ((name, x) in replays) {
             val (p, replay) = x
-            fun rejected(u: FrameUse) = replay.uses.filterKeys { it != Step.HAND }.values.sumOf { it[u.ordinal] }
+            fun rejected(u: FrameUse) = replay.total(u)
             assertEquals(p.result.rejectedNoFace, rejected(FrameUse.NO_FACE), name)
             assertEquals(p.result.rejectedEyesClosed, rejected(FrameUse.EYES_CLOSED), name)
             assertEquals(p.result.rejectedLowConfidence, rejected(FrameUse.LOW_CONFIDENCE), name)
         }
         assertTrue(of("rosto perdido").second.total(FrameUse.NO_FACE) > 50)
         of("olho fechado").second.uses.let { u ->
-            assertTrue(u.getValue(Step.HAND)[FrameUse.EYES_CLOSED.ordinal] > 10 && u.getValue(Step.STILL)[FrameUse.EYES_CLOSED.ordinal] > 10)
+            assertTrue(u.getValue(Step.ARROWS)[FrameUse.EYES_CLOSED.ordinal] > 10 && u.getValue(Step.STILL)[FrameUse.EYES_CLOSED.ordinal] > 10)
         }
         of("não entregues").let { (p, r) -> assertEquals(p.sent.count { it.second == null }, r.total(FrameUse.UNDELIVERED)); assertTrue(r.total(FrameUse.UNDELIVERED) > 500) }
         assertTrue(of("sem pontos no começo").second.framesWithoutPoints > 30)
@@ -363,7 +376,7 @@ class LookRecordingTest {
         val p = LookPerson(charsPerSecond = 19.0).finish()
         val b = bytes(p.recording)
         println("OLHAR gravação: ${p.result.durationMillis / 1000} s, ${p.sent.size} quadros, zip ${b.size} bytes, texto ${text(b).length} caracteres")
-        assertTrue(p.result.durationMillis in 180_000L..240_000L)
+        assertTrue(p.result.durationMillis in 140_000L..200_000L)
         assertTrue(b.size in 1_000_000..5_000_000, "${b.size}")
     }
 
@@ -402,10 +415,11 @@ class LookRecordingTest {
         broken("um byte trocado", whole.copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() }, "")
         broken("outro zip", zip(good, "outro.txt"), "não é uma gravação")
         broken("outro texto", zip("abc 1\n"), "não é uma gravação")
-        broken("versão futura", zip(good.replaceFirst("teste-do-olhar 2", "teste-do-olhar 3")), "versão 3")
-        broken("versão antiga", zip(good.replaceFirst("teste-do-olhar 2", "teste-do-olhar 1")), "o commit c04f4b6 a lê")
-        broken("posição desconhecida", zip(good.replaceFirst(" MIDDLE ", " NADA ")), "linha")
-        broken("fala desconhecida", zip(good.replaceFirst(" HOLD ", " NADA ")), "linha")
+        broken("versão futura", zip(good.replaceFirst("teste-do-olhar 3", "teste-do-olhar 4")), "versão 4")
+        broken("versão 1", zip(good.replaceFirst("teste-do-olhar 3", "teste-do-olhar 1")), "o commit c04f4b6 a lê")
+        broken("versão 2", zip(good.replaceFirst("teste-do-olhar 3", "teste-do-olhar 2")), "o commit 9f79fca a lê")
+        broken("lugar inválido", zip(good.replaceFirst(" 0 0 MOVE_PHONE ", " 0 2 MOVE_PHONE ")), "esperava 0 ou 1")
+        broken("fala desconhecida", zip(good.replaceFirst(" RELEASE ", " NADA ")), "linha")
         broken("sem fim", zip(good.substringBefore("\nfim ")), "falta a linha final")
         for (end in listOf("incompleto", "incompleto nada", "outro")) {
             broken("fim $end", zip(good.replace(Regex("\nfim completo (\\d+)")) { m -> "\nfim " + end.replaceFirst(Regex("^\\S+"), "$0 ${m.groupValues[1]}") }), "fim desconhecido")
@@ -443,11 +457,9 @@ class LookRecordingTest {
         assertEquals(PHONE.widthCm / 2, first.at("alvo_x_cm").toFloat())
         assertEquals(PHONE.heightCm / 2, first.at("alvo_y_cm").toFloat())
         assertEquals(97 / 401.9f * 2.54f, first.at("area_topo_cm").toFloat())
-        val hand = rows.filter { it.at("etapa") == "HAND" && it.at("aceito") == "1" }
-        assertEquals((0..4).map { "$it" }.toSet(), hand.map { it.at("alvo") }.toSet())
-        assertEquals(PhonePlace.HAND.map { it.name }.toSet(), hand.map { it.at("posicao") }.toSet())
-        assertTrue(hand.all { it.at("no_lugar") == "1" } && rows.any { it.at("fala") == "HOLD" } && last.at("no_lugar").isEmpty())
-        assertEquals(5, hand.map { it.at("coleta") }.toSet().size)
+        val moving = rows.filter { it.at("etapa") == "MOVE_PHONE" }
+        assertEquals(setOf("0", "1"), moving.map { it.at("no_lugar") }.toSet())
+        assertTrue(moving.none { it.at("aceito") == "1" } && rows.any { it.at("fala") == "RELEASE" } && last.at("no_lugar").isEmpty())
         assertTrue(rows.any { it.at("uso") == "nao_entregue" && it.at("p33_x").isNotEmpty() && it.at("iris_esq_x").isEmpty() })
         // Cada alvo parado tem quadros aceitos, na mesma coleta.
         val still = rows.filter { it.at("etapa") == "STILL" && it.at("aceito") == "1" }

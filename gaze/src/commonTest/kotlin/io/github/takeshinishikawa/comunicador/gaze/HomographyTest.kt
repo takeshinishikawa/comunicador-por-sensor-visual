@@ -58,7 +58,9 @@ class HomographyTest {
         // Nuvem larga, mas só três pontos diferentes, a menos de um tremor ínfimo: não há como tirar 8 números deles.
         val three = List(9) { i ->
             val s = sample(nine[listOf(1, 3, 6)[i % 3]])
-            s.withIris(s.median(GridSignals.H_IRIS) + 1e-6f * (i / 3), s.median(GridSignals.V_IRIS) - 1e-6f * (i / 3 * i % 4))
+            GridPointSample(
+                s.target, floatArrayOf(s.median(GridSignals.H_IRIS) + 1e-6f * (i / 3), s.median(GridSignals.V_IRIS) - 1e-6f * (i / 3 * i % 4), Float.NaN, Float.NaN), 30,
+            )
         }
         assertNull(Homography.fit(three, screen))
         assertNull(Homography.fit(nine.take(7).map(::sample), screen))

@@ -17,87 +17,29 @@ class LookTrialTest {
     private fun aside(t: GridTarget, pose: Boolean = true) = eye.sample(t, yaw = 3f, pitch = -4f, faceX = 0.16f, faceY = 0.03f, pose = pose)
 
     private fun evaluate(
-        motion: HeadMotion? = eye.motion(shift = 0.03f),
         still: List<GridPointSample> = stillTargets().map { eye.sample(it) },
         moved: List<GridPointSample> = GRID_3X4_CENTERS.map { aside(it) },
         calibration: List<GridPointSample> = nine,
-    ) = LookTrial.evaluate(PHONE_PORTRAIT, calibration, still, moved, motion)
+    ) = LookTrial.evaluate(PHONE_PORTRAIT, calibration, still, moved)
 
     private fun near(expected: Float, actual: Float, tolerance: Float) =
         assertTrue(abs(expected - actual) <= tolerance, "esperado $expected, veio $actual")
 
-    /**
-     * O efeito aprendido desfaz o movimento mesmo com o centro deslocado nos quadros em que foi aprendido (`shift`): se o
-     * intercepto entrasse na correção, o erro mudaria com ele.
-     */
+    /** Celular 9 cm ao lado: recentrar desfaz o erro, a homografia sozinha não; escala e tremor saem dos 9 pontos. */
     @Test
-    fun headEffectUndoesTheMoveWithoutRecentering() {
+    fun recenteringUndoesTheMove() {
         val r = evaluate()
-        val head = r.models.getValue(LookModel.HEAD)
         assertTrue(r.models.getValue(LookModel.TODAY).moved.meanErrorCm > 5f)
-        assertTrue(head.moved.meanErrorCm < 0.15f, "${head.moved}")
-        assertTrue(head.still.meanErrorCm < 0.15f, "${head.still}")
-        assertEquals(evaluate(motion = eye.motion(shift = 0f)).models.getValue(LookModel.HEAD).moved.meanErrorCm, head.moved.meanErrorCm, 0.01f)
-        assertEquals(Verdict.PASSED, r.verdicts[LookChange.HEAD])
-        assertTrue(r.models.getValue(LookModel.HOMOGRAPHY_HEAD).moved.meanErrorCm < 0.02f)
         assertTrue(r.models.getValue(LookModel.HOMOGRAPHY).moved.meanErrorCm > 5f)
-        for (m in listOf(LookModel.HOMOGRAPHY_HEAD, LookModel.HEAD_RECENTER)) { // comparados à mudança 1 sozinha, não a hoje
-            assertEquals(head.moved.meanErrorCm, assertNotNull(r.models.getValue(m).moved.versus).referenceErrorCm, 1e-5f)
+        assertTrue(r.models.getValue(LookModel.RECENTER).moved.meanErrorCm < 0.15f, "${r.models[LookModel.RECENTER]}")
+        assertEquals(Verdict.PASSED, r.verdicts[LookChange.RECENTER])
+        for (m in listOf(LookModel.HOMOGRAPHY, LookModel.RECENTER)) {
+            assertEquals(r.models.getValue(LookModel.TODAY).moved.meanErrorCm, assertNotNull(r.models.getValue(m).moved.versus).referenceErrorCm, 1e-5f)
         }
-        // Razão cabeça/olhar com o sinal: −0,2 ÷ (0,009 × 45) e −0,15 ÷ (0,007 × 45).
-        near(-0.494f, r.head.horizontalRatio, 0.01f)
-        near(-0.476f, r.head.verticalRatio, 0.01f)
         near(0.009f, r.irisPerCmHorizontal, 1e-5f)
         near(-0.007f, r.irisPerCmVertical, 1e-5f)
         near(0.741f, r.tremorHorizontalCm, 0.002f)
         near(0.741f, r.tremorVerticalCm, 0.002f)
-    }
-
-    /** Quem vira um pouco a cabeça para cada um dos 9 pontos: os modelos com a mudança 1 são ajustados na íris já corrigida. */
-    @Test
-    fun aHeadThatFollowsTheNinePointsDoesNotSpoilTheModel() {
-        val following = GridLayouts.ninePoints().map { eye.sample(it, yaw = 6 * (it.xFrac - 0.5f) / 0.8f, pitch = -6 * (it.yFrac - 0.5f) / 0.8f) }
-        val r = evaluate(calibration = following)
-        for ((m, limit) in listOf(LookModel.HEAD to 0.15f, LookModel.HOMOGRAPHY_HEAD to 0.02f)) {
-            val score = r.models.getValue(m)
-            assertTrue(score.still.meanErrorCm < limit && score.moved.meanErrorCm < limit, "$m: ${score.still} ${score.moved}")
-        }
-    }
-
-    /** Ponto fixo com o celular andando: antes erra pelo movimento; depois, aprendido na outra metade, quase nada. */
-    @Test
-    fun errorWhileMovingIsMeasuredOnFramesTheEffectDidNotLearnFrom() {
-        val e = assertNotNull(evaluate(motion = eye.motion()).head.whileMoving)
-        assertTrue(e.beforeCm > 1f && e.afterCm < 0.1f, "$e")
-        // Uma relação que muda de sinal entre os blocos não se generaliza: medir onde aprendeu esconderia isso.
-        val fake = HeadMotion()
-        for (i in 0 until 240) {
-            val swing = ExactEye.triangle(i / 60f)
-            val f = eye.frame(i, 6 * swing, 6 * ExactEye.triangle(i / 48f), 0f, 0f)
-            val sign = if (f.tsNanos / 500_000_000L % 2 == 0L) 1f else -1f
-            fake.onFrame(f.copy(irisLeftX = f.irisLeftX + sign * swing * 0.05f, irisRightX = f.irisRightX + sign * swing * 0.05f))
-        }
-        val bad = assertNotNull(evaluate(motion = fake).head.whileMoving)
-        assertTrue(bad.afterCm > bad.beforeCm, "$bad")
-    }
-
-    @Test
-    fun withoutTheEffectOnlyItsModelsAreNotMeasured() {
-        for (m in listOf(null, HeadMotion(), eye.motion(vertical = 0f))) {
-            val r = evaluate(motion = m)
-            assertFalse(r.head.measured)
-            assertNull(r.head.whileMoving)
-            assertTrue(r.head.horizontalRatio.isNaN())
-            for (id in listOf(LookModel.HEAD, LookModel.HEAD_RECENTER, LookModel.HOMOGRAPHY_HEAD)) {
-                assertEquals(0, r.models.getValue(id).still.measured)
-                assertEquals(0, r.models.getValue(id).moved.measured)
-            }
-            assertEquals(Verdict.NOT_MEASURED, r.verdicts[LookChange.HEAD])
-            assertEquals(Verdict.NOT_MEASURED, r.verdicts[LookChange.HOMOGRAPHY_HEAD])
-            assertEquals(Verdict.PASSED, r.verdicts[LookChange.RECENTER])
-            assertEquals(24, r.models.getValue(LookModel.TODAY).still.measured)
-            assertEquals(12, r.models.getValue(LookModel.HOMOGRAPHY).moved.measured)
-        }
     }
 
     /** "Hoje" é a [GridRegression] de sempre, alvo a alvo. */
@@ -182,16 +124,7 @@ class LookTrialTest {
     @Test
     fun missingPoseOnlyRemovesWhatNeedsIt() {
         val oneMissing = evaluate(moved = GRID_3X4_CENTERS.mapIndexed { i, t -> aside(t, pose = i != 0) })
-        assertEquals(12, oneMissing.models.getValue(LookModel.TODAY).moved.measured)
-        assertEquals(11, oneMissing.models.getValue(LookModel.HEAD).moved.measured)
-        assertEquals(11, assertNotNull(oneMissing.models.getValue(LookModel.HEAD).moved.versus).targets)
-
-        // Um dos 9 pontos sem pose: não há modelo com a mudança 1, e o relatório diz o mesmo que o veredito.
-        val hole = evaluate(calibration = GridLayouts.ninePoints().mapIndexed { i, t -> eye.sample(t, pose = i != 4) })
-        assertFalse(hole.head.measured)
-        assertEquals(0, hole.models.getValue(LookModel.HEAD).still.measured)
-        assertEquals(Verdict.NOT_MEASURED, hole.verdicts[LookChange.HEAD])
-        assertEquals(24, hole.models.getValue(LookModel.TODAY).still.measured)
+        assertEquals(12, oneMissing.models.getValue(LookModel.RECENTER).moved.versus?.targets)
 
         val none = evaluate(
             calibration = GridLayouts.ninePoints().map { eye.sample(it, pose = false) },
@@ -199,10 +132,8 @@ class LookTrialTest {
         )
         assertNull(none.calibrationToMoved)
         assertNull(none.headRangeStill)
-        assertFalse(none.head.measured)
         assertEquals(24, none.models.getValue(LookModel.HOMOGRAPHY).still.measured)
         assertEquals(Verdict.NOT_MEASURED, none.verdicts[LookChange.RECENTER])
-        assertEquals(Verdict.NOT_MEASURED, none.verdicts[LookChange.HEAD])
     }
 
     @Test
@@ -212,8 +143,8 @@ class LookTrialTest {
             for ((change, verdict) in r.verdicts) assertEquals(Verdict.NOT_MEASURED, verdict, "$change")
         }
         val cut = evaluate(moved = GRID_3X4_CENTERS.take(9).map { aside(it) })
-        assertEquals(12, cut.models.getValue(LookModel.HEAD).moved.planned)
-        assertEquals(Verdict.NOT_MEASURED, cut.verdicts[LookChange.HEAD])
+        assertEquals(12, cut.models.getValue(LookModel.RECENTER).moved.planned)
+        assertEquals(Verdict.NOT_MEASURED, cut.verdicts[LookChange.RECENTER])
     }
 
     @Test
