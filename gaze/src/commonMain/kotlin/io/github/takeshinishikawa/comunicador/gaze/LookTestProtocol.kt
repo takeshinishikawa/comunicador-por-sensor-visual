@@ -20,15 +20,34 @@ enum class LookPrompt(val text: String) {
     CALIBRATION_GAVE_UP("Não consegui calibrar. Confira a luz e se o rosto aparece inteiro."),
     STILL_INTRO("Pisque à vontade. Agora siga os pontos."),
     HAND(
-        "Agora use a mão. Segure o celular pelas laterais e tire do suporte. Depois do bipe, olhe sempre o ponto do meio e " +
-            "deslize o celular devagar: para um lado e para o outro, depois para cima e para baixo. Sem girar e sem inclinar.",
+        "Agora o celular sai do suporte. Segure pelas laterais, com a tela de frente para o rosto. Um bipe guia: quanto mais rápido, " +
+            "mais perto do lugar certo. Só o celular anda, sem girar; a cabeça fica parada.",
     ),
 
     /** O pedido inteiro já foi ouvido e a etapa recomeçou (giro ou pausa). */
-    HAND_AGAIN("De novo, com o celular na mão. Depois do bipe, olhe o ponto do meio e deslize o celular devagar, sem girar."),
-    HAND_MORE("Mais um pouco, com movimentos maiores. Não gire o celular."),
-    HAND_UNSEEN("Não vi bem seus olhos. Continue mais um pouco, olhando o ponto do meio."),
-    RETURN("Pronto. Ponha o celular de volta no suporte, meio palmo mais para o lado, e solte. Depois siga os pontos."),
+    HAND_AGAIN("De novo, com o celular na mão. Siga o bipe e deslize sem girar."),
+
+    // O lado é sempre o de quem olha para a tela: quem segura pode estar atrás dela. Mesmos sinais de [PhoneCue].
+    AT_MIDDLE("Deixe o celular na frente do rosto, como estava no suporte."),
+    AT_RIGHT("Leve o celular para o lado direito de quem olha, uns quatro dedos."),
+    AT_LEFT("Agora para o lado esquerdo de quem olha, passando do meio."),
+    AT_TOP("Volte ao meio e suba o celular, uns quatro dedos."),
+    AT_BOTTOM("Agora desça o celular, passando do meio."),
+    HOLD("Pare aí. Olhe o ponto do meio até o bipe."),
+    MORE_RIGHT("Mais para o lado direito de quem olha."),
+    MORE_LEFT("Mais para o lado esquerdo de quem olha."),
+    MORE_UP("Um pouco mais para cima."),
+    MORE_DOWN("Um pouco mais para baixo."),
+    CLOSER("Mais perto do rosto."),
+    FARTHER("Mais longe do rosto."),
+    TURNED("Você girou o celular. Volte a tela de frente para o rosto e deslize, sem girar."),
+    FACE_LOST("Não vejo o rosto. Volte o celular para a frente dele."),
+    MOVED_AWAY("Saiu do lugar. Vamos de novo."),
+    EYES_UNSEEN("Não vi os olhos. Olhe o ponto do meio até o bipe."),
+    NEXT_POSITION("Tudo bem, vamos para a próxima."),
+    HAND_SKIPPED("Tudo bem, vamos seguir sem esta parte."),
+    RETURN("Pronto. Ponha o celular no suporte, meio palmo para o lado direito de quem olha. O bipe guia de novo."),
+    RELEASE("Isso. Solte o celular e siga os pontos."),
     ARROWS(
         "Agora as direções. Quando a seta acender, olhe para fora do celular, para onde ela aponta, até o próximo bipe. " +
             "Quando for o ponto do meio, olhe para ele.",
@@ -43,12 +62,37 @@ enum class LookPrompt(val text: String) {
 /** Giro da seta que aponta para esta direção, em graus no sentido horário a partir de "para cima". */
 val EightWay.clockwiseDegrees: Float get() = (atan2(dx.toDouble(), dy.toDouble()) * 180 / PI).roundToInt().toFloat()
 
+/** Onde o celular tem de ficar: as 5 posições medidas com ele na mão, nesta ordem, e a devolução ao suporte. */
+enum class PhonePlace(internal val side: PhoneSide?, internal val prompt: LookPrompt) {
+    MIDDLE(null, LookPrompt.AT_MIDDLE),
+    RIGHT(PhoneSide.RIGHT, LookPrompt.AT_RIGHT),
+    LEFT(PhoneSide.LEFT, LookPrompt.AT_LEFT),
+    TOP(PhoneSide.UP, LookPrompt.AT_TOP),
+    BOTTOM(PhoneSide.DOWN, LookPrompt.AT_BOTTOM),
+    STAND(PhoneSide.RIGHT, LookPrompt.RETURN),
+    ;
+
+    companion object {
+        /** As que se medem com o celular na mão. */
+        val HAND: List<PhonePlace> = entries - STAND
+    }
+}
+
+/** Por que uma posição ficou sem medida. */
+enum class PlaceLoss { TIME, TURNED, MOVED_AWAY, EYES }
+
+/** A etapa do celular na mão: quantas das [planned] posições foram medidas e por que as outras não. */
+data class HandPlaces(val measured: Int, val lost: List<PlaceLoss>, val planned: Int = PhonePlace.HAND.size)
+
 /** Saída do teste do olhar. Mesmo contrato de [GuidedOutput]: ao fim de cada fala, [LookTestProtocol.onSpeechDone]. */
 interface LookTestOutput {
     fun say(id: Int, prompt: LookPrompt)
     fun stopSpeech()
 
-    /** Um alvo acendeu ou a etapa da mão começou ([GuidedBeep.TARGET]), ou o teste acabou ([GuidedBeep.END]). Nunca acerto/erro. */
+    /**
+     * Um alvo acendeu ou uma posição com o celular na mão acabou de ser medida ([GuidedBeep.TARGET]), o guia ([GuidedBeep.GUIDE], a
+     * cada 200 a 900 ms, mais rápido perto do lugar) ou o teste acabou ([GuidedBeep.END]). Nunca acerto/erro.
+     */
     fun beep(beep: GuidedBeep)
 }
 
@@ -76,6 +120,8 @@ data class LookTestResult(
     val failedPoint: GridTarget?,
     /** `false` = a espera pelo celular ao lado e parado chegou ao limite (medido como estava); `null` = etapa não começou. */
     val movedSettled: Boolean?,
+    /** `null` = a etapa da mão não chegou ao fim. */
+    val hand: HandPlaces?,
     val rejectedNoFace: Int,
     val rejectedEyesClosed: Int,
     val rejectedLowConfidence: Int,
@@ -89,12 +135,16 @@ data class LookTestResult(
  * Teste do olhar no laboratório (TK-228), em **retrato**, guiado por voz, para quem testa **sozinho**. Colhe as amostras de
  * [LookTrial] e [EightWayTrial]; a conta é feita uma vez, no fim.
  *
- * Etapas: 9 pontos → 24 alvos parados → **celular na mão** ([HeadMotion]) → devolver ao suporte meio palmo ao lado e assentar
- * ([MovementWatcher]) → 12 alvos → 3 rodadas de centro + 8 setas → fim. Um bipe por alvo; voz só quando algo muda.
+ * Etapas: 9 pontos → 24 alvos parados → **celular na mão** (5 posições paradas, [HeadMotion]) → devolver ao suporte meio palmo ao
+ * lado e assentar ([MovementWatcher]) → 12 alvos → 3 rodadas de centro + 8 setas → fim. Um bipe por alvo; voz só quando algo muda.
  *
- * - **Celular na mão:** acaba com [HeadMotion.hasEnough], que aqui inclui ≥ [Config.handMillis] aceitos. Sem isso, pede mais **uma** vez
- *   (valem as duas tentativas juntas, ou a 2ª sozinha) e segue; [Config.handMaxMillis] limita cada tentativa mesmo sem rosto. Sem
- *   o bastante, a mudança 1 fica não medida.
+ * - **Celular na mão:** em cada [PhonePlace], a voz diz o lugar, o [PhoneGuide] leva até ele com bipe, correções faladas e o molde na
+ *   tela ([guide]), a voz manda parar e só então se mede, olhando o ponto do meio. Só a posição medida inteira entra ([HeadMotion.append]);
+ *   nada do trajeto. Os 4 lados partem da posição do meio medida **na mão**. O bipe e a voz bastam: quem segura pode não ver a tela.
+ * - **Limites da mão:** [Config.guideMaxMillis] de guia por posição, [Config.maxLeaves] voltas de quem sai do lugar e uma repetição sem
+ *   ver os olhos; depois, a posição fica perdida. Com [MAX_LOST] perdidas não dá mais para medir: segue sem a mudança 1. A fala que diz o
+ *   lugar não gasta o limite; a correção gasta, e não trava o guia: encaixou, ela é cortada.
+ * - **Devolução:** o mesmo guia até o suporte, "solte", e [Config.settleMillis] parado; em [Config.returnMaxMillis], mede como estiver.
  * - **Toque** ([onTouch]) não pausa com a mão no celular (etapas da mão e da devolução, e a espera por elas); [pause] pausa sempre.
  * - **Pausa e giro** não perdem etapa pronta e nunca misturam posições ([restartStage]): nos 9 pontos ou nos 24 alvos, volta aos 9
  *   pontos; com o celular na mão, refaz só essa etapa, sem os quadros anteriores; na devolução, pede de novo; nos 12 alvos, espera
@@ -121,18 +171,28 @@ class LookTestProtocol(
         ),
         val maxCalibrationRestarts: Int = 1,
         val maxConsecutiveSkips: Int = 3,
-        /** Da fala ao bipe: tirar o celular do suporte. */
-        val grabMillis: Long = 3_000L,
-        /** Tempo **aceito** com o celular na mão, por tentativa. */
+        /** Da explicação à 1ª posição: tirar o celular do suporte. */
+        val grabMillis: Long = 5_000L,
+        /** Tempo aceito em cada posição e na soma delas (4 das 5 bastam). */
+        val placeMillis: Long = 2_200L,
         val handMillis: Long = 8_000L,
-        /** Limite de relógio de cada tentativa, com ou sem rosto. */
-        val handMaxMillis: Long = 12_000L,
+        /** Guia: no lugar por este tempo = encaixou. */
+        val fitMillis: Long = 500L,
+        val guideMaxMillis: Long = 25_000L,
+        /** Correção falada: silêncio antes dela; giro seguido e silêncio antes do aviso de giro. */
+        val cueMillis: Long = 4_000L,
+        val turnedMillis: Long = 1_000L,
+        val turnedCueMillis: Long = 2_000L,
+        /** Medida: do fim do "pare aí" ao 1º quadro; fora do lugar por tanto = saiu; sem completar em tanto = não viu os olhos. */
+        val eyeSettleMillis: Long = 500L,
+        val leftMillis: Long = 300L,
+        val maxLeaves: Int = 2,
+        val eyesUnseenMillis: Long = 6_000L,
         val maxHandTurns: Int = 2,
-        /** Celular parado, já ao lado, antes dos 12 alvos; e o limite dessa espera (sem rosto, avisa e espera mais uma vez). */
+        /** Devolução: encaixe, celular parado já sem a mão, e o limite de tudo. */
+        val returnFitMillis: Long = 1_000L,
         val settleMillis: Long = 1_500L,
-        /** Mínimo depois do pedido de devolver: um celular parado na mão, já ao lado, pareceria no suporte. */
-        val minReturnMillis: Long = 3_500L,
-        val maxSettleMillis: Long = 10_000L,
+        val returnMaxMillis: Long = 30_000L,
         val gapAfterSpeechMillis: Long = 200L,
         /** Rosto visível, em retrato, antes de colher. */
         val readyMillis: Long = 700L,
@@ -148,15 +208,16 @@ class LookTestProtocol(
     ) {
         init {
             require(maxConsecutiveSkips >= 1 && maxHandTurns >= 0) { "parâmetros inválidos" }
-            require(handMillis in 1..handMaxMillis && settleMillis in 1..maxSettleMillis && minReturnMillis in 0..maxSettleMillis) { "tempos inválidos" }
+            require(placeMillis in 1..eyesUnseenMillis && handMillis <= placeMillis * (PhonePlace.HAND.size - MAX_LOST + 1)) { "tempos inválidos" }
+            require(fitMillis < guideMaxMillis && returnFitMillis + settleMillis < returnMaxMillis) { "tempos inválidos" }
         }
     }
 
     enum class Step {
         NOT_STARTED, PREPARATION, WAIT_READY, CALIBRATION, STILL_INTRO, STILL,
-        /** Pedido e tempo de pegar o celular. */
-        HAND_ASK, HAND,
-        /** Pedido de devolver e espera assentar. */
+        /** Pedido e tempo de pegar o celular; guia até uma posição; parado nela, medindo. */
+        HAND_ASK, HAND_GUIDE, HAND,
+        /** Guia até o suporte e espera assentar. */
         RETURN, MOVED, ARROWS_INTRO, ARROWS, PAUSED, FINISHED,
     }
 
@@ -185,7 +246,25 @@ class LookTestProtocol(
     val hasStill: Boolean get() = still != null
 
     /** Quadros estão sendo colhidos agora. */
-    val collecting: Boolean get() = step in COLLECTION_STEPS && !speaking && afterSpeech == null
+    val collecting: Boolean get() = step in COLLECTION_STEPS && !speaking && afterSpeech == null && (step != Step.HAND || attemptMotion != null)
+
+    /** A fala em curso. */
+    val spoken: LookPrompt? get() = if (speaking) prompt else null
+
+    /** Onde o celular tem de ficar agora; `null` fora da mão e da devolução. */
+    val place: PhonePlace? get() = guiding?.place
+
+    /** Molde ([PhoneGuide.target]) e contorno do rosto na tela agora; `null` = nada disso a desenhar (na medida, só o ponto do meio). */
+    val guide: PhoneGuide? get() = guiding?.takeIf { it.active }?.guide
+
+    /** O celular está no lugar pedido: a folga do encaixe com o molde na tela, a da medida depois dele. */
+    val inPlace: Boolean get() = guiding?.let { if (it.active) it.guide.fits else it.guide.holds } ?: false
+
+    /**
+     * Para onde o **celular** anda: o último lado que a voz disse, para a seta nunca contradizer a fala; `null` depois de encaixar,
+     * ao passar do lugar ou se a voz não disse lado.
+     */
+    val phoneArrow: PhoneSide? get() = guiding?.takeIf { it.active && !it.guide.fits }?.let { g -> g.said?.takeIf { g.guide.cue != it.back } }
 
     /** A etapa que uma pausa ou um giro faz recomeçar agora. */
     val restartStage: Stage get() = when {
@@ -196,11 +275,14 @@ class LookTestProtocol(
         else -> Stage.ARROWS
     }
 
-    /** Ponto na tela: o alvo atual, ou o centro enquanto espera (o olho já fica lá). Nas setas, ver [displayArrow]. */
+    /**
+     * Ponto na tela: o alvo atual, ou o centro enquanto espera (o olho já fica lá), menos na explicação da mão e com o [guide].
+     * Nas setas, ver [displayArrow].
+     */
     val displayTarget: GridTarget? get() = when (step) {
         Step.CALIBRATION, Step.STILL, Step.MOVED, Step.ARROWS -> collector?.currentTarget
-        Step.NOT_STARTED, Step.PAUSED, Step.FINISHED -> null
-        else -> CENTER
+        Step.NOT_STARTED, Step.PAUSED, Step.FINISHED, Step.HAND_ASK -> null
+        else -> CENTER.takeIf { guide == null }
     }
 
     /** Direção da seta em [displayTarget]; `null` = o alvo é um ponto. */
@@ -252,16 +334,19 @@ class LookTestProtocol(
 
     private var handExplained = false
     private var handTurns = 0
-    private var handAttempt = 0
+    private var places: HandPlaces? = null
+    private val lost = mutableListOf<PlaceLoss>()
+    private var measured = 0
 
-    /** Só os quadros da tentativa atual; [motion] tem os de todas. Pública pelo mesmo motivo de [collector]. */
+    /** O meio com o celular na mão: de onde partem os 4 lados. */
+    private var middle: PhonePose? = null
+    private var guiding: Guiding? = null
+
+    /** Só os quadros da posição em medida; [motion] tem os das que ficaram completas. Pública pelo mesmo motivo de [collector]. */
     var attemptMotion: HeadMotion? = null
         private set
-    private var handSinceNanos = NONE
     private var grabSinceNanos = NONE
     private var watcher: MovementWatcher? = null
-    private var settleSinceNanos = NONE
-    private var settleWarned = false
 
     /** O toque em curso começou com a mão no celular; `null` = nenhum toque começado. */
     private var touchWhileHandling: Boolean? = null
@@ -274,6 +359,7 @@ class LookTestProtocol(
     private var rejectedLowConfidence = 0
 
     private var speechId = 0
+    private var prompt: LookPrompt? = null
     private var speechStartNanos = 0L
     private var speechDoneNanos = 0L
     private var afterSpeech: (() -> Unit)? = null
@@ -319,14 +405,10 @@ class LookTestProtocol(
         val now = clock.nowNanos()
         lastFrameNanos = now
         poll(f)
-        val w = watcher
+        val g = guiding
         when {
-            step == Step.RETURN && !speaking && afterSpeech == null && w != null -> {
-                val settled = w.update(f, now) // sempre, para não perder o que se moveu antes do mínimo
-                if (settled && now - settleSinceNanos >= config.minReturnMillis * MILLI) startMoved(settled = true)
-            }
+            g != null -> onGuidedFrame(g, f, now)
             !collecting -> Unit
-            step == Step.HAND -> onHandFrame(f)
             else -> onPointFrame(f)
         }
     }
@@ -343,7 +425,7 @@ class LookTestProtocol(
         if (!ignored) pause()
     }
 
-    private val handling: Boolean get() = step == Step.HAND_ASK || step == Step.HAND || step == Step.RETURN ||
+    private val handling: Boolean get() = step in HANDLING_STEPS ||
         (step == Step.WAIT_READY && (restartStage == Stage.HAND || restartStage == Stage.RETURN))
 
     /** Voltar do sistema, app em segundo plano ou falha da câmera ([PauseReason.NO_FRAMES]). */
@@ -364,9 +446,7 @@ class LookTestProtocol(
 
     private fun pauseWith(reason: PauseReason) {
         if (step == Step.PAUSED || step == Step.FINISHED || step == Step.NOT_STARTED) return
-        output.stopSpeech()
-        speaking = false
-        afterSpeech = null
+        cutSpeech()
         dropUnfinished()
         pauses++
         pauseReason = reason
@@ -377,6 +457,7 @@ class LookTestProtocol(
     /** O que uma etapa interrompida já colheu não vale: a posição pode ter mudado. */
     private fun dropUnfinished() {
         dropCollector()
+        guiding = null
         watcher = null
         attemptMotion = null
         if (!handDone) motion = null
@@ -384,12 +465,21 @@ class LookTestProtocol(
 
     // --- fala e espera -----------------------------------------------------------------------------------------
 
-    private fun speak(prompt: LookPrompt, then: () -> Unit) {
+    /** Corta a fala em curso. Com [then], o roteiro espera a fala acabar; sem, segue durante ela (correções do guia). */
+    private fun speak(prompt: LookPrompt, then: (() -> Unit)?) {
+        if (speaking) output.stopSpeech()
+        this.prompt = prompt
         speechId++
         speaking = true
         speechStartNanos = clock.nowNanos()
         afterSpeech = then
         output.say(speechId, prompt)
+    }
+
+    private fun cutSpeech() {
+        output.stopSpeech()
+        speaking = false
+        afterSpeech = null
     }
 
     private fun poll(f: FaceFeatures?) {
@@ -403,14 +493,20 @@ class LookTestProtocol(
             afterSpeech = null
             action()
         }
-        if (speaking || afterSpeech != null) return
+        val g = guiding
+        g?.count(now)
+        if (afterSpeech != null) return
         when (step) {
             Step.WAIT_READY -> checkReady(f, now)
-            Step.HAND_ASK -> if (grabSinceNanos != NONE && now - grabSinceNanos >= config.grabMillis * MILLI) startHandAttempt()
-            Step.CALIBRATION, Step.STILL, Step.HAND, Step.RETURN, Step.MOVED, Step.ARROWS -> when {
+            Step.HAND_ASK -> if (grabSinceNanos != NONE && now - grabSinceNanos >= config.grabMillis * MILLI) goTo(PhonePlace.MIDDLE)
+            Step.CALIBRATION, Step.STILL, Step.HAND_GUIDE, Step.HAND, Step.RETURN, Step.MOVED, Step.ARROWS -> when {
                 now - lastFrameNanos >= config.noFramesMillis * MILLI -> pauseWith(PauseReason.NO_FRAMES)
-                step == Step.HAND && now - handSinceNanos >= config.handMaxMillis * MILLI -> endHandAttempt()
-                step == Step.RETURN && now - settleSinceNanos >= config.maxSettleMillis * MILLI -> onSettleLimit()
+                g == null -> if (step == Step.RETURN && now - grabSinceNanos >= config.returnMaxMillis * MILLI) startMoved(settled = false)
+                step == Step.HAND_GUIDE && g.usedNanos >= config.guideMaxMillis * MILLI ->
+                    losePlace(g, if (g.guide.turned || g.toldTurned) PlaceLoss.TURNED else PlaceLoss.TIME)
+                step == Step.RETURN && g.usedNanos >= config.returnMaxMillis * MILLI -> startMoved(settled = false)
+                step == Step.HAND && attemptMotion == null -> if (now - speechDoneNanos >= config.eyeSettleMillis * MILLI) startMeasuring(now)
+                step == Step.HAND && now - g.measuringSinceNanos >= config.eyesUnseenMillis * MILLI -> onEyesUnseen(g)
             }
             else -> Unit
         }
@@ -439,7 +535,7 @@ class LookTestProtocol(
                     Stage.CALIBRATION -> startCalibration()
                     Stage.HAND -> askHand()
                     Stage.RETURN -> askReturn()
-                    Stage.MOVED -> waitSettled()
+                    Stage.MOVED -> watchStand()
                     Stage.ARROWS -> askArrows()
                 }
                 return
@@ -463,86 +559,266 @@ class LookTestProtocol(
 
     // --- celular na mão e de volta -----------------------------------------------------------------------------
 
+    /** Uma posição, ou a devolução, em curso. */
+    private class Guiding(val place: PhonePlace, target: GuideTarget) {
+        val guide = PhoneGuide(target)
+
+        /** Levando ao lugar, com o molde na tela; `false` = parado nele. */
+        var active = true
+
+        /** Tempo gasto do limite; [counting] `false` = parado (a voz diz o lugar, ou já se mede). */
+        var usedNanos = 0L
+            private set
+        var counting = false
+        private var countedNanos = NONE
+
+        var fitSinceNanos = NONE
+        var outSinceNanos = NONE
+        var turnedSinceNanos = NONE
+        var beepNanos = NONE
+        var measuringSinceNanos = NONE
+        var leaves = 0
+        var eyesUnseen = false
+
+        /** Último lado que a voz disse. */
+        var said: PhoneSide? = place.side
+
+        /** A última correção foi a de giro. */
+        var toldTurned = false
+
+        /** Último quadro com rosto. */
+        var seen: FaceFeatures? = null
+
+        /** Pose dos quadros aceitos (só no meio). */
+        val poses = List(6) { FloatSeries() }
+
+        fun count(now: Long) {
+            if (counting && countedNanos != NONE) usedNanos += now - countedNanos
+            countedNanos = now
+        }
+
+        fun keepPose(f: FaceFeatures) {
+            poses[0].add(f.faceX)
+            poses[1].add(f.faceY)
+            poses[2].add(f.headZ)
+            poses[3].add(f.headYaw)
+            poses[4].add(f.headPitch)
+            poses[5].add(f.headRoll)
+        }
+
+        fun medianPose(): PhonePose = poses.map { it.median() }.let { PhonePose(it[0], it[1], it[2], it[3], it[4], it[5]) }
+    }
+
     private fun askHand() {
         step = Step.HAND_ASK
         grabSinceNanos = NONE
-        handAttempt = 0
         motion = newMotion()
+        lost.clear()
+        measured = 0
+        middle = null
         speak(if (handExplained) LookPrompt.HAND_AGAIN else LookPrompt.HAND) {
             handExplained = true
             grabSinceNanos = clock.nowNanos()
         }
     }
 
-    private fun startHandAttempt() {
-        step = Step.HAND
-        handAttempt++
-        attemptMotion = newMotion()
-        handSinceNanos = clock.nowNanos()
-        output.beep(GuidedBeep.TARGET)
-    }
-
     private fun newMotion() = HeadMotion(neutralOpenness, neutralBlink, HeadMotion.Config(minMillis = config.handMillis))
 
-    private fun onHandFrame(f: FaceFeatures) {
-        val all = motion ?: return
-        val now = attemptMotion ?: return
-        all.onFrame(f)
-        now.onFrame(f)
-        when {
-            all.hasEnough -> finishHand()
-            now.acceptedMillis >= config.handMillis -> endHandAttempt()
+    /** Pose da calibração, a do centro; `null` = a câmera não deu a posição da cabeça, e não há como guiar. */
+    private fun calibrated(): PhonePose? = calibration?.firstNotNullOfOrNull { PhonePose.of(it.pose) }
+
+    private fun goTo(place: PhonePlace) {
+        val home = calibrated() ?: return finishHand()
+        step = Step.HAND_GUIDE
+        val g = Guiding(place, place.side?.let { GuideTarget.side(it, middle ?: home) } ?: GuideTarget.middle(home))
+        guiding = g
+        speak(place.prompt) { g.counting = true }
+    }
+
+    private fun onGuidedFrame(g: Guiding, f: FaceFeatures, now: Long) {
+        g.guide.update(f)
+        if (g.guide.seesFace) g.seen = f
+        if (g.active) leadPhone(g, now) else holdPhone(g, f, now)
+    }
+
+    /** Leva o celular ao lugar: encaixe, correções faladas e bipe. */
+    private fun leadPhone(g: Guiding, now: Long) {
+        val guide = g.guide
+        g.fitSinceNanos = since(guide.fits, g.fitSinceNanos, now)
+        g.turnedSinceNanos = since(guide.turned, g.turnedSinceNanos, now)
+        if (afterSpeech != null) return // a voz ainda diz o lugar
+        val fitMillis = if (g.place == PhonePlace.STAND) config.returnFitMillis else config.fitMillis
+        if (lasted(g.fitSinceNanos, now, fitMillis)) return onFit(g)
+        if (speaking) return
+        val turned = lasted(g.turnedSinceNanos, now, config.turnedMillis) && lasted(speechDoneNanos, now, config.turnedCueMillis)
+        if ((turned || lasted(speechDoneNanos, now, config.cueMillis)) && !guide.fits) {
+            g.said = guide.cue?.side
+            g.toldTurned = guide.turned
+            return speak(guide.cue?.prompt ?: LookPrompt.FACE_LOST, null)
+        }
+        if (guide.seesFace && (g.beepNanos == NONE || now - g.beepNanos >= beepGapNanos(guide.error))) {
+            g.beepNanos = now
+            output.beep(GuidedBeep.GUIDE)
         }
     }
 
-    /** Acabou o tempo da tentativa sem o bastante em tudo o que foi colhido. */
-    private fun endHandAttempt() {
-        // Os quadros quase parados da 1ª tentativa encolhem a faixa p10–p90: a 2ª pode bastar sozinha.
-        attemptMotion?.takeIf { it.hasEnough }?.let {
-            motion = it
-            return finishHand()
+    private fun since(holds: Boolean, sinceNanos: Long, now: Long): Long = if (!holds) NONE else if (sinceNanos == NONE) now else sinceNanos
+
+    private fun lasted(sinceNanos: Long, now: Long, millis: Long): Boolean = sinceNanos != NONE && now - sinceNanos >= millis * MILLI
+
+    private fun onFit(g: Guiding) {
+        g.active = false
+        g.fitSinceNanos = NONE
+        g.outSinceNanos = NONE
+        if (g.place != PhonePlace.STAND) {
+            g.counting = false
+            step = Step.HAND
+            return speak(LookPrompt.HOLD) {}
         }
-        val m = motion ?: return
-        if (handAttempt >= MAX_HAND_ATTEMPTS) return finishHand()
-        // Variação que baste ou pouco tempo aceito: o que faltou foi ver os olhos, não mover mais.
-        val unseen = m.hasSpan || m.acceptedMillis < config.handMillis / 2
-        speak(if (unseen) LookPrompt.HAND_UNSEEN else LookPrompt.HAND_MORE) { startHandAttempt() }
+        // Só a 1ª fala fica fora do limite: quem sai e volta sem parar não estica a devolução.
+        g.counting = g.leaves > 0
+        speak(LookPrompt.RELEASE) {
+            g.counting = true
+            watcher = standWatcher()
+        }
+    }
+
+    /** No lugar: confere se ficou nele e mede (na mão) ou espera assentar (no suporte). */
+    private fun holdPhone(g: Guiding, f: FaceFeatures, now: Long) {
+        g.outSinceNanos = since(!g.guide.holds, g.outSinceNanos, now)
+        if (lasted(g.outSinceNanos, now, config.leftMillis)) return onLeft(g)
+        if (g.place == PhonePlace.STAND) {
+            if (watcher?.update(f, now) == true) startMoved(settled = true)
+            return
+        }
+        val m = attemptMotion ?: return
+        // Fora do lugar por um instante não entra; sem rosto ou sem pose, quem recusa (e conta) é o coletor.
+        if (!g.guide.holds && PhonePose.hasPose(f)) return
+        if (m.onFrame(f) && g.place == PhonePlace.MIDDLE) g.keepPose(f)
+        if (m.acceptedMillis >= config.placeMillis) onMeasured(g, m)
+    }
+
+    /** O que já se mediu nesta posição não vale. */
+    private fun onLeft(g: Guiding) {
+        attemptMotion = null
+        watcher = null
+        g.poses.forEach { it.clear() }
+        g.active = true
+        g.said = null
+        g.leaves++
+        val why = if (g.guide.seesFace) LookPrompt.MOVED_AWAY else LookPrompt.FACE_LOST
+        if (g.place == PhonePlace.STAND) {
+            g.counting = true
+            afterSpeech = null
+            return speak(why, null)
+        }
+        if (g.leaves > config.maxLeaves) return losePlace(g, PlaceLoss.MOVED_AWAY)
+        step = Step.HAND_GUIDE
+        speak(why) { g.counting = true }
+    }
+
+    private fun startMeasuring(now: Long) {
+        guiding?.measuringSinceNanos = now
+        attemptMotion = newMotion()
+    }
+
+    private fun onEyesUnseen(g: Guiding) {
+        attemptMotion = null
+        g.poses.forEach { it.clear() }
+        if (g.eyesUnseen) return losePlace(g, PlaceLoss.EYES)
+        g.eyesUnseen = true
+        speak(LookPrompt.EYES_UNSEEN) {}
+    }
+
+    private fun onMeasured(g: Guiding, m: HeadMotion) {
+        attemptMotion = null
+        if (motion?.append(m) == true) measured++
+        if (g.place == PhonePlace.MIDDLE) middle = g.medianPose()
+        output.beep(GuidedBeep.TARGET)
+        nextPlace(g)
+    }
+
+    private fun losePlace(g: Guiding, why: PlaceLoss) {
+        lost += why
+        if (g.place == PhonePlace.MIDDLE) middle = g.seen?.let(PhonePose::of)
+        guiding = null
+        step = Step.HAND_GUIDE
+        when {
+            lost.size >= MAX_LOST -> speak(LookPrompt.HAND_SKIPPED) { finishHand() }
+            g.place == PhonePlace.HAND.last() -> finishHand()
+            else -> speak(LookPrompt.NEXT_POSITION) { nextPlace(g) }
+        }
+    }
+
+    private fun nextPlace(g: Guiding) {
+        if (g.place == PhonePlace.HAND.last()) finishHand() else goTo(PhonePlace.HAND[PhonePlace.HAND.indexOf(g.place) + 1])
     }
 
     private fun finishHand() {
         handDone = true
-        attemptMotion = null
+        places = HandPlaces(measured, lost.toList())
         askReturn()
     }
 
     private fun askReturn() {
         step = Step.RETURN
-        watcher = null
-        speak(LookPrompt.RETURN) { waitSettled() }
+        guiding = calibrated()?.let { Guiding(PhonePlace.STAND, GuideTarget.stand(it)) }
+        speak(LookPrompt.RETURN) {
+            guiding?.counting = true
+            grabSinceNanos = clock.nowNanos()
+        }
     }
 
-    /** Espera o celular ficar parado ao lado da posição da calibração. */
-    private fun waitSettled() {
+    /** Já devolvido (recomeço dos 12 alvos): só confere se está no lugar e parado; se não estiver, guia. */
+    private fun watchStand() {
         step = Step.RETURN
-        settleWarned = false
-        watchPhone()
+        grabSinceNanos = clock.nowNanos()
+        watcher = standWatcher()
+        guiding = calibrated()?.let { Guiding(PhonePlace.STAND, GuideTarget.stand(it)) }?.apply {
+            active = false
+            counting = true
+        }
     }
 
-    private fun watchPhone() {
-        watcher = MovementWatcher(TestMovement.PHONE_ASIDE, calibration?.firstNotNullOfOrNull { it.pose }, config.settleMillis)
-        settleSinceNanos = clock.nowNanos()
+    private fun standWatcher() =
+        MovementWatcher(TestMovement.PHONE_ASIDE, calibration?.firstNotNullOfOrNull { it.pose }, config.settleMillis)
+
+    /** Bipe do guia: 200 ms no lugar, 900 ms de [FAR_ERROR] folgas de distância em diante. */
+    private fun beepGapNanos(error: Float): Long =
+        ((NEAR_BEEP_MILLIS + (FAR_BEEP_MILLIS - NEAR_BEEP_MILLIS) * ((error - 1f) / (FAR_ERROR - 1f)).coerceIn(0f, 1f)) * MILLI).toLong()
+
+    private val PhoneCue.side: PhoneSide? get() = when (this) {
+        PhoneCue.RIGHT -> PhoneSide.RIGHT
+        PhoneCue.LEFT -> PhoneSide.LEFT
+        PhoneCue.UP -> PhoneSide.UP
+        PhoneCue.DOWN -> PhoneSide.DOWN
+        PhoneCue.CLOSER, PhoneCue.FARTHER, PhoneCue.DO_NOT_TURN -> null
     }
 
-    private fun onSettleLimit() {
-        if (settleWarned || watcher?.seesFace == true) return startMoved(settled = false)
-        settleWarned = true
-        speak(LookPrompt.NO_FACE) { watchPhone() }
+    /** Quem passou do lugar volta por aqui. */
+    private val PhoneSide.back: PhoneCue get() = when (this) {
+        PhoneSide.RIGHT -> PhoneCue.LEFT
+        PhoneSide.LEFT -> PhoneCue.RIGHT
+        PhoneSide.UP -> PhoneCue.DOWN
+        PhoneSide.DOWN -> PhoneCue.UP
+    }
+
+    private val PhoneCue.prompt: LookPrompt get() = when (this) {
+        PhoneCue.RIGHT -> LookPrompt.MORE_RIGHT
+        PhoneCue.LEFT -> LookPrompt.MORE_LEFT
+        PhoneCue.UP -> LookPrompt.MORE_UP
+        PhoneCue.DOWN -> LookPrompt.MORE_DOWN
+        PhoneCue.CLOSER -> LookPrompt.CLOSER
+        PhoneCue.FARTHER -> LookPrompt.FARTHER
+        PhoneCue.DO_NOT_TURN -> LookPrompt.TURNED
     }
 
     private fun startMoved(settled: Boolean) {
         returned = true
         movedSettled = settled
+        guiding = null
         watcher = null
+        if (speaking) cutSpeech()
         begin(Step.MOVED, targetCollector(movedTargets))
     }
 
@@ -686,6 +962,7 @@ class LookTestProtocol(
             endedEarly = endedEarly,
             failedPoint = failedPoint,
             movedSettled = movedSettled,
+            hand = places,
             rejectedNoFace = rejectedNoFace,
             rejectedEyesClosed = rejectedEyesClosed,
             rejectedLowConfidence = rejectedLowConfidence,
@@ -702,13 +979,19 @@ class LookTestProtocol(
     companion object {
         private const val MILLI = 1_000_000L
         private const val NONE = Long.MIN_VALUE
-        private const val MAX_HAND_ATTEMPTS = 2
+
+        /** Posições perdidas que encerram a etapa da mão: com 3 das 5 não se chega aos [Config.handMillis]. */
+        private const val MAX_LOST = 2
+        private const val NEAR_BEEP_MILLIS = 200f
+        private const val FAR_BEEP_MILLIS = 900f
+        private const val FAR_ERROR = 5f
 
         /** Peso da etapa da mão na barra de progresso, em alvos. */
         private const val HAND_WEIGHT = 9
         private val CENTER = GridTarget(0.5f, 0.5f)
         private val CELLS = GridCells()
         private val CALIBRATION_TARGETS = GridLayouts.ninePoints()
+        private val HANDLING_STEPS = setOf(Step.HAND_ASK, Step.HAND_GUIDE, Step.HAND, Step.RETURN)
         private val COLLECTION_STEPS = setOf(Step.CALIBRATION, Step.STILL, Step.HAND, Step.MOVED, Step.ARROWS)
 
         /** 12 células da 3×4 uma vez e 6 áreas da 2×3 duas (uma em cada metade), embaralhadas, sem repetir um alvo em seguida. */

@@ -1,6 +1,7 @@
 package io.github.takeshinishikawa.comunicador.gaze
 
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -41,12 +42,14 @@ class LookTrialSimulationTest {
         val still = scene.collect(stillTargets(seed.toInt()), 1_300L, nine)
         val motion = HeadMotion(nine.neutralOpenness, nine.neutralBlink)
         val center = scene.lookAt(GridTarget(0.5f, 0.5f))
-        var i = 0
-        while (motion.acceptedMillis < 8_000L) { // 4 s para os lados, 4 s para cima e para baixo
-            val swing = 8.0 * ExactEye.triangle(i / 60f)
-            scene.apply(if (i < 120) Move(phoneRight = swing) else Move(phoneUp = swing))
-            motion.onFrame(scene.frame(center))
-            i++
+        // Como o roteiro mede: parado em 5 posições, 2,2 s em cada, com o que a mão erra dentro da folga (até ~1,5 cm e 5°).
+        val hand = Random(seed)
+        fun off(limit: Double) = (hand.nextDouble() * 2 - 1) * limit
+        for ((right, up) in listOf(0.0 to 0.0, 9.0 to 0.0, -9.0 to 0.0, 0.0 to 9.0, 0.0 to -9.0)) {
+            scene.apply(Move(phoneRight = right + off(1.5), phoneUp = up + off(1.5), phoneYawDeg = off(5.0), phonePitchDeg = off(5.0)))
+            val one = HeadMotion(nine.neutralOpenness, nine.neutralBlink)
+            while (one.acceptedMillis < 2_200L) one.onFrame(scene.frame(center))
+            assertTrue(motion.append(one))
         }
         scene.apply(move)
         val moved = scene.collect(GRID_3X4_CENTERS, 1_300L, nine)
@@ -61,8 +64,8 @@ class LookTrialSimulationTest {
             println("OLHAR $m | parado ${cm(mean { it.models.getValue(m).still.meanErrorCm })} | mexeu 8 cm ${cm(mean { it.models.getValue(m).moved.meanErrorCm })}")
         }
         println(
-            "OLHAR celular andando: ${cm(mean { it.head.whileMoving!!.beforeCm })} → ${cm(mean { it.head.whileMoving!!.afterCm })}; " +
-                "razão h ${people.minOf { it.head.horizontalRatio }} a ${people.maxOf { it.head.horizontalRatio }}; " +
+            "OLHAR ponto fixo, 5 posições: ${cm(mean { it.head.whileMoving!!.beforeCm })} → ${cm(mean { it.head.whileMoving!!.afterCm })}; " +
+                "razão h ${people.minOf { it.head.horizontalRatio }} a ${people.maxOf { it.head.horizontalRatio }}; medidas ${people.count { it.head.measured }} de $PEOPLE; " +
                 "recentrar sempre, parado ${cm(mean { it.alwaysRecenterStill.meanErrorCm })}; " +
                 "áreas ${people.sumOf { it.models.getValue(LookModel.TODAY).areas!!.hits }} de ${12 * PEOPLE}; " +
                 "vereditos ${LookChange.entries.map { c -> c to people.groupingBy { it.verdicts.getValue(c) }.eachCount() }}",

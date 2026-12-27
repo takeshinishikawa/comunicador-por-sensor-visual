@@ -16,7 +16,6 @@ import io.github.takeshinishikawa.comunicador.lab.recording.LookRecordingInfo
 import io.github.takeshinishikawa.comunicador.lab.recording.LookTestRecorder
 import io.github.takeshinishikawa.comunicador.lab.recording.RecordedPoints
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.tan
 import kotlin.random.Random
@@ -36,7 +35,8 @@ internal val MESH = listOf(
 /**
  * Pessoa **sintética** que faz o teste do olhar inteiro, conduzindo o gravador de verdade como o Lab conduz: câmera irregular, ~30
  * quadros por segundo, tique a cada 50 ms, pontos antes do quadro. O relógio anda a **cada** leitura, como o real: sem o relógio parado,
- * refazer não daria o mesmo resultado. Íris linear na tela e na cabeça, com ruído em todos os dígitos. Sanidade, não evidência.
+ * refazer não daria o mesmo resultado. O celular é levado **só pela voz e pelo bipe**, olhando para longe da tela até o "pare aí": nada
+ * aqui lê o guia do roteiro. Íris linear na tela e na cabeça, com ruído em todos os dígitos. Sanidade, não evidência.
  */
 internal class LookPerson(
     private val seed: Long = 5L,
@@ -46,6 +46,12 @@ internal class LookPerson(
     /** Quanto o relógio anda a cada leitura. */
     private val readNanos: Long = 1_237L,
     maxFrames: Int = LookTestRecorder.MAX_FRAMES,
+    /** Mão: cm por segundo. */
+    private val handSpeed: Double = 8.0,
+    /** Gira o celular em vez de deslizar, e insiste. */
+    private val turns: Boolean = false,
+    /** Falas que ouve e não obedece. */
+    private val deafTo: Set<LookPrompt> = emptySet(),
     /** Roda antes de cada quadro: incidentes. */
     private val incident: LookPerson.() -> Unit = {},
 ) : LookTestOutput {
@@ -87,6 +93,24 @@ internal class LookPerson(
     private var next = gaze
     private var nextTick = 0L
 
+    // Celular em relação à calibração: cm e, girado, graus (girar para a direita leva o rosto para o mesmo lado que deslizar).
+    var right = 0.0
+    var up = 0.0
+    private var turnRight = 0.0
+    private var turnUp = 0.0
+
+    /** Para onde leva o celular agora (direita, cima). */
+    private var push: Pair<Int, Int>? = null
+
+    /** Volta ao meio antes, de memória. */
+    private var goBack = false
+
+    /** Do 1º pedido de lugar ao "pare aí": o olho fica longe da tela. */
+    private var lookingAway = false
+    private var guideBeepAt = 0L
+    private var gapMillis = 900.0
+    private var bestGapMillis = 900.0
+
     val step get() = recorder.step
     val result: LookTestResult get() = assertNotNull(recorder.result)
     val recording: LookRecording get() = assertNotNull(recorder.recording)
@@ -102,6 +126,8 @@ internal class LookPerson(
         }
         pending = id
         spokenAt = frameAt
+        // Quem já parou reage à ordem de parar no meio dela; as outras, ouve até o fim.
+        if (prompt == LookPrompt.HOLD || prompt == LookPrompt.RELEASE) understand(prompt)
     }
 
     override fun stopSpeech() {
@@ -109,10 +135,63 @@ internal class LookPerson(
     }
 
     override fun beep(beep: GuidedBeep) {
+        if (beep == GuidedBeep.GUIDE) {
+            val gap = (frameAt - guideBeepAt) / 1e6
+            guideBeepAt = frameAt
+            if (gap > 1_000) return // a voz falou no meio
+            // Voltou a ficar lento: passou do lugar.
+            if (gap > bestGapMillis + 90 && !goBack) {
+                push = push?.let { -it.first to -it.second }
+                bestGapMillis = gap
+            }
+            gapMillis = gap
+            bestGapMillis = minOf(bestGapMillis, gap)
+            return
+        }
         if (beep != GuidedBeep.TARGET) return
         gaze = next
         next = at(recorder.displayTarget ?: GridTarget(0.5f, 0.5f), recorder.displayArrow)
         beepAt = frameAt
+    }
+
+    private fun understand(prompt: LookPrompt) {
+        if (prompt in deafTo) return
+        gapMillis = 900.0
+        bestGapMillis = 900.0
+        when (prompt) {
+            LookPrompt.HAND, LookPrompt.HAND_AGAIN -> { right += 1.5; up -= 6.0 } // pegou: já não está onde estava
+            LookPrompt.AT_MIDDLE -> Unit // já está em frente ao rosto: espera a voz corrigir
+            LookPrompt.AT_RIGHT, LookPrompt.MORE_RIGHT -> push = 1 to 0
+            LookPrompt.AT_LEFT, LookPrompt.MORE_LEFT -> push = -1 to 0
+            LookPrompt.AT_TOP -> { goBack = true; push = 0 to 1 }
+            LookPrompt.MORE_UP -> push = 0 to 1
+            LookPrompt.AT_BOTTOM, LookPrompt.MORE_DOWN -> push = 0 to -1
+            LookPrompt.RETURN -> { goBack = true; push = 1 to 0; turnRight = 0.0; turnUp = 0.0 }
+            LookPrompt.HOLD, LookPrompt.RELEASE -> { push = null; lookingAway = false }
+            else -> Unit
+        }
+        if (prompt.name.startsWith("AT_") || prompt == LookPrompt.RETURN) lookingAway = true
+        if (prompt.name.startsWith("MORE_")) goBack = false
+    }
+
+    /** Anda mais devagar com o bipe mais rápido e para no mais rápido de todos. */
+    private fun moveHand(seconds: Double) {
+        val (x, y) = push ?: return
+        val full = handSpeed * seconds
+        if (goBack) { // sobre o suporte (devolvendo) ou em frente ao rosto (na mão)
+            if (step == Step.RETURN) up -= up.coerceIn(-full, full) else right -= right.coerceIn(-full, full)
+            goBack = if (step == Step.RETURN) up != 0.0 else right != 0.0
+            return
+        }
+        if (gapMillis <= 240) return
+        val pace = ((gapMillis - 200) / 700).coerceIn(0.2, 1.0) * full
+        if (turns && step != Step.RETURN) {
+            turnRight += x * pace
+            turnUp += y * pace
+        } else {
+            right += x * pace
+            up += y * pace
+        }
     }
 
     private fun at(t: GridTarget, arrow: EightWay?): Pair<Float, Float> =
@@ -124,13 +203,16 @@ internal class LookPerson(
     }
 
     fun step() {
+        val before = frameAt
         frameAt += 33_333_333L + random.nextInt(-3_000_000, 3_000_000)
         nanos = maxOf(nanos, frameAt)
         val id = pending
         if (id != null && frameAt - spokenAt >= prompts.last().text.length / charsPerSecond * 1e9) {
             pending = null
+            understand(prompts.last())
             recorder.onSpeechDone(id, audible)
         }
+        moveHand((frameAt - before) / 1e9)
         if (frameAt >= nextTick) {
             nextTick = frameAt + 50_000_000L
             recorder.onTick()
@@ -172,18 +254,15 @@ internal class LookPerson(
     private fun frame(): FaceFeatures {
         val ts = frameAt + 3_600_000_000_000L - 12_345_678L // base própria, como a da câmera
         if (!visible) return FaceFeatures.noFace(ts)
-        val t = (frameAt - beepAt) / 1e9f
-        val swing = 8f * (4 * abs(t / 2f % 1f - 0.5f) - 1f)
-        val hand = step == Step.HAND
-        val right = if (hand && t % 8f < 4f) swing else if (LookPrompt.RETURN in prompts) 11f else 0f
-        val up = if (hand && t % 8f >= 4f) swing else 0f
         val field = (2 * tan(31.5 * PI / 180)).toFloat()
-        val faceX = -right / (45f * field) + noise(0.001f)
-        val faceY = -up / (45f * field) + noise(0.001f)
-        val yaw = 1f + noise(0.3f)
-        val pitch = -2f + noise(0.3f)
+        // Celular à direita: o rosto vai para a esquerda na imagem. Girado para lá: igual, e o ângulo da cabeça sobe junto.
+        fun face(phone: Double, turn: Double) = (tan(-atan(phone / 45) - turn * PI / 180) / field).toFloat() + noise(0.004f)
+        val faceX = face(right, turnRight)
+        val faceY = face(up, turnUp)
+        val yaw = 1f + turnRight.toFloat() + noise(0.3f)
+        val pitch = -2f + turnUp.toFloat() + noise(0.3f)
         fun head(degrees: Float, face: Float) = (degrees * PI / 180).toFloat() + atan(face * field)
-        val (x, y) = if (frameAt - beepAt < 250_000_000L) gaze else next
+        val (x, y) = if (lookingAway) 12f to 15f else if (frameAt - beepAt < 250_000_000L) gaze else next
         val h = 0.01f + 0.009f * x - 0.2f * head(yaw, faceX)
         val v = 0.05f - 0.007f * y - 0.15f * head(pitch, faceY)
         fun blend() = random.nextFloat()

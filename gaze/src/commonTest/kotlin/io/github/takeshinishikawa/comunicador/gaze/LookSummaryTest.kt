@@ -68,11 +68,11 @@ class LookSummaryTest {
     fun notMeasuredSaysWhy() {
         fun head(r: LookResult) = lines(r).getValue("1. Efeito da cabeça").also { assertEquals(Verdict.NOT_MEASURED, it.verdict) }.detail
         assertEquals("a parte do celular na mão não foi medida", head(look(motion = null)))
-        assertTrue(head(look(motion = eye.motion(vertical = 0f))).startsWith("faltou mover o celular: variou "))
+        assertTrue(head(look(motion = eye.motion(vertical = 0f))).startsWith("o celular ficou quase no mesmo lugar, ou girou: variou "))
         assertEquals("sinal perdido com o celular na mão (30 quadros)", head(look(motion = eye.motion(frames = 30))))
         // 7,89 s não arredonda para 7,9; o tempo vem antes do movimento: sem ver os olhos, a variação não diz nada.
-        assertEquals("sinal perdido com o celular na mão: 7,8 s aceitos de 8,0", head(look(motion = eye.motion(minMillis = 8_000L))))
-        assertEquals("sinal perdido com o celular na mão: 0,9 s aceitos de 8,0", head(look(motion = eye.motion(frames = 30, minMillis = 8_000L))))
+        assertEquals("faltaram posições com o celular na mão: 7,8 s medidos de 8,0", head(look(motion = eye.motion(minMillis = 8_000L))))
+        assertEquals("faltaram posições com o celular na mão: 0,9 s medidos de 8,0", head(look(motion = eye.motion(frames = 30, minMillis = 8_000L))))
         assertTrue("em 7,8 s" in LookSummary.headLines(look(motion = eye.motion(minMillis = 8_000L)))[2])
         assertEquals("a parte depois de mexer não foi medida", head(look(moved = emptyList())))
         assertEquals("sinal perdido: 9 de 12 alvos depois de mexer", head(look(moved = aside().take(9))))
@@ -87,6 +87,18 @@ class LookSummaryTest {
         val small = lines(look(moved = GRID_3X4_CENTERS.map { eye.sample(it, yaw = 2f) })).getValue("1. Efeito da cabeça")
         assertEquals("1. Efeito da cabeça: NÃO MEDIDO (movimento pequeno)", small.title)
         assertTrue(small.detail.endsWith("Refaça afastando mais o celular para o lado"))
+    }
+
+    /** O critério de saída da parte de mover: o erro do recentrar sozinho ao lado do da mudança 1, sem mexer no veredito. */
+    @Test
+    fun theHeadLineShowsWhatOnlyRecenteringGives() {
+        val r = look()
+        val alone = LookSummary.number(r.models.getValue(LookModel.RECENTER).moved.meanErrorCm)
+        val end = ". Só recentrar: mexeu $alone cm; mover o celular só fica no teste se a 1, sozinha ou com a 3 (a mesma nas duas execuções, com as 5 posições medidas), errar 0,2 cm menos que isso"
+        assertTrue(lines(r).getValue("1. Efeito da cabeça").detail.endsWith(end), lines(r).getValue("1. Efeito da cabeça").detail)
+        for ((name, line) in lines(r)) if (name != "1. Efeito da cabeça") assertTrue("Só recentrar" !in line.detail, name)
+        val small = lines(look(moved = GRID_3X4_CENTERS.map { eye.sample(it, yaw = 2f) })).getValue("1. Efeito da cabeça").detail
+        assertTrue("Só recentrar" in small && small.endsWith(". Refaça afastando mais o celular para o lado"), small)
     }
 
     /** Alvos colhidos, mas sem pose ou com a homografia sem leitura: não foi o sinal dos olhos que se perdeu. */

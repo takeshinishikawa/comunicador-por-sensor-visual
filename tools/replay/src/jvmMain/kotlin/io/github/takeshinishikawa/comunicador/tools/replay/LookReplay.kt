@@ -107,6 +107,7 @@ internal class LookReplay(private val recording: LookRecording) : LookTestOutput
         val targets = protocol.collector
         val before = targets?.let(::counts)
         val motion = protocol.attemptMotion
+        val asked = protocol.place
         val motionBefore = motion?.let { it.accepted to it.rejected }
         protocol.onFrame(f)
         // O quadro pode acabar a coleta que o recebeu (some do roteiro) ou abrir a próxima e já entrar nela.
@@ -131,8 +132,8 @@ internal class LookReplay(private val recording: LookRecording) : LookTestOutput
             val (accepted, rejected) = motionBefore?.takeIf { m === motion } ?: (0 to 0)
             if (m.accepted > accepted) use = FrameUse.ACCEPTED
             if (m.rejected > rejected) use = handRejection(f)
-            if (use != FrameUse.NOT_COLLECTING) {
-                index = 0
+            if (use != FrameUse.NOT_COLLECTING) { // cada posição medida é uma coleta; refeita, vale a última
+                index = asked?.ordinal ?: 0
                 attempt = 1
                 enter(m)
             }
@@ -185,6 +186,7 @@ internal class LookCsv(private val out: Appendable, private val meshIndices: Lis
             listOf(
                 r.event.t, f?.tsNanos ?: p?.tsNanos, p?.arrivedNanos, r.moment.step.name, r.collection.orNull(), r.targetIndex.orNull(),
                 r.attempt.orNull(), target?.let { s?.xCm(it.xFrac) }, target?.let { s?.yCm(it.yFrac) }, r.moment.arrow?.name,
+                r.moment.place?.name, r.moment.place?.let { if (r.moment.inPlace) 1 else 0 }, r.moment.spoken?.name,
                 s?.widthCm, s?.heightCm, place?.let { s?.let { g -> cm(it.leftPx, g.xdpi) } }, place?.let { s?.let { g -> cm(it.topPx, g.ydpi) } },
                 place?.let { s?.let { g -> cm(it.displayWidthPx, g.xdpi) } }, place?.let { s?.let { g -> cm(it.displayHeightPx, g.ydpi) } },
                 r.use.label, if (r.use == FrameUse.ACCEPTED) 1 else 0, if (f == null) 0 else 1,
@@ -210,6 +212,7 @@ internal class LookCsv(private val out: Appendable, private val meshIndices: Lis
     private companion object {
         val FIXED = listOf(
             "t_ns", "quadro_ns", "chegada_ns", "etapa", "coleta", "alvo", "tentativa", "alvo_x_cm", "alvo_y_cm", "seta",
+            "posicao", "no_lugar", "fala",
             "area_larg_cm", "area_alt_cm", "area_esq_cm", "area_topo_cm", "tela_larg_cm", "tela_alt_cm",
             "uso", "aceito", "entregue", "rosto", "blendshapes", "qualidade",
         )

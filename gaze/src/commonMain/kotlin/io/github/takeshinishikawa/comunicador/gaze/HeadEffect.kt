@@ -48,7 +48,7 @@ class HeadEffect(val horizontalPerRadian: Float, val verticalPerRadian: Float) {
 }
 
 /**
- * Quadros de quem olha um **ponto fixo da tela** enquanto o celular anda para os lados e para cima e para baixo, sem girar nem
+ * Quadros de quem olha um **ponto fixo da tela** com o celular em vários lugares, para os lados e para cima e para baixo, sem girar nem
  * inclinar (girado junto com o rosto, `H − K` não muda e não há o que aprender). Rejeita pelos critérios de
  * [GridCalibrationCollector] e também sem pose. Com [hasEnough], [effect] dá o [HeadEffect] por mínimos quadrados com
  * intercepto próprio; sem isso é `null` ("não medida"), nunca uma inclinação enorme.

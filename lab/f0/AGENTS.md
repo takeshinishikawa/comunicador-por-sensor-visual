@@ -13,7 +13,7 @@ exportação. Fica para depois: menu de experimentos. **Não há gravador de `.f
 | Ao vivo: câmera, painel, calibração, modo leve, resolução; hospeda todas as outras, menos a de voz | `MainActivity`, `LiveScreen` (`LabMode`), `LabResolution`, `CalibrationStore`, `TargetOverlay` | `CameraFeatureSource` |
 | Teste guiado retrato × paisagem (roteiro principal da F0) | `GuidedTestScreen`, `GuideVoice` | `GuidedOrientationProtocol` |
 | Teste de movimento (TK-221): mesma sessão e tela do guiado, com outras falas e outro resumo | `MovementTestScreen`, `GuidedTestScreen` | `GuidedOrientationProtocol` com `MovementPlan` |
-| Teste do olhar, só retrato (TK-228), no lugar do teste da grade | `LookTestScreen`, `LookRecordings`, `GuideVoice` | `LookTestRecorder` (envolve o `LookTestProtocol`), `LookSummary` |
+| Teste do olhar, só retrato (TK-228; molde e guia do celular na mão, TK-232), no lugar do teste da grade | `LookTestScreen`, `LookRecordings`, `GuideVoice` | `LookTestRecorder` (envolve o `LookTestProtocol`), `LookSummary` |
 | Teste de piscada (TK-036) | `BlinkTestScreen` | `LongBlinkTrial` |
 | Benchmark de 5 configurações (TK-039) | `BenchmarkScreen`, `CameraControl` | `pipelineWindow` de `:vision` |
 | Sessão longa, 1 linha por minuto (TK-041) | `LongSessionScreen`, `LongSession` | idem |
@@ -38,13 +38,14 @@ CSV, bateria, PSS e térmica: `PerfExport`. Rotação: `DisplayRotation`.
 - **Direção mostrada = variante principal:** blendshapes quando calibrados e presentes no quadro, senão só íris.
 - **Compensação de movimento** (interruptor da tela ao vivo, ligada ao abrir): vale para a direção mostrada ali e na latência;
   nunca para os testes guiado e do olhar. O de movimento não olha o interruptor: pontua sempre com e sem.
-- **Nada por quadro no painel** em benchmark, latência e teste do olhar: recompor a tela mexe na medida.
+- **Nada por quadro no painel** em benchmark, latência e teste do olhar: recompor a tela mexe na medida. Exceção: o guia do celular na mão, em que nada é
+  medido, e só o desenho lê o estado por quadro.
 - **Resolução não muda durante um teste** (no benchmark, só de uma configuração para outra); os resumos mostram a pedida e a
   recebida (a câmera pode entregar outra).
 - **8 direções do teste do olhar:** a soma de duas execuções vive em `LiveScreen` (`EightWayRuns`), só em RAM; fechar o Lab zera.
 - **Teste do olhar só pelo `LookTestRecorder`**, gravando ou não: nada chama o `LookTestProtocol` direto. O relógio dele fica parado durante cada
   chamada e o valor vai para o arquivo; é o que faz a gravação refeita em `:tools:replay` dar o mesmo resultado. Entrada nova no
-  protocolo = evento novo no arquivo, e formato novo = `LookRecordingFormat.VERSION` maior.
+  protocolo = evento novo no arquivo, e formato novo = `LookRecordingFormat.VERSION` maior (hoje 2; a 1 se lê no commit `c04f4b6`).
 - **Meta de falsos da piscada** só fica verde com ≥ 30 min efetivos somados em condições iguais (só em RAM).
 - O modo leve (320×240, teto 15 fps, CPU) **aproxima** um aparelho de entrada, não o substitui: nenhum número dele vale como E1.
 

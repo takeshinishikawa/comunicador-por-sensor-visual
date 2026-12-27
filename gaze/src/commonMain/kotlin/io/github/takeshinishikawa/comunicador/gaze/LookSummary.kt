@@ -37,7 +37,9 @@ object LookSummary {
         val verdicts = look.verdicts
         fun compared(name: String, change: LookChange, model: LookModel): VerdictLine {
             val v = verdicts.getValue(change)
-            return line(name, v, if (v == Verdict.NOT_MEASURED) whyNot(look, model) else numbers(look.models.getValue(model), v))
+            val retry = if (v == Verdict.SMALL_MOVEMENT) ". Refaça afastando mais o celular para o lado" else ""
+            val bar = if (model == LookModel.HEAD) ". ${movingPart(look)}" else ""
+            return line(name, v, if (v == Verdict.NOT_MEASURED) whyNot(look, model) else numbers(look.models.getValue(model)) + bar + retry)
         }
         val areas = checkNotNull(look.models.getValue(LookModel.TODAY).areas)
         val areasVerdict = verdicts.getValue(LookChange.AREAS_2X3)
@@ -63,12 +65,21 @@ object LookSummary {
         Verdict.SMALL_MOVEMENT -> "NÃO MEDIDO (movimento pequeno)"
     }
 
-    private fun numbers(m: ModelScore, v: Verdict): String {
+    /**
+     * Critério de saída da parte de mover o celular, escrito antes do reteste (27/12/2026): a mudança 1, sozinha ou com a 3, tem de
+     * errar isto menos que só recentrar, nas duas execuções. Não muda nenhum veredito.
+     */
+    private const val MOVING_PART_GAIN_CM = 0.2f
+
+    private fun movingPart(look: LookResult) =
+        "Só recentrar: mexeu ${number(look.models.getValue(LookModel.RECENTER).moved.meanErrorCm)} cm; mover o celular só fica no teste se a 1, " +
+            "sozinha ou com a 3 (a mesma nas duas execuções, com as 5 posições medidas), errar ${number(MOVING_PART_GAIN_CM)} cm menos que isso"
+
+    private fun numbers(m: ModelScore): String {
         val moved = checkNotNull(m.moved.versus)
         val still = checkNotNull(m.still.versus)
         fun step(d: PairedDifference) = "${number(d.referenceErrorCm)} → ${number(d.meanErrorCm)} cm (${signed(d.differenceCm, 2)} ± ${number(d.standardErrorCm, 2)})"
-        return "mexeu ${step(moved)}; parado ${step(still)}" +
-            if (v == Verdict.SMALL_MOVEMENT) ". Refaça afastando mais o celular para o lado" else ""
+        return "mexeu ${step(moved)}; parado ${step(still)}"
     }
 
     private fun whyNot(look: LookResult, model: LookModel): String {
@@ -101,10 +112,10 @@ object LookSummary {
         return when {
             h.frames == 0 -> "a parte do celular na mão não foi medida"
             h.acceptedMillis < h.requiredMillis ->
-                "sinal perdido com o celular na mão: ${seconds(h.acceptedMillis)} s aceitos de ${seconds(h.requiredMillis)}"
+                "faltaram posições com o celular na mão: ${seconds(h.acceptedMillis)} s medidos de ${seconds(h.requiredMillis)}"
             h.frames < config.minFrames -> "sinal perdido com o celular na mão (${h.frames} quadros)"
             h.horizontalSpanDegrees < config.minSpanDegrees || h.verticalSpanDegrees < config.minSpanDegrees ->
-                "faltou mover o celular: variou ${span(h)}; precisa de ${number(config.minSpanDegrees, 0)}° nos dois"
+                "o celular ficou quase no mesmo lugar, ou girou: variou ${span(h)}; precisa de ${number(config.minSpanDegrees, 0)}° nos dois"
             else -> "faltou a posição da cabeça na calibração"
         }
     }
@@ -159,7 +170,7 @@ object LookSummary {
             "mudou depois de mexer: ${change(look.stillToMoved) { signed(it) }}",
             if (h.frames == 0) null else "celular na mão: variou ${span(h)} em ${seconds(h.acceptedMillis)} s",
             if (!h.measured) null else "cabeça ÷ olhar: h ${signed(h.horizontalRatio, 2)} v ${signed(h.verticalRatio, 2)} (esperado perto de -0,6)",
-            h.whileMoving?.let { "ponto fixo, celular andando: ${number(it.beforeCm)} → ${number(it.afterCm)} cm" },
+            h.whileMoving?.let { "ponto fixo, celular em cada posição: ${number(it.beforeCm)} → ${number(it.afterCm)} cm" },
         )
     }
 
@@ -199,6 +210,7 @@ object LookSummary {
             if (r.signalLost) "SINAL PERDIDO: encerrado antes" else null,
             if (r.endedEarly) "ENCERRADO NA PAUSA: o resto não foi medido" else null,
             r.failedPoint?.let { "calibração falhou no ponto x ${percent(it.xFrac)} y ${percent(it.yFrac)} da tela (y 0% = em cima)" },
+            r.hand?.takeIf { it.measured < it.planned }?.let(::handLine),
             if (r.movedSettled == false) "não vi o celular parar ao lado: os 12 alvos foram medidos como estava" else null,
             counts.takeIf { it.isNotEmpty() }?.joinToString("; "),
             // Piscadas rejeitam quadros em todo teste: só interessa quando faltou amostra.
@@ -208,6 +220,18 @@ object LookSummary {
                 null
             },
         )
+    }
+
+    private fun handLine(h: HandPlaces): String {
+        val why = PlaceLoss.entries.mapNotNull { loss ->
+            h.lost.count { it == loss }.takeIf { it > 0 }?.let { n -> "$n " + when (loss) {
+                PlaceLoss.TIME -> "sem encaixar a tempo"
+                PlaceLoss.TURNED -> "com o celular girado"
+                PlaceLoss.MOVED_AWAY -> "por sair do lugar"
+                PlaceLoss.EYES -> "sem ver os olhos"
+            } }
+        }
+        return "celular na mão: ${h.measured} de ${h.planned} posições medidas" + if (why.isEmpty()) "" else "; perdidas: ${why.joinToString(", ")}. Refaça a execução"
     }
 
     private fun span(h: HeadEffectReport) = "${number(h.horizontalSpanDegrees)}° para os lados e ${number(h.verticalSpanDegrees)}° para cima e para baixo"

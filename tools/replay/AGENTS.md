@@ -39,8 +39,9 @@ versão; 2 = argumentos ou `--csv` dentro de um repositório.
 - **Não bate** se a conta de `:gaze` mudou depois do APK: use o commit do APK para conferir. O aparelho também pode arredondar a última casa
   de uma função matemática de outro jeito: diferença de um dígito no fim de um número é isso, não defeito da gravação.
 - `QUADROS`: o que a coleta fez com cada um, lido dos contadores do próprio roteiro. "aceito" com `coleta` menor que a última da etapa foi
-  descartado depois (pausa, giro, recomeço).
-- **CSV**: um quadro por linha, com `coleta`, `alvo`, `tentativa`, alvo em cm a partir do canto da área dos alvos, `area_esq_cm`/`area_topo_cm` = esse
+  descartado depois (pausa, giro, recomeço). Com o celular na mão cada posição é uma coleta (`alvo` 0 a 4 = `posicao`): vale a última de
+  cada uma, e só com 2,2 s aceitos.
+- **CSV**: um quadro por linha, com `coleta`, `alvo`, `tentativa`, `posicao`/`no_lugar`/`fala` (o que o roteiro pedia e dizia), alvo em cm a partir do canto da área dos alvos, `area_esq_cm`/`area_topo_cm` = esse
   canto na tela física, `uso`/`aceito`, os números do quadro, os pontos `p<índice da malha>_x/_y` (frações do quadro **não girado**; ver
   `quadro_rotacao`) e a matriz `m0…m15` (coluna-maior, cm). Quadro não entregue ao teste só tem pontos e matriz.
 - Provas em `LookRecordingTest` e `RecordingStoreTest` (e `LabBackupTest`: nada sai do Lab por backup), com pessoa sintética e o gravador de verdade.
