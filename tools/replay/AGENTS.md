@@ -265,7 +265,7 @@ Quem **não** atende (o olhar salta a cada 0,4 a 4 s para um ponto sorteado a at
 - Confirmar por 500 ms, CIMA até 1,6 lado ou 2,5 s de limite cortam 8 a 46% desses falsos. O que mais corta, o limite, derruba B de 97% para 90% de primeira: não mudou.
 
 ### Em dúvida: no lugar, mas o centro pode ser outro
-A CI trava os três quadros abaixo com folga. **Simulado:** olhadas, TV e tamanho do desvio são suposição; só os perfis e o desvio de 0,5 a 0,95 têm medida.
+A CI trava os três quadros abaixo com folga. **Simulado:** olhadas, TV e tamanho do desvio são suposição; só os perfis e um desvio mediano de 0,5 a 0,8 têm medida.
 
 Saiu 2,5 s e voltou, centro certo: do lugar até o olhar valer (antes, 0,3 s, sem conferir), 300 por linha. Com 0,3 / 0,9 s em vez de 0,6 s no meio,
 a mediana é 0,7 / 1,3 s:

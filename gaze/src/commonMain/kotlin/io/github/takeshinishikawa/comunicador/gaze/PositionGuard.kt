@@ -28,8 +28,8 @@ data class PositionScene(
  * 4. Longe demais, sem parar, ou acerto que falhou: chama o cuidador e guia o celular ([PhoneGuide]). Repete com intervalo.
  * 5. De volta ao lugar da calibração, ou ao do último acerto, a qualquer hora: deixa de estar fora, mas fica **em dúvida**.
  *
- * **A posição só tira o olhar; quem devolve é o olho.** O mesmo lugar não garante o mesmo centro: no A56 o meio lido a 0,95 de CIMA, dentro
- * de [PositionLimits.BACK], falou "Sim" e tocou a campainha. Em dúvida ([checkingCenter]) o olhar segue suspenso, sem dizer que o celular saiu:
+ * **A posição só tira o olhar; quem devolve é o olho.** O mesmo lugar não garante o mesmo centro: nas gravações do A56, dentro de
+ * [PositionLimits.BACK], o meio foi lido a até 0,8 lado do centro (mediana); em simulação, 0,95 de CIMA fala "Sim" e toca a campainha. Em dúvida ([checkingCenter]) o olhar segue suspenso, sem dizer que o celular saiu:
  * - entra quem voltou ao lugar, quem abre com calibração guardada ([watch]) e quem há segundos não passa pelo meio ([doubtCenter]);
  * - [Config.checkMillis] lendo o meio pela calibração do lugar bastam, em silêncio. É a direção lida, e não o olhar parado: quem treme não
  *   fica mudo. A sessão ainda leva 300 ms no meio para armar: uma olhada de 0,7 s para o outro lado do meio torto não escolhe nada;

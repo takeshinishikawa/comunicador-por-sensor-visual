@@ -75,7 +75,7 @@ se vê num arquivo só.
 - **Fora do lugar o app não lê o olhar** (`PositionGuard`): o centro deslocado já é lido como um lado, e o lado não se prevê. Só um acerto
   **confirmado** devolve o olhar (e, no lugar conhecido, ler o meio por 0,6 s): sem a volta ao meio, quem não está atendendo o recebia 9 a 16 vezes mais (`tools/replay/AGENTS.md`). Os limites ficam só
   em `PositionLimits`. Calibração sem `neutralPose` não vale para o app (`CalibrationGuide.isUsable`).
-- **Posição só tira o olhar; quem devolve é o olho.** Dentro de `BACK` o meio pode ser lido a 0,95 de CIMA (A56, 27/12): toda volta ao lugar e toda
+- **Posição só tira o olhar; quem devolve é o olho.** Dentro de `BACK` o meio já foi lido a 0,5 a 0,8 lado do centro (medianas de gravações do A56, 27/12): toda volta ao lugar e toda
   calibração que não acabou de ser medida (disco, giro, segundo plano) passa pela dúvida. Nela nunca se chama o cuidador nem se diz que o celular saiu.
   Centro já visto ali só troca com CIMA e a volta duas vezes: com uma, quem vê TV trocava o centro certo ~1 vez por hora. O que segue **sem** proteção: o
   meio que entorta com o olhar valendo, sem sair de `LEAVE`, até a pessoa ficar 4 s sem armar.
