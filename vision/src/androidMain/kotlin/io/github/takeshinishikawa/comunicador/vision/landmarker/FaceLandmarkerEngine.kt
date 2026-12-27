@@ -229,6 +229,10 @@ internal class FaceLandmarkerEngine(
         timing.conversionNanos = inFlightSubmitNanos - inFlightFrameNanos
         timing.inferenceNanos = inferenceNanos
         timing.sensorTimeBase = inFlightTimeBase
+        // Também sem rosto: a gravação do Teste do olhar registra o tamanho e a rotação de todo quadro.
+        frame.imageWidth = inputWidth
+        frame.imageHeight = inputHeight
+        frame.rotationDegrees = inFlightRotation
         val faces = result.faceLandmarks()
         if (faces.isEmpty()) {
             frame.setNoFace(ts)
@@ -244,9 +248,6 @@ internal class FaceLandmarkerEngine(
             frame.count = n
             frame.tsNanos = ts
             frame.facePresent = true
-            frame.imageWidth = inputWidth
-            frame.imageHeight = inputHeight
-            frame.rotationDegrees = inFlightRotation
             copyBlendshapes(result)
             copyMatrix(result)
         }

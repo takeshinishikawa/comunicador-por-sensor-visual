@@ -45,11 +45,7 @@ internal class FaceFeatureExtractor(
     private val minIrisDiameterPx: Float = 6f,
 ) {
     fun extract(frame: LandmarkFrame): FaceFeatures {
-        if (!frame.facePresent || frame.count < FaceMesh.LANDMARK_COUNT || frame.imageWidth <= 0 ||
-            frame.imageHeight <= 0
-        ) {
-            return FaceFeatures.noFace(frame.tsNanos)
-        }
+        if (!frame.hasUsableFace) return FaceFeatures.noFace(frame.tsNanos)
         var flags = QualityFlags.NONE
         val w = frame.imageWidth.toFloat()
         val h = frame.imageHeight.toFloat()

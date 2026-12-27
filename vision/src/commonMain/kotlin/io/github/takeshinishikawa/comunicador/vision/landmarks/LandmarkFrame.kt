@@ -2,8 +2,8 @@ package io.github.takeshinishikawa.comunicador.vision.landmarks
 
 /**
  * Representação **neutra** (sem tipos do MediaPipe) do resultado do Landmarker para um quadro (TK-025/026).
- * `internal`: landmarks nunca saem de `:vision` (AGENTS.md §1). Buffers reaproveitados entre quadros (sem alocação
- * por quadro); vive só em RAM.
+ * `internal`: não sai de `:vision` (AGENTS.md §1); a única saída de pontos é a cópia de 44 deles para o Teste do olhar do
+ * `:lab:f0` (`lab/LabFacePoints`). Buffers reaproveitados entre quadros (sem alocação por quadro); vive só em RAM.
  *
  * Coordenadas normalizadas 0…1 relativas a [imageWidth] × [imageHeight] do quadro de **entrada, não girado** (o
  * bitmap entregue ao MediaPipe): é nesse sistema que o MediaPipe devolve os landmarks, mesmo quando a rotação vai em
@@ -36,7 +36,11 @@ internal class LandmarkFrame(capacity: Int = FaceMesh.LANDMARK_COUNT_WITH_IRIS) 
     val matrix: FloatArray = FloatArray(16)
     var hasMatrix: Boolean = false
 
-    /** Limpa para um quadro sem rosto. */
+    /** Há rosto com malha completa (com ou sem íris) e tamanho de quadro: sem isso, o quadro vale como sem rosto. */
+    val hasUsableFace: Boolean
+        get() = facePresent && count >= FaceMesh.LANDMARK_COUNT && imageWidth > 0 && imageHeight > 0
+
+    /** Limpa para um quadro sem rosto (tamanho e rotação do quadro são de quem preenche). */
     fun setNoFace(tsNanos: Long) {
         this.tsNanos = tsNanos
         facePresent = false
