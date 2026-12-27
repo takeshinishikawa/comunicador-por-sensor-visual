@@ -48,7 +48,10 @@ CSV, bateria, PSS e térmica: `PerfExport`. Rotação: `DisplayRotation`.
 - **Meta de falsos da piscada** só fica verde com ≥ 30 min efetivos somados em condições iguais (só em RAM).
 - O modo leve (320×240, teto 15 fps, CPU) **aproxima** um aparelho de entrada, não o substitui: nenhum número dele vale como E1.
 
-## O que é gravado (só isto; `allowBackup=false`)
+## O que é gravado (só isto)
+Nada sai por cópia na nuvem nem por transferência entre aparelhos: `allowBackup=false` **e** as exclusões de `res/xml/data_extraction_rules.xml` e
+`full_backup_content.xml` (tudo, como no `:app`; `allowBackup` sozinho não impede a transferência). `LabBackupTest`, em `:tools:replay`, trava.
+
 | Onde | O quê |
 | :--- | :--- |
 | `SharedPreferences` `direction_calibration` | medianas e MAD por rotação, com 5 números da pose do neutro (formato 4, até 26 números; lê o 2 e o 3, sem pose; ignora o 1). "Apagar calibrações" limpa o arquivo inteiro |
@@ -62,6 +65,8 @@ CSV, bateria, PSS e térmica: `PerfExport`. Rotação: `DisplayRotation`.
 - Só para o dono testar em si mesmo; outra pessoa exige termo de consentimento e nova decisão dele. Sem foto, sem os 478 pontos, sem `eyeLook*`.
 - Escolha a cada execução, sem padrão. `facePointsListener` só fica ligado de "Começar gravando" até o fim, a saída ou o fechamento da tela.
 - Em RAM até o teste acabar; abandonado, não grava. Teto de 18.000 quadros (~10 min): passou, o arquivo e a tela dizem "incompleta".
+- Perdeu pontos (falha no ouvinte, ou quadro sem pontos depois do primeiro que os trouxe): também "incompleta", com esse motivo, e o leitor não
+  sai com 0. Os quadros de antes de o ouvinte ligar vêm sem pontos e são normais.
 - Provisório + troca de nome; falha aparece na tela e não deixa resto. "Apagar gravações" apaga a pasta inteira e vence uma escrita em curso.
 - O arquivo nunca vai para o repositório, issue, PR ou log (`.gitignore`: `gravacao-olhar-*`).
 

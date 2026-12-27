@@ -24,7 +24,7 @@ se vê num arquivo só.
 | `HeadMotion` → `HeadEffect`, `Homography`, `LookTrial` → `LookResult` | teste do olhar (só Lab): quadros do celular andando ensinam quanto a cabeça mexe na íris; 6 modelos sobre as mesmas amostras; só agregados |
 | `EightWay`, `EightWayTrial` | 8 direções além da borda, só do Lab; canto = soma dos lados, `ClosedEyes` diz se o alvo seria lido fechado |
 | `LookCriteria` | vereditos do teste do olhar; valores escritos antes do teste, **não mudam depois do resultado** |
-| `GuidedOrientationProtocol` (retrato × paisagem), `LookTestProtocol` (olhar) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`LookTestOutput`. As falas do olhar estão em `LookPrompt` |
+| `GuidedOrientationProtocol` (retrato × paisagem), `LookTestProtocol` (olhar) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`LookTestOutput`. As falas do olhar estão em `LookPrompt`. `LookTestProtocol.collector` e `attemptMotion` são públicos **só para leitura** do `:tools:replay` (contar quadros recusados por motivo): ninguém de fora lhes entrega quadros |
 | `LookSummary`, `EightWayRuns` | textos do resumo do teste do olhar e soma das 8 direções (anterior + atual, só RAM) |
 | `MovementPlan` → `GuidedOrientationProtocol(movement = …)` | teste de movimento no mesmo roteiro: uma calibração, a medida parada e uma por movimento; um `OrientationResult.movement` por etapa (4 leituras, deslocamento do centro medido × previsto) |
 | `DirectionAccuracyTrial`, `LongBlinkTrial` | contam acertos, erros e falsos dentro dos testes |
