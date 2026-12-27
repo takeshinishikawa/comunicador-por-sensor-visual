@@ -110,11 +110,17 @@ class PositionWiringTest {
             assertEquals(2, voice.phrases.size, case)
             assertEquals(0, bell.rings)
             assertEquals(saved, disk.stored.toMap(), "o centro refeito fica só em RAM")
-            // O interruptor de teste refaz a leitura, não a posição.
+            // O interruptor de teste refaz a leitura, não a posição: o centro refeito continua valendo.
             app.setRestCorrection(true)
             look(Direction.CENTER, 5_000)
             assertEquals(GazeAvailability.Available, state.gaze, case)
             assertEquals(2, voice.phrases.size, case)
+            for ((side, answer) in listOf(Direction.UP to "Sim", Direction.DOWN to "Não")) {
+                look(side, 1_600)
+                assertEquals(answer, voice.phrases.last(), "$case, com o interruptor")
+                look(Direction.CENTER, 2_000)
+            }
+            assertEquals(4, voice.phrases.size, case)
             calm()
         }
     }
@@ -246,6 +252,48 @@ class PositionWiringTest {
             assertTrue(voice.phrases.isEmpty() && bell.rings == 0)
             look(Direction.UP, 1_600)
             assertEquals("Sim", voice.phrases.last())
+        }
+    }
+
+    /** O aviso de BAIXO fraco sai a cada abertura; a trava, que não espera, corta-o, e ele volta inteiro quando o olhar vale. */
+    @Test
+    fun theWeakDownWarningCutByTheLockIsHeardWholeAfterIt() {
+        val disk = FakeDisk()
+        appTest(disk) { open(); calibrate(); pass(100) }
+        disk.stored.replaceAll { _, c -> c.copy(values = c.values.toMutableList().also { it[6] = it[4] }) }
+        fun AppRig.weak() = voice.said.filter { "olhar para baixo está fraco" in it.text }
+        fun FakeVoice.Said.millis() = assertNotNull(toMillis) - fromMillis
+        var whole = 0L
+        appTest(disk) {
+            open()
+            pass(20_000)
+            whole = weak().single().millis()
+        }
+        val ways = mapOf<String, AppRig.(Place) -> Unit>("acerto" to { follow() }, "volta" to { pass(8_000); camera.place = Place() })
+        for (place in listOf(Place(side = 6f), Place(side = 12f), Place(distance = 0.23f), Place(side = 32f))) for ((way, solve) in ways) {
+            if (place.side == 32f && way == "acerto") continue // longe demais: só voltando
+            appTest(disk) {
+                val case = "$place $way"
+                camera.place = place
+                open()
+                assertTrue(passUntil(2_000) { voice.texts.any { moved in it } } <= 1_500, "$case: a trava não espera ${voice.texts}")
+                assertTrue(weak().single().millis() < whole, case)
+                solve(place)
+                assertTrue(passUntil(20_000) { state.gaze == GazeAvailability.Available } < 20_000, case)
+                pass(60_000)
+                assertEquals(1, weak().count { it.millis() == whole }, "$case ${voice.texts}")
+                assertEquals(2, weak().size, case)
+                calm()
+            }
+        }
+        // Calibrou de novo antes disso: o aviso já não é verdade.
+        appTest(disk) {
+            camera.place = Place(side = 32f)
+            open()
+            pass(3_000)
+            calibrate()
+            pass(20_000)
+            assertEquals(1, weak().size, "${voice.texts}")
         }
     }
 
@@ -390,7 +438,16 @@ class PositionWiringTest {
         pass(4_000)
         assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_FRAMES), state.gaze)
         assertNull(app.position.value)
+        // Sem câmera o app ainda chama por ela, mas diz a verdade: pôr no lugar não resolveria.
+        val calls = count(call)
+        val attentions = voice.attentions
+        pass(300_000)
+        assertEquals(calls, count(call))
+        assertTrue(voice.attentions - attentions in 2..6, "${voice.attentions - attentions}")
+        assertEquals("A câmera do celular parou. Veja a tela.", voice.texts.last())
         camera.muted = false
+        passUntil(40_000) { state.gaze == out }
+        assertEquals(out, state.gaze)
         camera.place = Place()
         pass(2_000)
         assertEquals(GazeAvailability.Available, state.gaze)

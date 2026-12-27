@@ -112,6 +112,10 @@ class AppController(
 
     /** A fala da trava em curso. */
     private var guardVoice: Job? = null
+
+    /** O aviso de lado fraco em curso, e a calibração dele se a trava o cortou: falta dizê-lo inteiro ([repeatWeakWarning]). */
+    private var weakVoice: Job? = null
+    private var weakUnheard: DirectionCalibration? = null
     private val tracking = TrackingController(camera, { camera.isFailing }, clock, scope, log, ::onFrame)
     private val visible = MutableStateFlow(false)
     private val words = WordMemory(predictor, learnedWords, background, scope, log) { feed { onWordsChanged() } }
@@ -216,6 +220,7 @@ class AppController(
                 refreshAvailability()
                 guide.onTick(clock.nowNanos())
                 publishCalibration()
+                repeatWeakWarning()
             }
             feed { onTick(clock.nowNanos()) }
             if (++ticks % MEASURE_TICKS == 0 && session.state.screen == AppScreen.PACE) measured.value = meter.summary()
@@ -300,7 +305,16 @@ class AppController(
      */
     private fun warnIfWeak(stored: DirectionCalibration) {
         if (AppDirectionReading.weakSides(stored).isEmpty() || guide.isActive) return
-        desk.guide("Na calibração guardada, olhar para baixo está fraco. Para refazer, abra Ritmo e toque em Calibrar o olhar de novo.")
+        weakVoice = desk.guide("Na calibração guardada, olhar para baixo está fraco. Para refazer, abra Ritmo e toque em Calibrar o olhar de novo.")
+    }
+
+    /** A trava não espera o aviso: cortado por ela, sai inteiro quando o olhar volta a valer, se a calibração ainda for aquela. */
+    private fun repeatWeakWarning() {
+        val stored = weakUnheard ?: return
+        if (stored !== key?.let(known::get) || session.state.gaze != GazeAvailability.Available) return
+        if (desk.isGuiding || desk.isSpeakingPhrase || bell.state.value.isActive) return
+        weakUnheard = null
+        warnIfWeak(stored)
     }
 
     /** `null` também para a que a leitura do app não aceita: é como não haver, e a tela convida a calibrar. */
@@ -430,7 +444,10 @@ class AppController(
 
     private inner class GuardOutput : PositionGuard.Output {
         override fun say(id: Int, text: String, attention: Boolean) {
-            guardVoice = desk.guide(text, attention) { heard ->
+            if (weakVoice?.isActive == true) weakUnheard = key?.let(known::get)
+            // Sem câmera, pôr o celular no lugar não resolve; o que fazer está na faixa de estado.
+            val message = if (attention && tracking.status() in NO_CAMERA) "A câmera do celular parou. Veja a tela." else text
+            guardVoice = desk.guide(message, attention) { heard ->
                 guarded { guard.speechEnded(id, heard, clock.nowNanos()) }
             }
         }
@@ -530,6 +547,7 @@ class AppController(
          */
         val MEASURED_SCREENS = setOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE)
 
+        val NO_CAMERA = setOf(Tracking.NO_PERMISSION, Tracking.CAMERA_ERROR, Tracking.NO_FRAMES)
         val NO_PERMISSION = GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION)
         val CAMERA_ERROR = GazeAvailability.Unavailable(GazeUnavailableReason.CAMERA_ERROR)
         val NO_FRAMES = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FRAMES)

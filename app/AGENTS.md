@@ -23,9 +23,9 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - **Toque e campainha não esperam nem dependem de câmera, voz ou disco.** Peça que falha vira estado; exceção solta vira
   `EventCode.APP_ERROR` e as outras seguem.
 - **Todo quadro passa pela trava antes do estimador**, e travada nenhum chega à sessão: `OUT_OF_PLACE` zera a escolha e a campainha em andamento. O que muda
-  de tela, voz, campainha ou calibração tem de chegar a ela (`updateGuard`, `use`, `publishCalibration`). `use` é calibração nova; `readWith`, só outra leitura dela.
+  de tela, voz, campainha ou calibração tem de chegar a ela (`updateGuard`, `use`, `publishCalibration`). `use` é calibração nova; `readWith`, só outra leitura dela. Sem câmera, a trava chama dizendo isso, e não que o celular saiu do lugar.
 - **Calibração gravada passa pela regra da coleta** (`CalibrationGuide.isUsable`, lado fraco pela leitura do app; sem a posição do rosto não vale): só o lado de baixo
-  fraco, vale com aviso por voz a cada abertura; outro lado, é como não haver calibração.
+  fraco, vale com aviso por voz a cada abertura (cortado pela trava, repete inteiro quando o olhar volta); outro lado, é como não haver calibração.
 - Uma thread só para `AppController` (a principal, sem `immediate`); o que é lento suspende em outra.
 - A câmera e o Landmarker são do processo e só param sem o app à frente. Girar não recria a Activity (`configChanges`).
 - Sim/não: o padrão está só em `AppSettings.yesNo` (`:core`); para mudá-lo, mude lá. Quem cuida troca na tela Ritmo, e fica gravado.
