@@ -61,6 +61,7 @@ Testar tudo com tudo daria mais de 100 rodadas por pessoa. Por isso, partimos de
 
 ## 5. O que se mede (só os agregados que o app mostra, anotados à mão)
 O app **não grava** quadros, pontos do rosto nem séries; o registro é **manual**, em papel.
+A gravação do Teste do olhar no Lab é só do dono do projeto, em si mesmo: **nunca com voluntário**.
 - **Desempenho:** orientação, modo, resolução; fps; latência p50/p95 (ms).
 - **Acerto** por variante (blendshapes e só íris): acertos/20 e acertos por direção (cima, baixo, esquerda, direita).
 - **Erros** por direção e "lido como" (ex.: cima lido como baixo). Ajuda a explicar o "sempre acha que olho para baixo".

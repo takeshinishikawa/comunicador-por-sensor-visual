@@ -2,11 +2,11 @@ package io.github.takeshinishikawa.comunicador.core.model
 
 /**
  * Características escalares de **um quadro** da câmera frontal (arquitetura §3). Única coisa do rosto que sai de
- * `:vision`; vive só em RAM.
+ * `:vision` para o app; vive só em RAM. Exceção única, só no `:lab:f0`: a gravação do Teste do olhar (AGENTS.md §1).
  *
  * Regras (AGENTS.md §1, ADR-008):
- * - **Nunca serializável** (sem `@Serializable`, sem `java.io.Serializable`) e nunca gravada em disco, log ou rede.
- *   Séries `.ffs` de teste só existem em `:core:testing`, a partir do gerador sintético.
+ * - **Nunca serializável** (sem `@Serializable`, sem `java.io.Serializable`) e, fora daquela exceção, nunca gravada em
+ *   disco, log ou rede. Séries `.ffs` de teste só existem em `:core:testing`, a partir do gerador sintético.
  * - Só escalares (sem landmarks, sem tipos de MediaPipe) para não alocar nem vazar geometria do rosto.
  *
  * Convenções (o extrator, TK-026, converte para elas):

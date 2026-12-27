@@ -15,6 +15,9 @@ import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSource
 import io.github.takeshinishikawa.comunicador.vision.camera.FrontCamera
 import io.github.takeshinishikawa.comunicador.vision.features.FaceFeatureExtractor
+import io.github.takeshinishikawa.comunicador.vision.lab.LabFacePoints
+import io.github.takeshinishikawa.comunicador.vision.lab.LabFacePointsApi
+import io.github.takeshinishikawa.comunicador.vision.lab.finishFrame
 import io.github.takeshinishikawa.comunicador.vision.landmarker.FaceLandmarkerEngine
 import io.github.takeshinishikawa.comunicador.vision.perf.PerfMeter
 import io.github.takeshinishikawa.comunicador.vision.perf.PipelineWindow
@@ -46,7 +49,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Coletar [features] liga câmera e Landmarker; cancelar desliga os dois. Um coletor por vez.
  * - Saída em `Channel.CONFLATED`; análise do quadro, extração e medição rodam em [pipelineDispatcher]
  *   (`limitedParallelism(1)`, arquitetura §4). O ouvinte do MediaPipe só copia os landmarks para buffers internos.
- * - Nada do quadro nem landmark sai do módulo: só [FaceFeatures], [perf] e [stats] (números).
+ * - Nada do quadro sai do módulo, só [FaceFeatures], [perf] e [stats] (números). Landmark também não, com uma exceção:
+ *   [facePointsListener], só para o Teste do olhar do `:lab:f0` (AGENTS.md §1).
  * - Falha irrecuperável (sem câmera frontal, câmera ocupada, Landmarker não cria) encerra o fluxo com
  *   `FeatureSourceException` (código, sem texto).
  * - A câmera segue o ciclo de vida de [lifecycleOwner]: em STOPPED não chegam quadros.
@@ -75,6 +79,19 @@ class CameraFeatureSource(
      * nunca muda sozinha: só quando o chamador troca a configuração e coleta de novo.
      */
     @Volatile var config: PipelineConfig = initialConfig
+
+    /**
+     * Recebe uma cópia de 44 pontos e da posição da cabeça de cada quadro extraído, com ou sem rosto. Só para a gravação
+     * do Teste do olhar do `:lab:f0`, e só enquanto a pessoa escolheu gravar; `null` (padrão) = nenhuma cópia.
+     *
+     * Chamado no executor do pipeline, antes de o [FaceFeatures] do mesmo `tsNanos` sair em [features] (que pode perder
+     * quadros se o coletor atrasa; aqui não se perde nenhum). Tem de voltar rápido: demora atrasa os quadros seguintes.
+     * O que ele lançar é engolido, sem aviso: quem grava trata os próprios erros. Lido uma vez por quadro: depois de
+     * trocar ou anular, o anterior ainda pode receber o quadro em andamento.
+     */
+    @LabFacePointsApi
+    @Volatile
+    var facePointsListener: ((LabFacePoints) -> Unit)? = null
 
     /** Sessões ligadas ou ainda desligando (0 = câmera desligada e Landmarker fechado). */
     private val sessions = MutableStateFlow(0)
@@ -117,6 +134,7 @@ class CameraFeatureSource(
         emitAll(session())
     }
 
+    @OptIn(LabFacePointsApi::class)
     private fun session(): Flow<FaceFeatures> = conflatedFeatureFlow { sink ->
         sessions.update { it + 1 }
         val sessionConfig = config
@@ -164,8 +182,12 @@ class CameraFeatureSource(
                                 sensorTimeBase = timing.sensorTimeBase,
                             )
                             meter.onResult(now, timing.inferenceNanos)
-                            engineRef?.release(token)
-                            sink.emit(features)
+                            finishFrame(
+                                frame = frame,
+                                listener = facePointsListener,
+                                release = { engineRef?.release(token) },
+                                emit = { sink.emit(features) },
+                            )
                         }
                     },
                     onError = { _ -> }, // erros contados no motor; o painel os lê no próximo ciclo do relógio
