@@ -241,7 +241,7 @@ lugar da calibração. σ 1,3° dá os ~4° num minuto que apareceram; as outras
 | 0,7° | 0,0 | 0,0 | 0,00% |
 | **1,3°** | 0,5 | 0,3 | 0,05% |
 | 2,0° | 10,6 | 4,1 | 0,84% |
-| 3,0° | 44,3 | 20,7 | 4,27% |
+| 3,0° | 44,1 | 20,5 | 4,19% |
 
 Do fim do movimento até o olhar valer, com quem atende (900 por linha; suporte a 11° ou 12°; ruído da íris no meio como nos perfis A, B e C; reação de
 0,56 s = mediana do A56, 0,86 s = os mais lentos):

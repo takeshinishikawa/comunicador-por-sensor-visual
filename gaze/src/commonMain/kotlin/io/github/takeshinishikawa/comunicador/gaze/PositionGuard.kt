@@ -98,7 +98,7 @@ class PositionGuard(private val output: Output, private val config: Config = Con
          */
         val relapseMillis: Long = 60_000L,
         val relapseWaitMillis: Long = 4_000L,
-        val relapseLongWaitMillis: Long = 20_000L,
+        val relapseLongWaitMillis: Long = 8_000L,
         /** Fala que não termina: desiste dela. Enquanto nenhuma terminar, as próximas só têm [hungSpeechLimitMillis]. */
         val speechLimitMillis: Long = 10_000L,
         val hungSpeechLimitMillis: Long = 3_000L,
@@ -200,7 +200,7 @@ class PositionGuard(private val output: Output, private val config: Config = Con
     /** O olhar não vale agora: nem escolha, nem campainha. Consulte depois de [onFrame], no mesmo quadro. */
     val suspended: Boolean get() = state != State.OFF && state != State.IN_PLACE
 
-    /** Suspenso há mais que um instante: é o que a faixa de estado mostra. */
+    /** Suspenso há mais que um instante: a voz avisa e há [scene]. A faixa de estado não espera por isto: muda já com [suspended]. */
     val locked: Boolean get() = state == State.LOCKED
 
     /** A calibração que vale: a original ou a do último acerto; `null` sem nenhuma. */
@@ -320,7 +320,8 @@ class PositionGuard(private val output: Output, private val config: Config = Con
             return
         }
         if (state != State.AWAY) return
-        if (outSince == NONE || !f.facePresent) outSince = now // só conta o que se vê fora
+        // Saiu e não se viu voltar: rosto que pisca ou some não recomeça a conta, senão o olhar ficaria parado sem ninguém saber.
+        if (outSince == NONE) outSince = now
         if (lasted(outSince, now, config.lockMillis)) lock(now)
     }
 
@@ -442,13 +443,13 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         // Parou fora do lugar: ainda cabe uma correção.
         if (!seesNow(now) || !lasts(movingAt, now, MOVING_MILLIS + config.cueMillis) || guideLeft <= 0) return
         if (before != NONE) guideLeft -= (now - before).coerceIn(0L, config.frameGapMillis * MILLI)
-        val cue = g.cue
+        val cue = cueTo(checkNotNull(lastFrame), g, checkNotNull(original).pose)
         if (!near && cue != null && now - spokeAt >= config.cueMillis * MILLI) {
             said = cue.side
             cueing = true
             return say(cue.text, now)
         }
-        if (lasts(movingAt, now, MOVING_MILLIS) && (beepAt == NONE || now - beepAt >= beepGapNanos(g.error))) {
+        if (lasts(movingAt, now, MOVING_MILLIS) && (beepAt == NONE || now - beepAt >= beepGapNanos(if (near) g.error else maxOf(g.error, NOT_YET_ERROR)))) {
             beepAt = now
             output.beep(Beep.GUIDE)
         }
@@ -456,8 +457,9 @@ class PositionGuard(private val output: Output, private val config: Config = Con
 
     private fun arrow(g: PhoneGuide): PhoneSide? {
         val f = lastFrame ?: return null
-        if (PositionChange.isWithin(PositionLimits.RECENTER, f, checkNotNull(original).pose)) return null
-        val side = g.cue?.side
+        val from = checkNotNull(original).pose
+        if (PositionChange.isWithin(PositionLimits.RECENTER, f, from)) return null
+        val side = cueTo(f, g, from)?.side
         return side.takeIf { said == null || side != checkNotNull(said).opposite }
     }
 
@@ -603,12 +605,15 @@ class PositionGuard(private val output: Output, private val config: Config = Con
 
     private fun lasted(since: Long, now: Long, millis: Long) = since != NONE && now - since >= millis * MILLI
 
-    private companion object {
+    internal companion object {
         const val NONE = Long.MIN_VALUE
         const val MILLI = 1_000_000L
         const val MOVED_TEXT = "O celular saiu do lugar."
         const val CALL_TEXT = "$MOVED_TEXT Ponha na frente do rosto."
         const val ASK_CENTER = "Olhe para o meio."
+
+        /** Fora de [PositionLimits.RECENTER] o bipe nunca é o de quem chegou. */
+        const val NOT_YET_ERROR = 2f
 
         /** Mexeu há menos que isto: ainda está andando. */
         const val MOVING_MILLIS = 1_500L
@@ -617,6 +622,16 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         const val NEAR_BEEP_MILLIS = 200f
         const val FAR_BEEP_MILLIS = 900f
         const val FAR_ERROR = 5f
+
+        /**
+         * O que falta para o acerto caber, fora de [PositionLimits.RECENTER]. O molde confere giro e posição um a um, e `H − K` é a soma
+         * deles: na altura (15° de giro + ~5,6° de posição) o molde encaixa onde o acerto ainda recusa, e aí o celular sobe ou desce.
+         */
+        fun cueTo(f: FaceFeatures, guide: PhoneGuide, from: NeutralPose): PhoneCue? = guide.cue ?: when {
+            !PhonePose.hasPose(f) || PositionChange.isWithin(PositionLimits.RECENTER, f, from) -> null
+            PositionChange.heightDegrees(f, from) > 0f -> PhoneCue.UP
+            else -> PhoneCue.DOWN
+        }
 
         val PhoneCue.side: PhoneSide? get() = when (this) {
             PhoneCue.RIGHT -> PhoneSide.RIGHT
