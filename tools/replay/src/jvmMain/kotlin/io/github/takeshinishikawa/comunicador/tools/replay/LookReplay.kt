@@ -9,6 +9,7 @@ import io.github.takeshinishikawa.comunicador.gaze.LookTestOutput
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
 import io.github.takeshinishikawa.comunicador.gaze.LookTestResult
 import io.github.takeshinishikawa.comunicador.gaze.ScreenGeometry
+import io.github.takeshinishikawa.comunicador.lab.recording.Incomplete
 import io.github.takeshinishikawa.comunicador.lab.recording.LookEvent
 import io.github.takeshinishikawa.comunicador.lab.recording.LookMoment
 import io.github.takeshinishikawa.comunicador.lab.recording.LookRecording
@@ -216,8 +217,21 @@ internal class LookCsv(private val out: Appendable, private val meshIndices: Lis
     }
 }
 
-/** `olhar`: 0 = o resumo refeito é igual ao gravado; 1 = arquivo ilegível ou inválido; 3 = não bate, ou gravação incompleta. */
+/**
+ * [csv] cairia dentro de um repositório git? A tabela tem pontos do rosto e não pode ser versionada nem por descuido. Pega o caminho
+ * relativo, que a tarefa do Gradle resolve em `tools/replay/`.
+ */
+private fun insideRepository(csv: File): Boolean = generateSequence(csv.canonicalFile.parentFile) { it.parentFile }.any { File(it, ".git").exists() }
+
+/**
+ * `olhar`: 0 = o resumo refeito é igual ao gravado e a gravação tem tudo; 1 = arquivo ilegível ou inválido; 2 = [csv] dentro de um
+ * repositório; 3 = não bate, ou gravação incompleta.
+ */
 internal fun runLookCli(file: File, csv: File?, out: Appendable, err: Appendable): Int {
+    if (csv != null && insideRepository(csv)) {
+        err.append("a tabela tem pontos do rosto e não pode ficar dentro de um repositório: ${csv.canonicalPath}. Dê um caminho absoluto fora dele\n")
+        return 2
+    }
     val recording = try {
         file.inputStream().buffered().use { LookRecordingReader.read(it) }
     } catch (e: IOException) {
@@ -249,15 +263,19 @@ private fun report(recording: LookRecording, replay: LookReplay, out: Appendable
         val used = FrameUse.entries.filter { counts[it.ordinal] > 0 }.joinToString(" ") { "${it.label}=${counts[it.ordinal]}" }
         out.append("QUADROS etapa=$step $used\n")
     }
-    if (recording.truncated) {
-        out.append("INCOMPLETA: a gravação passou do teto e para no meio; o resumo não pode ser conferido. Resumo mostrado no aparelho:\n")
+    val incomplete = recording.incomplete
+    if (incomplete == Incomplete.OVER_LIMIT) {
+        out.append("INCOMPLETA: a gravação ${incomplete.text}; o resumo não pode ser conferido. Resumo mostrado no aparelho:\n")
         recording.summary.forEach { out.append("- ").append(it).append('\n') }
         return 3
     }
     if (again == recording.summary && replay.divergences == 0) {
         out.append("BATE: o resumo refeito é igual ao gravado, linha a linha\n")
-        return 0
+        if (incomplete == null) return 0
+        out.append("INCOMPLETA: a gravação ${incomplete.text}; o resumo confere, mas conta nova sobre os pontos sai com menos quadros\n")
+        return 3
     }
+    if (incomplete != null) out.append("INCOMPLETA: a gravação ${incomplete.text}\n")
     out.append("NÃO BATE: quadros em etapa ou alvo diferente do gravado: ${replay.divergences}\n")
     for (i in 0 until maxOf(again.size, recording.summary.size)) {
         val old = recording.summary.getOrNull(i)

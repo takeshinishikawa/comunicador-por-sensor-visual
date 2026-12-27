@@ -19,6 +19,8 @@ import io.github.takeshinishikawa.comunicador.gaze.ScreenGeometry
  *   também sem gravar. A ordem gravada é a executada.
  * - **Só em RAM:** com o teste em [LookTestProtocol.Step.FINISHED], [recording] tem tudo; antes disso não há nada a guardar. Passou de
  *   [maxFrames] quadros ou [maxEvents] entradas, para de anotar e marca a gravação como incompleta; o teste segue.
+ * - **Pontos perdidos não passam calados** ([Incomplete.POINTS_LOST]): falha dentro de [onPoints], quadro sem pontos mais novo que o
+ *   primeiro que os trouxe, ou nenhum ponto na execução inteira. Só os quadros de antes de o ouvinte ligar vêm sem pontos por direito.
  *
  * Uma thread por vez, menos [onPoints], que vem de outra.
  */
@@ -44,6 +46,9 @@ internal class LookTestRecorder(
     /** A execução gravada; só depois do fim, e só se [start] pediu para gravar. */
     var recording: LookRecording? = null
         private set
+
+    /** Gravando agora: de um [startRecording] que de fato começou o teste até o fim dele. Só então vale ligar os pontos da câmera. */
+    val isRecording: Boolean get() = log != null
 
     val step: LookTestProtocol.Step get() = protocol.step
     val pauseReason: LookTestProtocol.PauseReason? get() = protocol.pauseReason
@@ -103,12 +108,19 @@ internal class LookTestRecorder(
         protocol.onFrame(f)
     }
 
-    /** Pontos de um quadro, em qualquer thread, antes de [onFrame] do mesmo [tsNanos] (que pode nunca vir). Os vetores não podem mudar depois. */
+    /**
+     * Pontos de um quadro, em qualquer thread, antes de [onFrame] do mesmo [tsNanos] (que pode nunca vir). Os vetores não podem mudar depois.
+     * Não lança: quem chama engoliria o erro sem aviso, então a falha fica anotada aqui.
+     */
     fun onPoints(
         tsNanos: Long, facePresent: Boolean, imageWidth: Int, imageHeight: Int, rotationDegrees: Int, points: FloatArray, matrix: FloatArray,
     ) {
         val l = log ?: return
-        l.addPoints(RecordedPoints(tsNanos, clock.nowNanos(), facePresent, imageWidth, imageHeight, rotationDegrees, points, matrix))
+        try {
+            l.addPoints(RecordedPoints(tsNanos, clock.nowNanos(), facePresent, imageWidth, imageHeight, rotationDegrees, points, matrix))
+        } catch (_: Throwable) { // também Error: a falha mais provável é falta de memória
+            l.pointsLost = true
+        }
     }
 
     private fun call(event: ((Long) -> LookEvent)?, action: (now: Long) -> Unit) {
@@ -134,7 +146,7 @@ internal class LookTestRecorder(
         val r = protocol.result ?: return
         log = null
         val events = l.close(heldNanos, LookMoment.of(protocol))
-        recording = LookRecording(checkNotNull(info)(), seed, startRotation, meshIndices, events, l.truncated, lookSummaryLines(r))
+        recording = LookRecording(checkNotNull(info)(), seed, startRotation, meshIndices, events, l.incomplete, lookSummaryLines(r))
     }
 
     /** Anotações em RAM. Os pontos esperam em [waiting] até o quadro deles, ou um mais novo, chegar ao roteiro. */
@@ -143,8 +155,21 @@ internal class LookTestRecorder(
         private val waiting = ArrayDeque<RecordedPoints>()
         private var frames = 0
         private var open = true
-        var truncated = false
-            private set
+        private var truncated = false
+
+        /** Quadro (tempo da câmera) dos primeiros pontos que chegaram: dele em diante todo quadro tem de ter os seus. */
+        private var firstPointsNanos: Long? = null
+
+        /** Só uma marca, sem trava nem alocação: também tem de funcionar sem memória. */
+        @Volatile var pointsLost = false
+
+        /** Depois de [close]. O teto vem primeiro: sem o resto dos eventos nem o resumo pode ser refeito. */
+        val incomplete: Incomplete?
+            get() = when {
+                truncated -> Incomplete.OVER_LIMIT
+                pointsLost || firstPointsNanos == null -> Incomplete.POINTS_LOST
+                else -> null
+            }
 
         @Synchronized
         fun add(e: LookEvent) {
@@ -155,6 +180,7 @@ internal class LookTestRecorder(
         @Synchronized
         fun addPoints(p: RecordedPoints) {
             if (!open) return
+            if (firstPointsNanos == null) firstPointsNanos = p.tsNanos
             if (frames + waiting.size >= maxFrames) truncate() else waiting += p
         }
 
@@ -165,6 +191,8 @@ internal class LookTestRecorder(
             repeat(index) { undelivered(t, moment) } // -1 = sem pontos: nada sai da espera
             if (!open) return
             val points = if (index >= 0) waiting.removeFirst() else null
+            // Comparado pelo tempo do quadro: um mais velho que os primeiros pontos pode chegar depois deles, e é normal.
+            if (points == null && firstPointsNanos?.let { f.tsNanos > it } == true) pointsLost = true
             if (frames + waiting.size >= maxFrames) return truncate()
             frames++
             add(LookEvent.Frame(t, moment, f, points))

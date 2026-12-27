@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.takeshinishikawa.comunicador.lab.recording.Incomplete
 import io.github.takeshinishikawa.comunicador.lab.recording.LookRecording
 import io.github.takeshinishikawa.comunicador.lab.recording.LookRecordingFormat
 import io.github.takeshinishikawa.comunicador.lab.recording.RecordingStore
@@ -35,7 +36,7 @@ internal sealed interface LookSaveState {
     data object Deleted : LookSaveState
 }
 
-internal class LookSave(val truncated: Boolean) {
+internal class LookSave(val incomplete: Incomplete?) {
     var state by mutableStateOf<LookSaveState>(LookSaveState.Writing)
 }
 
@@ -64,7 +65,7 @@ internal object LookRecordings {
         val s = store(context)
         val ticket = s.ticket()
         val name = "${LookRecordingFormat.FILE_PREFIX}${fileStamp()}.zip"
-        val save = LookSave(recording.truncated)
+        val save = LookSave(recording.incomplete)
         scope.launch {
             save.state = runCatching { s.save(ticket, name) { LookRecordingFormat.write(recording, it) } }.fold(
                 onSuccess = { if (it == null) LookSaveState.Deleted else LookSaveState.Saved(it) },
@@ -136,7 +137,7 @@ internal fun LookRecordingList() {
 internal fun LookSaveStatus(save: LookSave?) {
     val context = LocalContext.current
     var problem by remember { mutableStateOf<String?>(null) }
-    if (save?.truncated == true) Label("Gravação incompleta: passou de 10 minutos e parou no meio.", size = 13, color = ERROR)
+    save?.incomplete?.let { Label("Gravação incompleta: ${it.text}.", size = 13, color = ERROR) }
     when (val state = save?.state) {
         null -> Mono("Nada foi gravado.")
         LookSaveState.Writing -> Label("Guardando a gravação…", size = 13)

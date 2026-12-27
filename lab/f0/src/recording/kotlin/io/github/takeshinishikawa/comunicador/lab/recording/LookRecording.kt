@@ -60,14 +60,23 @@ internal sealed interface LookEvent {
 /** Condições da execução, em texto livre. */
 internal data class LookRecordingInfo(val labVersion: String, val device: String, val mode: String, val resolution: String)
 
-/** Uma execução inteira. [truncated] = passou do teto: os eventos param no meio e o resumo não pode ser refeito. */
+/** Por que a gravação não tem tudo; [code] vai no arquivo e [text] completa "a gravação …" na tela e no leitor. */
+internal enum class Incomplete(val code: String, val text: String) {
+    /** Os eventos param no meio e o resumo não pode ser refeito. */
+    OVER_LIMIT("teto", "passou de 10 minutos e parou no meio"),
+
+    /** O teste está inteiro e o resumo pode ser refeito; as contas sobre os pontos têm buracos. */
+    POINTS_LOST("pontos", "perdeu pontos do rosto em pelo menos um quadro"),
+}
+
+/** Uma execução inteira. [incomplete] = `null` se tem tudo. */
 internal class LookRecording(
     val info: LookRecordingInfo,
     val seed: Long,
     val initialRotation: Int,
     val meshIndices: List<Int>,
     val events: List<LookEvent>,
-    val truncated: Boolean,
+    val incomplete: Incomplete?,
     /** [lookSummaryLines] do resultado mostrado no aparelho. */
     val summary: List<String>,
 )

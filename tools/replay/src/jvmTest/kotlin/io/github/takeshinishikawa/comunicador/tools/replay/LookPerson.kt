@@ -50,7 +50,12 @@ internal class LookPerson(
     private val incident: LookPerson.() -> Unit = {},
 ) : LookTestOutput {
     private var nanos = 7_000_000_000_123L
-    private val clock = Clock { nanos += readNanos; nanos }
+    private var pointsFail = false
+    private val clock = Clock {
+        if (pointsFail) throw OutOfMemoryError("sintético")
+        nanos += readNanos
+        nanos
+    }
     private val random = Random(seed)
     val recorder = LookTestRecorder(clock, this, seed, initialRotation = 0, maxFrames = maxFrames).apply {
         setPlace(0, 97, 1080, 2340)
@@ -64,6 +69,9 @@ internal class LookPerson(
     var eyes = 0.3f
     var audible = true
     var pointsOn = true
+
+    /** O próximo `onPoints` lança por dentro, no meio dele. */
+    var failNextPoints = false
     var dropNext = false
     val done = HashSet<String>()
 
@@ -131,7 +139,16 @@ internal class LookPerson(
         if (!cameraOn) return
         val f = frame()
         val p = if (pointsOn) points(f) else null
-        if (p != null) recorder.onPoints(p.tsNanos, p.facePresent, p.imageWidth, p.imageHeight, p.rotationDegrees, p.points, p.matrix)
+        if (p != null) {
+            pointsFail = failNextPoints
+            failNextPoints = false
+            try { // a ponte de :vision engole o que o ouvinte lança
+                recorder.onPoints(p.tsNanos, p.facePresent, p.imageWidth, p.imageHeight, p.rotationDegrees, p.points, p.matrix)
+            } catch (_: Throwable) {
+            } finally {
+                pointsFail = false
+            }
+        }
         val delivered = !dropNext
         dropNext = false
         if (step != Step.FINISHED) sent += p to f.takeIf { delivered }

@@ -141,8 +141,11 @@ internal class LookSession(
             val perf = snapshot()
             LookRecordingInfo(BuildConfig.VERSION_NAME, "${specs.manufacturer} ${specs.model}", perf.mode, perf.resolution)
         }
-        source.facePointsListener = { p ->
-            recorder.onPoints(p.tsNanos, p.facePresent, p.imageWidth, p.imageHeight, p.rotationDegrees, p.points, p.matrix)
+        // Toque duplo nos dois botões: se o teste já tinha começado sem gravar, os pontos continuam desligados.
+        if (recorder.isRecording) {
+            source.facePointsListener = { p ->
+                recorder.onPoints(p.tsNanos, p.facePresent, p.imageWidth, p.imageHeight, p.rotationDegrees, p.points, p.matrix)
+            }
         }
         refresh()
     }

@@ -6,6 +6,7 @@ import io.github.takeshinishikawa.comunicador.gaze.EightWay
 import io.github.takeshinishikawa.comunicador.gaze.GridTarget
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
 import io.github.takeshinishikawa.comunicador.gaze.ScreenGeometry
+import io.github.takeshinishikawa.comunicador.lab.recording.Incomplete
 import io.github.takeshinishikawa.comunicador.lab.recording.LookEvent
 import io.github.takeshinishikawa.comunicador.lab.recording.LookMoment
 import io.github.takeshinishikawa.comunicador.lab.recording.LookRecording
@@ -80,7 +81,7 @@ internal object LookRecordingReader {
                 ),
                 seed = text(LookRecordingFormat.SEED).toLongOrNull() ?: throw LookRecordingException("semente inválida"),
                 initialRotation = text(LookRecordingFormat.ROTATION).toIntOrNull() ?: throw LookRecordingException("rotação inválida"),
-                meshIndices = mesh, events = events, truncated = last[1] == LookRecordingFormat.TRUNCATED, summary = summary,
+                meshIndices = mesh, events = events, incomplete = last.getOrNull(3)?.let { c -> Incomplete.entries.first { it.code == c } }, summary = summary,
             )
         }
 
@@ -106,7 +107,12 @@ internal object LookRecordingReader {
                 LookRecordingFormat.SUMMARY -> summary += rest
                 LookRecordingFormat.END -> {
                     val f = text.split(' ')
-                    if (f[1] != LookRecordingFormat.COMPLETE && f[1] != LookRecordingFormat.TRUNCATED) bad("fim desconhecido")
+                    val known = when (f[1]) {
+                        LookRecordingFormat.COMPLETE -> f.size == 3
+                        LookRecordingFormat.INCOMPLETE -> f.size == 4 && Incomplete.entries.any { it.code == f[3] }
+                        else -> false
+                    }
+                    if (!known) bad("fim desconhecido")
                     if (f[2].toInt() != events.size) bad("há ${events.size} eventos e deveria haver ${f[2]}")
                     end = f
                 }

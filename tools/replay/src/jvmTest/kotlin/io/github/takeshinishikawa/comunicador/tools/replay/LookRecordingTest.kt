@@ -4,6 +4,7 @@ import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.gaze.LookPrompt
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol.PauseReason
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol.Step
+import io.github.takeshinishikawa.comunicador.lab.recording.Incomplete
 import io.github.takeshinishikawa.comunicador.lab.recording.LookEvent
 import io.github.takeshinishikawa.comunicador.lab.recording.LookRecording
 import io.github.takeshinishikawa.comunicador.lab.recording.LookRecordingFormat
@@ -55,7 +56,7 @@ class LookRecordingTest {
     /** O arquivo tem todo quadro que saiu da câmera, e refazê-lo dá o mesmo resultado. */
     private fun assertReplays(p: LookPerson): LookReplay {
         val back = read(bytes(p.recording))
-        assertFalse(back.truncated)
+        assertNull(back.incomplete)
         val frames = back.events.mapNotNull { e ->
             when (e) {
                 is LookEvent.Frame -> e.points to e.features
@@ -143,6 +144,10 @@ class LookRecordingTest {
             "olho fechado" to { eyes = if (step in setOf(Step.STILL, Step.HAND) && seconds % 4 < 0.4) 0.02f else 0.3f },
             "não entregues" to { dropNext = (seconds * 30).toInt() % 7 < 2 },
             "sem pontos no começo" to { pointsOn = step != Step.PREPARATION },
+            "câmera religada" to {
+                cameraOn = !(step == Step.STILL && seconds % 5 < 0.8)
+                dropNext = seconds % 5 > 4.9 // o último quadro antes de desligar não chega
+            },
             "encerrar antes" to {
                 once("x", step == Step.HAND) { recorder.pause(PauseReason.USER) }
                 once("y", step == Step.PAUSED) { recorder.endEarly() }
@@ -207,7 +212,7 @@ class LookRecordingTest {
         val p = LookPerson(maxFrames = 1_000).finish()
         assertNotNull(p.result.look)
         val back = read(bytes(p.recording))
-        assertTrue(back.truncated)
+        assertEquals(Incomplete.OVER_LIMIT, back.incomplete)
         assertEquals(1_000, back.events.count { it is LookEvent.Frame })
         val out = StringBuilder()
         assertEquals(3, runCli(arrayOf("olhar", temp(".zip", bytes(p.recording)).path), out, out))
@@ -218,8 +223,84 @@ class LookRecordingTest {
         stuck.start()
         repeat(500) { stuck.dropNext = true; stuck.step() }
         stuck.finish()
-        assertTrue(stuck.recording.truncated)
+        assertEquals(Incomplete.OVER_LIMIT, stuck.recording.incomplete)
         assertTrue(stuck.recording.events.count { it is LookEvent.Undelivered || it is LookEvent.Frame } <= 50)
+    }
+
+    private fun incomplete(p: LookPerson, says: String): String {
+        val out = StringBuilder()
+        assertEquals(3, runCli(arrayOf("olhar", temp(".zip", bytes(p.recording)).path), out, out), "$out")
+        assertTrue("INCOMPLETA: a gravação $says" in out, "$out")
+        return "$out"
+    }
+
+    /** Falha dentro do gravador, ou antes dele (a ponte engole as duas): o teste segue igual e o arquivo diz que faltam pontos. */
+    @Test
+    fun lostPointsMakeTheRecordingIncomplete() {
+        val whole = LookPerson().finish()
+        val thrown = LookPerson { once("x", step == Step.STILL && recorder.collecting) { failNextPoints = true } }.finish()
+        // O quadro que perdeu os pontos também não chegou ao roteiro: não há linha sem pontos, e mesmo assim falta algo.
+        val thrownAndDropped = LookPerson { once("x", step == Step.STILL && recorder.collecting) { failNextPoints = true; dropNext = true } }.finish()
+        val stopped = LookPerson { pointsOn = step == Step.PREPARATION }.finish()
+        val oneMissing = LookPerson { pointsOn = true; once("x", step == Step.ARROWS) { pointsOn = false } }.finish()
+        val none = LookPerson { pointsOn = false }.finish()
+        for (p in listOf(thrown, thrownAndDropped, stopped, oneMissing, none)) {
+            val out = incomplete(p, "perdeu pontos do rosto")
+            assertTrue("\nBATE" in out && "10 minutos" !in out, out)
+        }
+        assertEquals(whole.result, thrown.result)
+        assertEquals(whole.prompts, thrown.prompts)
+    }
+
+    /** O ouvinte liga com um quadro já extraído a caminho do teste: os pontos do seguinte chegam antes dele. É normal. */
+    @Test
+    fun aFrameOlderThanTheFirstPointsMayComeWithoutThem() {
+        var n = 0
+        val p = LookPerson {
+            pointsOn = ++n > 10
+            // Quadro 10: ainda sem pontos, com os de um quadro 20 ms mais novo já esperando.
+            if (n == 10) recorder.onPoints((seconds * 1e9).toLong() + 3_600_000_000_000L + 10_000_000L, true, 640, 480, 270, FloatArray(MESH.size * 2), FloatArray(16))
+        }.finish()
+        val out = StringBuilder()
+        assertEquals(0, runCli(arrayOf("olhar", temp(".zip", bytes(p.recording)).path), out, out), "$out")
+        assertTrue("sem_pontos=10\n" in out, "$out")
+    }
+
+    /** Toque duplo nos dois botões: só quem de fato começou o teste liga os pontos. */
+    @Test
+    fun recordingOnlyIfTheTestStartedRecording() {
+        val plain = LookPerson(record = false)
+        plain.start()
+        plain.recorder.startRecording(MESH) { error("não grava") }
+        assertFalse(plain.recorder.isRecording)
+        plain.finish()
+        assertNull(plain.recorder.recording)
+        val recorded = LookPerson()
+        assertFalse(recorded.recorder.isRecording)
+        recorded.start()
+        recorded.recorder.start()
+        assertTrue(recorded.recorder.isRecording)
+        recorded.finish()
+        assertFalse(recorded.recorder.isRecording)
+        assertNotNull(recorded.recorder.recording)
+    }
+
+    /** A tabela tem pontos do rosto: dentro de um repositório ela poderia ser versionada. Caminho relativo cai em tools/replay. */
+    @Test
+    fun theTableNeverGoesIntoARepository() {
+        val zip = temp(".zip", bytes(LookPerson().finish().recording)).path
+        val repo = temp("-repo").apply { delete(); mkdirs(); resolve("sub").mkdirs(); resolve(".git").writeText("gitdir: x") }
+        for (path in listOf("saida.csv", File("saida.csv").absolutePath, "$repo/saida.csv", "$repo/sub/nova/saida.csv", "$repo/../${repo.name}/saida.csv")) {
+            val err = StringBuilder()
+            try {
+                assertEquals(2, runCli(arrayOf("olhar", zip, "--csv", path), StringBuilder(), err), path)
+                assertTrue("repositório" in err, "$err")
+                assertFalse(File(path).exists(), path)
+            } finally {
+                File(path).delete()
+            }
+        }
+        repo.deleteRecursively()
     }
 
     /** Tamanho com a duração real: fala a ~19 caracteres por segundo, 30 quadros por segundo, ruído em todos os dígitos. */
@@ -269,6 +350,9 @@ class LookRecordingTest {
         broken("outro texto", zip("abc 1\n"), "não é uma gravação")
         broken("versão futura", zip(good.replaceFirst("teste-do-olhar 1", "teste-do-olhar 2")), "versão 2")
         broken("sem fim", zip(good.substringBefore("\nfim ")), "falta a linha final")
+        for (end in listOf("incompleto", "incompleto nada", "outro")) {
+            broken("fim $end", zip(good.replace(Regex("\nfim completo (\\d+)")) { m -> "\nfim " + end.replaceFirst(Regex("^\\S+"), "$0 ${m.groupValues[1]}") }), "fim desconhecido")
+        }
         broken("evento a menos", zip(good.replaceFirst(Regex("\nT \\d+"), "")), "eventos")
         broken("número inválido", zip(good.replaceFirst(Regex("\nT \\d+"), "\nT abc")), "linha")
         broken("faltam campos", zip(good.replaceFirst(Regex("\nS (\\d+) .*"), "\nS $1 1080")), "faltam campos")

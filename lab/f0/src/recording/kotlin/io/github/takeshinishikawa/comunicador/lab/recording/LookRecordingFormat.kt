@@ -6,7 +6,8 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Formato do arquivo: `.zip` com um texto UTF-8 ([ENTRY]) de linhas marcadas, campos separados por um espaço, na ordem: [MAGIC] e
- * versão; cabeçalho; eventos na ordem em que aconteceram; `resumo` (uma por linha da tela); `fim`. Linha com `#` é comentário.
+ * versão; cabeçalho; eventos na ordem em que aconteceram; `resumo` (uma por linha da tela); `fim completo N` ou `fim incompleto N
+ * motivo` (N = eventos; motivo = [Incomplete.code]). Linha com `#` é comentário.
  * Tempos em ns, absolutos (o do quadro tem base própria). Números com o texto de `Float.toString`, que volta exato; `-` = não há.
  * O leitor é `:tools:replay`. **Mudou uma linha ou a conta do roteiro deixou de ser a mesma: suba [VERSION].**
  */
@@ -28,7 +29,7 @@ internal object LookRecordingFormat {
     const val SUMMARY = "resumo"
     const val END = "fim"
     const val COMPLETE = "completo"
-    const val TRUNCATED = "incompleto"
+    const val INCOMPLETE = "incompleto"
 
     const val PLACE = "L"
     const val SCREEN = "S"
@@ -115,7 +116,7 @@ internal object LookRecordingFormat {
             }
         }
         r.summary.forEach { put(SUMMARY, oneLine(it)) }
-        put(END, if (r.truncated) TRUNCATED else COMPLETE, r.events.size)
+        r.incomplete.let { if (it == null) put(END, COMPLETE, r.events.size) else put(END, INCOMPLETE, r.events.size, it.code) }
         zip.closeEntry()
         zip.finish()
     }
