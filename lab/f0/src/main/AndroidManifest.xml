@@ -13,8 +13,12 @@
     <!-- Câmera frontal é obrigatória para o laboratório fazer sentido; não exige câmera traseira. -->
     <uses-feature android:name="android.hardware.camera.front" android:required="true" />
 
+    <!-- A gravação do teste do olhar só sai pelo Compartilhar: allowBackup sozinho não impede a transferência entre aparelhos no
+         Android 12+, por isso as duas listas de exclusão, iguais às do :app (LabBackupTest, em :tools:replay). -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/full_backup_content"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
