@@ -25,7 +25,8 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - **Todo quadro passa pela trava antes do estimador**, e travada nenhum chega à sessão: `OUT_OF_PLACE` zera a escolha e a campainha em andamento. O que muda
   de tela, voz, campainha ou calibração tem de chegar a ela (`updateGuard`, `use`, `publishCalibration`). `use` é calibração nova; `readWith`, só outra leitura dela. Sem câmera, a trava chama dizendo isso, e não que o celular saiu do lugar.
 - **O pedido de olhar para o meio é só da trava**: `Cue(LOOK_AT_CENTER)` vira `doubtCenter`, e o estado é `CENTER_CHECK`. `use(fresh = true)` só para a que acabou de
-  ser medida; as outras começam em dúvida. Em só toque a dúvida é muda, menos a que continua uma trava.
+  ser medida; as outras começam em dúvida. Segundo plano: `guard.unwatched()`, que guarda o centro refeito e o confere na volta.
+  Em só toque a dúvida é muda, menos a que continua uma trava.
 - **Calibração gravada passa pela regra da coleta** (`CalibrationGuide.isUsable`, lado fraco pela leitura do app; sem a posição do rosto não vale): só o lado de baixo
   fraco, vale com aviso por voz a cada abertura (cortado pela trava, repete inteiro quando o olhar volta); outro lado, é como não haver calibração.
 - Uma thread só para `AppController` (a principal, sem `immediate`); o que é lento suspende em outra.

@@ -128,11 +128,16 @@ internal class CenterCheck(private val reading: CalibratedDirectionEstimator) {
     private var seen = 0L
     private var blind = 0L
 
+    /** O último quadro mostrou o olho aberto, para onde quer que olhasse. */
+    var seesEye = false
+        private set
+
     /** @param counts `false` = este olhar foi pedido para outro lugar: acompanha, mas não prova nada. @return milissegundos no meio até aqui. */
     fun update(f: FaceFeatures, counts: Boolean = true): Long {
         val direction = reading.update(f).direction
         val dt = f.tsNanos - last
         last = f.tsNanos
+        seesEye = direction != Direction.UNKNOWN
         blind = if (direction == Direction.UNKNOWN) blind + dt else 0L
         when {
             !counts || blind > BLIND_MILLIS * 1_000_000L || dt !in 0..MAX_GAP_NANOS -> seen = 0L

@@ -58,7 +58,8 @@ class PositionGuardTest {
             speaking = id to speech(text)?.let { millis + it }
         }
 
-        override fun stopVoice() { speaking = null }
+        var cuts = 0
+        override fun stopVoice() { speaking = null; cuts++ }
         override fun beep(beep: PositionGuard.Beep) { beeps += millis to beep }
         override fun resume(calibration: DirectionCalibration) {
             assertFalse(guard.suspended)
@@ -295,6 +296,24 @@ class PositionGuardTest {
         }
     }
 
+    /** Travado, o rosto que volta depois de sumir não corta o chamado ao cuidador. */
+    @Test
+    fun theFaceComingBackDoesNotCutTheCallToTheCaregiver() {
+        val room = Room()
+        room.run(1_000)
+        room.move(Shift.PHONE_RIGHT, far)
+        room.run(5_000)
+        assertTrue(room.guard.locked)
+        val calls = room.attentions.size
+        room.change = { FaceFeatures.noFace(it.tsNanos) }
+        room.run(60_000) { room.attentions.size > calls }
+        assertEquals(calls + 1, room.attentions.size)
+        val cuts = room.cuts
+        room.change = { it }
+        room.run(1_000)
+        assertEquals(cuts, room.cuts)
+    }
+
     /** Piscar não apaga o que já se olhou no meio; fechar os olhos, sim. */
     @Test
     fun blinksDoNotDelayTheCheckAndShutEyesNeverPassIt() {
@@ -317,6 +336,17 @@ class PositionGuardTest {
         asleep.guard.doubtCenter()
         asleep.run(300_000)
         assertTrue(asleep.guard.suspended && asleep.resumed.isEmpty())
+        assertTrue(asleep.said.isEmpty(), "${asleep.said}")
+        asleep.looks = { Direction.RIGHT }
+        asleep.change = { it }
+        assertTrue(asleep.run(5_000) { asleep.said.isNotEmpty() } <= 600)
+        // Piscar devagar não adia o pedido para sempre.
+        val slow = Room()
+        slow.run(1_000)
+        slow.looks = { Direction.RIGHT }
+        slow.guard.unwatched()
+        slow.change = { if (slow.millis % 2_500 < 1_000) shut(it) else it }
+        assertTrue(slow.run(20_000) { slow.said.isNotEmpty() } <= 6_000)
     }
 
     @Test

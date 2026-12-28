@@ -13,7 +13,7 @@ se vê num arquivo só.
 | `DirectionSignals`, `EyeClosure` | sinais brutos sem calibração (`NaN` = indisponível) e critério de olho fechado |
 | `DirectionCalibrationCollector` → `DirectionCalibration` | coleta guiada (centro, cima, baixo, esquerda, direita); só agregados. `weakSides()` = lados que quem coleta refaz (`redo`) |
 | `CalibrationGuide`, `DirectionCalibrationCodec` | o roteiro por voz da calibração do **app** (≤ 20 s, toda espera com limite, lado fraco refeito uma vez, decidido por `Config.variant`: a leitura que quem usa vai usar) e a ida e volta para `StoredCalibration`, só agregados |
-| `PositionGuard` (`PositionLimits`, `PositionChange`) | a trava do **app**: fora do lugar da calibração o olhar para (`suspended`), a voz avisa, e um olhar no meio + um em cima + a volta ao meio refazem só o centro (`CenterReading`), em RAM; longe demais, chama o cuidador e guia com `PhoneGuide`. De volta ao lugar, ou sem passar pelo meio (`doubtCenter`), fica **em dúvida** (`checkingCenter`) até o olho mostrar o centro (`CenterCheck`) |
+| `PositionGuard` (`PositionLimits`, `PositionChange`) | a trava do **app**: fora do lugar da calibração o olhar para (`suspended`), a voz avisa, e um olhar no meio + um em cima + a volta ao meio refazem só o centro (`CenterReading`), em RAM; longe demais, chama o cuidador e guia com `PhoneGuide`. De volta ao lugar, sem passar pelo meio (`doubtCenter`) ou depois de > 3 s sem ser vista (`unwatched`), fica **em dúvida** (`checkingCenter`) até o olho mostrar o centro (`CenterCheck`) |
 | `AppDirectionReading` | como o **app** lê o olhar, num lugar só: `IRIS_ONLY`, limiares, olho fechado na dúvida, sem compensação de pose; o motivo medido está no KDoc. O lab não usa |
 | `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) e compensação de pose opcionais, desligados por padrão |
 | `PoseCompensationParams`, `NeutralPose` | compensação de pose (`Config.poseCompensation`): desconta do neutro a mudança de ângulo, posição do rosto e distância desde a calibração; `forScreen` dá o centro da tela em relação à câmera; `lastPoseShift*` = o que foi descontado |
@@ -76,9 +76,13 @@ se vê num arquivo só.
   **confirmado** devolve o olhar (e, no lugar conhecido, ler o meio por 0,6 s): sem a volta ao meio, quem não está atendendo o recebia 9 a 16 vezes mais (`tools/replay/AGENTS.md`). Os limites ficam só
   em `PositionLimits`. Calibração sem `neutralPose` não vale para o app (`CalibrationGuide.isUsable`).
 - **Posição só tira o olhar; quem devolve é o olho.** Dentro de `BACK` o meio já foi lido a 0,5 a 0,8 lado do centro (medianas de gravações do A56, 27/12): toda volta ao lugar e toda
-  calibração que não acabou de ser medida (disco, giro, segundo plano) passa pela dúvida. Nela nunca se chama o cuidador nem se diz que o celular saiu.
+  calibração que não acabou de ser medida (disco, giro) passa pela dúvida, e também o olhar que valia quando ninguém viu a posição por mais de 3 s
+  (rosto, câmera) ou alguém pegou o celular (segundo plano, calibração cancelada). Nela nunca se chama o cuidador, nem se diz que o celular saiu, nem se pede nada
+  a quem está de olhos fechados. O ritmo dos pedidos só recomeça com o centro provado (3 s no meio), toque ou trava.
   Centro já visto ali só troca com CIMA e a volta duas vezes: com uma, quem vê TV trocava o centro certo ~1 vez por hora. O que segue **sem** proteção: o
-  meio que entorta com o olhar valendo, sem sair de `LEAVE`, até a pessoa ficar 4 s sem armar.
+  meio que entorta com o olhar valendo, sem sair de `LEAVE`, até a pessoa ficar 4 s sem armar. **Dívida**, no app simulado com desvio de 1,2: lido como BAIXO,
+  fala um "Não", o 1º pedido não muda nada (lugar provado) e o 2º, 20 s depois, refaz o centro em 32,2 s; com olhada a cada 15 s, também; a cada 6 s, não refez
+  em 5 min. Lido como CIMA, fala "Sim", toca a campainha e não refez em 5 min.
 - Alvo descartado ou não medido conta como **não acerto** na taxa sobre os previstos.
 - **Nada daqui grava.** Amostras e pose por quadro ficam só em RAM, até virar mediana; saem só agregados. Quem grava calibração
   é o lab.

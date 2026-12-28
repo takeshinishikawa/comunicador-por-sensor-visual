@@ -244,6 +244,134 @@ class PositionWiringTest {
         }
     }
 
+    /** O olhar valia e ninguém viu a posição por um tempo: o centro de antes não volta sem conferência, nem numa olhada curta. */
+    @Test
+    fun whateverHidTheFaceTheOldMiddleIsCheckedBeforeTheGazeCounts() {
+        val ways = mapOf<String, AppRig.(Place) -> Unit>(
+            "segundo plano" to { app.onVisible(false); pass(60_000); camera.place = it; app.onVisible(true); pass(1_500) },
+            "segundo plano por 1 s" to { app.onVisible(false); pass(1_000); camera.place = it; app.onVisible(true); pass(1_500) },
+            "sem rosto" to { camera.face = false; pass(3_200); camera.place = it; camera.face = true },
+            "câmera parada" to { camera.muted = true; pass(10_000); camera.place = it; camera.muted = false },
+            "calibração cancelada" to {
+                app.act(UiAction.StartCalibration)
+                pass(2_000)
+                camera.place = it
+                app.act(UiAction.CancelCalibration)
+                app.act(UiAction.OpenQuickPanel)
+            },
+        )
+        for ((way, hide) in ways) {
+            for (reads in sides) for (glance in listOf(0L, 400L, 700L)) appTest {
+                val case = "$way, meio lido para $reads, olhada de $glance ms"
+                ready(UiAction.OpenQuickPanel)
+                assertEquals(GazeAvailability.Available, state.gaze)
+                hide(Place(side = 2.5f, reads = reads, by = 0.95f))
+                pass(100)
+                assertEquals(checking, state.gaze, case)
+                if (glance > 0) look(opposite.getValue(reads), glance)
+                look(Direction.CENTER, 10_000)
+                assertTrue(voice.phrases.isEmpty() && bell.rings == 0, "$case: ${voice.texts}")
+                follow()
+                assertTrue(passUntil(40_000) { state.gaze == GazeAvailability.Available } < 40_000, "$case: ${voice.texts}")
+                answersOnPurpose(case)
+                assertEquals(0, voice.attentions, case)
+            }
+            // Centro certo: volta sozinho, calado, e tudo vale de propósito.
+            appTest {
+                ready(UiAction.OpenQuickPanel)
+                hide(Place())
+                assertTrue(passUntil(3_000) { state.gaze == GazeAvailability.Available } <= 1_020, way)
+                assertEquals(0, count(middle), "$way: ${voice.texts}")
+                answersOnPurpose(way)
+            }
+        }
+        // Rosto que some por menos que isso não para nada.
+        appTest {
+            ready(UiAction.OpenQuickPanel)
+            camera.face = false
+            pass(2_500)
+            camera.face = true
+            pass(100)
+            assertEquals(GazeAvailability.Available, state.gaze)
+        }
+    }
+
+    /** O centro refeito não se perde no segundo plano: na volta é ele que se confere, e não o da calibração. */
+    @Test
+    fun theBackgroundKeepsTheMeasuredAgainMiddle() = appTest {
+        ready(UiAction.OpenQuickPanel)
+        follow()
+        camera.place = Place(side = 6.3f, reads = Direction.UP, by = 0.95f)
+        pass(2_500)
+        camera.place = Place(side = 2.5f, reads = Direction.UP, by = 0.95f)
+        passUntil(30_000) { voice.texts.last() == "Pronto." }
+        pass(5_000)
+        val said = voice.said.size
+        repeat(2) {
+            app.onVisible(false)
+            pass(20_000)
+            app.onVisible(true)
+            pass(700)
+        }
+        assertTrue(passUntil(5_000) { state.gaze == GazeAvailability.Available } <= 1_020)
+        assertEquals(said, voice.said.size, "${voice.texts}")
+        answersOnPurpose("centro refeito")
+    }
+
+    /** Quem dorme ou descansa os olhos não ouve pedido; ao abrir os olhos, o pedido vem no ritmo de sempre. */
+    @Test
+    fun shutEyesHearNoRequestUntilTheyOpen() {
+        val shut = 0.05f to 0.8f
+        val away = Place(side = 6.3f, reads = Direction.UP, by = 0.95f)
+        val here = Place(side = 2.5f, reads = Direction.UP, by = 0.95f)
+        val ways = mapOf<String, AppRig.() -> Unit>(
+            "saída curta" to { camera.place = away; pass(600); camera.place = here },
+            "trava e volta" to { camera.place = away; pass(2_500); camera.place = here },
+            "mexe a cada 2 min" to { repeat(15) { camera.place = away; pass(300); camera.place = here; pass(119_700) } },
+        )
+        for ((way, move) in ways) for (screen in listOf(UiAction.OpenQuickPanel, UiAction.Pause)) appTest {
+            val case = "$way, $screen"
+            ready(screen)
+            camera.shut = shut
+            pass(60_000)
+            val said = voice.said.size
+            move()
+            pass(1_800_000)
+            val heard = voice.texts.drop(said)
+            assertEquals(0, heard.count { it == middle && way != "trava e volta" }, "$case: $heard")
+            assertTrue(heard.size <= if (way == "trava e volta") 2 else 0, "$case: $heard")
+            assertEquals(0, voice.attentions, case)
+            assertEquals(checking, state.gaze, case)
+            val before = count(middle)
+            camera.shut = null
+            val took = passUntil(30_000) { count(middle) > before }
+            assertTrue(took in 1_000..4_300, "$case: $took ms")
+            assertTrue(voice.phrases.isEmpty() && bell.rings == 0, case)
+        }
+        // Adormece já em dúvida: os pedidos param.
+        appTest {
+            ready(UiAction.OpenQuickPanel)
+            look(Direction.LEFT, 10_000)
+            assertEquals(checking, state.gaze)
+            camera.shut = shut
+            pass(1_000)
+            val said = voice.said.size
+            pass(1_800_000)
+            assertEquals(said, voice.said.size, "${voice.texts}")
+        }
+        val disk = FakeDisk()
+        appTest(disk) { open(); calibrate(); pass(100) }
+        appTest(disk) {
+            camera.shut = shut
+            camera.place = here
+            open()
+            pass(1_800_000)
+            assertTrue(voice.said.isEmpty(), "${voice.texts}")
+            camera.shut = null
+            assertTrue(passUntil(30_000) { count(middle) > 0 } in 3_500..4_300)
+        }
+    }
+
     /** Quem vê TV: nunca "saiu do lugar" nem o chamado ao cuidador, e pedir ajuda depois é olhar o meio e segurar CIMA. */
     @Test
     fun tenMinutesLookingAsideCallNobodyAndTheBellIsOneLookAway() {
@@ -280,6 +408,25 @@ class PositionWiringTest {
             // Um ponto embaixo do meio, medido como meio: o meio passa por CIMA até o pedido vencer, e a 1ª tentativa se perde.
             val lost = side == Direction.DOWN && moment == "no pedido de CIMA"
             assertTrue(took <= if (lost) 12_500 else 5_300, "$case: $took ms ${voice.texts.takeLast(3)}")
+        }
+    }
+
+    /** Quem vê TV e olha a tela de relance: cada olhada confirma o centro, mas não faz a voz voltar ao ritmo de 20 s. */
+    @Test
+    fun shortGlancesDoNotRestartTheRhythmOfTheRequests() {
+        for (glance in listOf(500L, 1_000L)) appTest {
+            ready(UiAction.OpenQuickPanel)
+            val said = count(middle)
+            repeat(240) {
+                look(Direction.LEFT, 15_000 - glance)
+                look(Direction.CENTER, glance)
+            }
+            assertTrue(count(middle) - said in 25..36, "olhada de $glance ms: ${count(middle) - said} pedidos em 1 h")
+            // Ficar no meio prova o centro, e o ritmo recomeça.
+            look(Direction.CENTER, 4_000)
+            val before = count(middle)
+            look(Direction.LEFT, 50_000)
+            assertTrue(count(middle) - before in 2..3, "olhada de $glance ms")
         }
     }
 

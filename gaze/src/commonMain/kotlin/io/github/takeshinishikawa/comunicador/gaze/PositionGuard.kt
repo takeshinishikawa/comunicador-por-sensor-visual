@@ -30,13 +30,15 @@ data class PositionScene(
  *
  * **A posição só tira o olhar; quem devolve é o olho.** O mesmo lugar não garante o mesmo centro: nas gravações do A56, dentro de
  * [PositionLimits.BACK], o meio foi lido a até 0,8 lado do centro (mediana); em simulação, 0,95 de CIMA fala "Sim" e toca a campainha. Em dúvida ([checkingCenter]) o olhar segue suspenso, sem dizer que o celular saiu:
- * - entra quem voltou ao lugar, quem abre com calibração guardada ([watch]) e quem há segundos não passa pelo meio ([doubtCenter]);
+ * - entra quem voltou ao lugar, quem abre com calibração guardada ([watch]), quem há segundos não passa pelo meio ([doubtCenter]) e quem
+ *   ficou sem ser visto ([unwatched], [Config.unseenMillis]): ninguém sabe o que mudou enquanto isso;
  * - [Config.checkMillis] lendo o meio pela calibração do lugar bastam, em silêncio. É a direção lida, e não o olhar parado: quem treme não
  *   fica mudo. A sessão ainda leva 300 ms no meio para armar: uma olhada de 0,7 s para o outro lado do meio torto não escolhe nada;
  * - senão pede o meio. Perto do centro conhecido, vale; longe, é o centro torto, e segue o acerto do item 3;
  * - centro já visto ali só é trocado com CIMA e a volta **duas vezes**: quem vê TV às vezes imita uma, e trocar um centro certo pela TV faria
  *   o app falar sozinho. Já **provado** ([Config.proofMillis]), volta em [Config.provenCheckMillis], para quem vê TV e precisa da campainha, e o
  *   1º pedido é só do meio;
+ * - de olhos fechados ninguém ouve pedido: a espera conta de quando o olho abriu;
  * - quem não atende (visita, TV) ouve o pedido espaçado, e **nunca** o aviso de que o celular saiu, nem o chamado ao cuidador.
  *
  * **Nada fica preso nem insiste sem fim:** toda espera tem limite; entre dois avisos cabem poucas tentativas de acerto e um tempo de bipe.
@@ -94,9 +96,16 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         val sameCenterSides: Float = 0.3f,
         /** Em dúvida por ter saído um instante, ou por ter aberto agora: só pede depois disto. */
         val askWaitMillis: Long = 4_000L,
-        /** Entre pedidos em dúvida, também de uma dúvida para outra; do [soonAsks]º em diante, [laterMillis] (em pausa, depois do 1º, [pausedMillis]). */
+        /**
+         * Entre pedidos em dúvida, também de uma dúvida para outra; do [soonAsks]º em diante, [laterMillis] (em pausa, depois do 1º, [pausedMillis]).
+         * A conta só recomeça com o centro provado, um toque ou uma trava: uma olhada curta para a tela não traz a voz de volta ao ritmo do começo.
+         */
         val askGapMillis: Long = 20_000L,
         val soonAsks: Int = 3,
+        /** Em dúvida, só se pede a quem teve o olho visto aberto há menos que isto (cabe uma piscada). */
+        val awakeMillis: Long = 500L,
+        /** Tanto tempo sem rosto com posição, com o olhar valendo: na volta o centro é conferido. De olho fechado, a espera do pedido recomeça. */
+        val unseenMillis: Long = 3_000L,
         /** Depois do bipe de CIMA quase todos voltam ao meio sozinhos; só depois disto a voz pede. */
         val returnHintMillis: Long = 1_500L,
         /** Saiu do lugar por tanto durante o acerto: não vale. */
@@ -170,12 +179,12 @@ class PositionGuard(private val output: Output, private val config: Config = Con
     /** Outra orientação está sendo dita: o pedido da dúvida espera por ela; a trava, não. */
     var guidanceSpeaking = false
 
-    /** Calibração em curso: a trava some e não ouve quadros. Cancelada, volta como estava; pronta, chame [watch]. */
+    /** Calibração em curso: a trava some e não ouve quadros. Cancelada, volta em dúvida (ou travada, se estava); pronta, chame [watch]. */
     var calibrating = false
         set(value) {
             if (field == value) return
             field = value
-            interrupt()
+            if (value) unwatched() else interrupt()
         }
 
     // endregion
@@ -190,6 +199,9 @@ class PositionGuard(private val output: Output, private val config: Config = Con
 
     private var lastFrame: FaceFeatures? = null
     private var lastFrameAt = NONE
+
+    /** Último quadro com rosto e posição; ao contrário de [lastFrameAt], uma lacuna não o apaga. */
+    private var poseAt = NONE
     private var outSince = NONE
     private var backSince = NONE
     private var backTo: Place? = null
@@ -225,7 +237,10 @@ class PositionGuard(private val output: Output, private val config: Config = Con
 
     // Dúvida.
     private var check: CenterCheck? = null
-    private var doubtAt = NONE
+
+    /** O olho aberto: desde quando, e a última vez. */
+    private var awakeSince = NONE
+    private var awakeAt = NONE
     private var fromLock = false
     private var askWait = 0L
     private var asks = 0
@@ -294,6 +309,8 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         adjusted = null
         selfReturnAt = NONE
         told = false
+        asks = 0
+        poseAt = NONE
         val here = original
         if (here == null) {
             current = null
@@ -310,6 +327,16 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         if (state == State.IN_PLACE && !calibrating) doubt(checkNotNull(current), 0L)
     }
 
+    /** A posição ficou, ou vai ficar, sem ser vista (segundo plano, calibração): o olhar que valia volta em dúvida e nada do que se provou vale. */
+    fun unwatched() {
+        interrupt()
+        if (state != State.IN_PLACE && state != State.DOUBT) return
+        val here = checkNotNull(current)
+        here.proven = false
+        here.seen = false
+        if (state == State.IN_PLACE) doubt(here, config.askWaitMillis)
+    }
+
     /** Alguém tocou na tela. */
     fun touched(nowNanos: Long) {
         touchedAt = nowNanos
@@ -317,7 +344,7 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         refill()
     }
 
-    /** Larga a fala e o acerto em curso e continua travado: segundo plano, ou quem usa precisa da voz. */
+    /** Larga a fala e o acerto em curso e continua travado: quem usa precisa da voz. */
     fun interrupt() {
         hush()
         if (step != Step.WAITING) abandon()
@@ -335,6 +362,10 @@ class PositionGuard(private val output: Output, private val config: Config = Con
     fun onFrame(f: FaceFeatures, nowNanos: Long) {
         if (calibrating || original == null) return
         if (lastFrameAt != NONE && nowNanos - lastFrameAt > config.frameGapMillis * MILLI) forgetFrames()
+        if (PhonePose.hasPose(f)) {
+            if (!locked && poseAt != NONE && !lasts(poseAt, nowNanos, config.unseenMillis)) unwatched()
+            poseAt = nowNanos
+        }
         lastFrame = f
         lastFrameAt = nowNanos
         if (still.update(f, nowNanos)) {
@@ -345,7 +376,7 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         if (state == State.IN_PLACE || state == State.DOUBT) leave(f, nowNanos) else comeBack(f, nowNanos)
         if (state == State.LOCKED) guide?.update(f)
         if ((state == State.LOCKED || state == State.DOUBT) && step != Step.WAITING && !blocked) adjust(f, nowNanos)
-        if (state == State.DOUBT || state == State.IN_PLACE) check(f)
+        if (state == State.DOUBT || state == State.IN_PLACE) check(f, nowNanos)
         onTick(nowNanos)
     }
 
@@ -435,22 +466,29 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         outSince = NONE
         backSince = NONE
         guide = null
-        failed = false
+        failed = asks >= config.soonAsks
         check = CenterCheck(AppDirectionReading.estimator(place.calibration))
-        doubtAt = NONE
+        awakeSince = NONE
+        awakeAt = NONE
         askWait = wait
-        asks = 0
     }
 
     /** O olho no meio devolve o olhar; ficando mais um pouco, prova o centro do lugar. */
-    private fun check(f: FaceFeatures) {
+    private fun check(f: FaceFeatures, now: Long) {
         val place = checkNotNull(current)
         // Subindo o olho a pedido, o meio torto para BAIXO seria lido como o meio certo. Lugar provado: só até a voz pedir a volta.
         val asked = (step == Step.UP || step == Step.RETURN) && following && !(hinted && place.proven)
-        val millis = (check ?: return).update(f, counts = !asked)
+        val eye = check ?: return
+        val millis = eye.update(f, counts = !asked)
+        if (eye.seesEye) {
+            if (!lasts(awakeAt, now, config.unseenMillis)) awakeSince = now
+            awakeAt = now
+        }
         if (state == State.DOUBT && millis >= if (place.proven) config.provenCheckMillis else config.checkMillis) confirmed()
-        if (millis >= config.proofMillis) place.proven = true
-        if (place.proven && state == State.IN_PLACE) check = null
+        if (millis < config.proofMillis) return
+        place.proven = true
+        asks = 0
+        if (state == State.IN_PLACE) check = null
     }
 
     /** O centro conhecido está certo: vale como estava. */
@@ -492,6 +530,7 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         callNow = false
         failed = false
         retried = false
+        asks = 0
         due = true
         triedAt = null
         said = null
@@ -527,11 +566,11 @@ class PositionGuard(private val output: Output, private val config: Config = Con
     /** Em dúvida: pede o meio, espaçado, e nunca chama ninguém. */
     private fun waitOrAsk(now: Long) {
         if (!seesNow(now)) return
-        if (doubtAt == NONE) doubtAt = now // conta de quando há um rosto a olhar
+        if (!lasts(awakeAt, now, config.awakeMillis)) return // dorme ou descansa os olhos: não há a quem pedir
         if (speaking || now < beginAt || guidanceSpeaking || (touchOnly && !fromLock)) return
-        if (lasts(touchedAt, now, config.touchMillis) || lasts(doubtAt, now, askWait)) return
+        if (lasts(touchedAt, now, config.touchMillis) || lasts(awakeSince, now, askWait)) return
         val due = if (fromLock && asks == 0) {
-            still.millis(now) >= config.settleMillis || !lasts(doubtAt, now, askWait + config.askWaitMillis) // quem não para quieto também é atendido
+            still.millis(now) >= config.settleMillis || !lasts(awakeSince, now, askWait + config.askWaitMillis) // quem não para quieto também é atendido
         } else {
             !lasts(askedAt, now, askGapMillis())
         }
@@ -704,6 +743,7 @@ class PositionGuard(private val output: Output, private val config: Config = Con
         val atHome = isBack(here, checkNotNull(home))
         if (!atHome || adjusted?.let { isBack(here, it) } == true) adjusted = place
         if (atHome) home = place
+        asks = 0
         resume(place)
         output.resume(place.calibration)
         output.beep(Beep.BACK)

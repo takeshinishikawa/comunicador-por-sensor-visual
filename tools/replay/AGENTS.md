@@ -281,18 +281,20 @@ Voltou com o centro torto (0,7 a 1,5 lado, os quatro lados), olhando o meio com 
 
 | Perfil | "Sim" e "Não" falsos | Campainhas | Refeito em (atende) |
 | :--- | ---: | ---: | ---: |
-| A | 7,58 → 0,01 → 0,53 | 2,81 → 0,00 → 0,21 | 7,5 s |
-| B | 9,05 → 0,10 → 1,77 | 3,02 → 0,03 → 0,45 | 8,4 s |
-| C | 7,74 → 0,01 → 0,66 | 2,93 → 0,00 → 0,22 | 7,5 s |
+| A | 7,58 → 0,01 → 0,60 | 2,81 → 0,00 → 0,21 | 7,5 s |
+| B | 9,05 → 0,10 → 1,96 | 3,02 → 0,03 → 0,47 | 8,4 s |
+| C | 7,74 → 0,01 → 0,79 | 2,93 → 0,00 → 0,23 | 7,5 s |
 
 Não atende, com o centro certo (48 h por linha), por hora, antes → depois; "voltou" = o suporte saiu e voltou antes:
 
 | Olha | Falas falsas | Campainhas falsas | Centro certo trocado | Falas da voz em 10 min |
 | :--- | ---: | ---: | ---: | ---: |
-| TV de lado / voltou | 0,3 → 0,1 / 1,1 | 0 → 0 / 0 | 0,00 / 0,08 | 15 → 25 |
-| TV acima / voltou | 30,7 → 20,2 / 12,3 | 30,4 → 20,1 / 12,3 | 0,00 / 0,00 | 15 → 25 |
-| ao acaso, até 1,3 / voltou | 80,2 → 76,6 / 74,6 | 5,1 → 5,7 / 7,0 | 0,08 / 0,29 | 26 → 34 |
+| TV de lado / voltou | 0,3 → 0,1 / 1,1 | 0 → 0 / 0 | 0,00 / 0,08 | 15 → 11 |
+| TV acima / voltou | 30,7 → 20,2 / 12,3 | 30,4 → 20,1 / 12,3 | 0,00 / 0,00 | 15 → 11 |
+| ao acaso, até 1,3 / voltou | 80,2 → 76,0 / 74,6 | 5,1 → 6,1 / 7,0 | 0,21 / 0,35 | 26 → 27 |
 
+- **A conta dos pedidos não recomeça a cada olhada curta:** recomeçando, as falas da voz eram 25, 25 e 34. O preço: "ao acaso" troca o centro certo 0,21 vez por
+  hora em vez de 0,08, e o torto que não atende fala 0,60 / 1,96 / 0,79 (A / B / C) em vez de 0,53 / 1,77 / 0,66.
 - **Uma só confirmação não basta em dúvida:** com ela, a TV de lado trocava o centro certo 1,2 vez por hora e as falas falsas iam de 0,3 a 7,1.
 - Lugar provado (3 s no meio) volta com 0,3 s no meio em vez de 0,6. Com 0,1 s, a TV acima ia de 31 a 133 falas falsas por hora. Prova com 1,5 s
   levava as falas falsas do B torto que atende de 0,10 a 0,34.

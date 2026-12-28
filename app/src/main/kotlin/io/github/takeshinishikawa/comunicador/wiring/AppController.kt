@@ -162,8 +162,12 @@ class AppController(
             if (isVisible && estimator == null) key?.let(::load)
             if (!isVisible) {
                 guide.cancel()
-                // Cala a trava e esquece dela: na volta o celular pode estar no lugar, e o aviso de antes seria falso.
-                if (guard.suspended) key?.let { use(known[it]) }
+                if (guard.suspended && !guard.checkingCenter) {
+                    // Cala a trava e esquece dela: na volta o celular pode estar no lugar, e o aviso de antes seria falso.
+                    key?.let { use(known[it]) }
+                } else {
+                    guard.unwatched() // ninguém viu o que mudou: na volta o centro é conferido, mesmo que valesse
+                }
             }
             publishCalibration()
             refreshAvailability()
