@@ -22,6 +22,9 @@ enum class GazeUnavailableReason {
     /** O celular ou o rosto saiu do lugar da calibração: o meio poderia ser lido como um lado. */
     OUT_OF_PLACE,
 
+    /** No lugar, mas sem prova de que o centro ainda é o da calibração: basta olhar para o meio da tela. */
+    CENTER_CHECK,
+
     /** Desligado de propósito ([AccessMode.TOUCH_ONLY]). */
     TOUCH_ONLY,
 }

@@ -350,6 +350,16 @@ class TalkSessionTest {
         }
     }
 
+    /** Quem parou o olhar para conferir o centro cuida do intervalo entre pedidos; daqui a suspeita sai de novo em 4 s, não em 20. */
+    @Test
+    fun aGazeThatCameBackAndStillDoesNotArmIsSuspectAgainInFourSeconds() {
+        val d = SessionDriver()
+        assertEquals(listOf(LOOK_AT_CENTER), d.look(LEFT, 4_100))
+        d.session.onGazeAvailability(GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK))
+        d.session.onGazeAvailability(GazeAvailability.Available)
+        assertEquals(listOf(LOOK_AT_CENTER), d.look(LEFT, 4_100))
+    }
+
     @Test
     fun asksForTheCenterRarelyInPauseAndNeverInTouchOnly() {
         val d = SessionDriver()

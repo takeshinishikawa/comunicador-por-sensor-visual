@@ -41,16 +41,15 @@ import kotlin.math.tan
 
 /**
  * O celular longe de onde estava ao calibrar, sem girar: [side] e [height] em graus vistos do olho (> 0 = foi para a esquerda, desceu),
- * [distance] em fração, e para que lado isso desloca a leitura do olhar, em 1,2 do extremo: o meio passa a ser lido como [reads].
+ * [distance] em fração, e para que lado isso desloca a leitura do olhar, em [by] do extremo: o meio passa a ser lido como [reads].
  */
-data class Place(val side: Float = 0f, val height: Float = 0f, val distance: Float = 0f, val reads: Direction = Direction.CENTER) {
+data class Place(val side: Float = 0f, val height: Float = 0f, val distance: Float = 0f, val reads: Direction = Direction.CENTER, val by: Float = 1.2f) {
     val faceX get() = slide(side)
     val faceY get() = slide(height)
-    val irisX get() = when (reads) { Direction.LEFT -> -SHIFT; Direction.RIGHT -> SHIFT; else -> 0f }
-    val irisY get() = when (reads) { Direction.DOWN -> -SHIFT; Direction.UP -> SHIFT; else -> 0f }
+    val irisX get() = when (reads) { Direction.LEFT -> -by * 0.15f; Direction.RIGHT -> by * 0.15f; else -> 0f }
+    val irisY get() = when (reads) { Direction.DOWN -> -by * 0.15f; Direction.UP -> by * 0.15f; else -> 0f }
 
     private companion object {
-        const val SHIFT = 1.2f * 0.15f
         fun slide(degrees: Float) = (tan(degrees * PI / 180) / (2 * tan(31.5 * PI / 180))).toFloat() // campo de 63°, como em `:gaze`
     }
 }

@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.wiring
 
 import io.github.takeshinishikawa.comunicador.communication.GroupedKeyboard
 import io.github.takeshinishikawa.comunicador.communication.WordPredictor
+import io.github.takeshinishikawa.comunicador.core.model.AccessMode
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.BellPhase
 import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
@@ -68,7 +69,7 @@ interface CameraPort : FeatureSource {
  * **Se algo falhar, o toque e a campainha seguem:** nada aqui espera câmera, voz ou disco para responder ao toque.
  *
  * **Trava de posição** ([PositionGuard]): todo quadro passa por ela antes do estimador. Fora do lugar da calibração nenhum quadro chega à
- * sessão, e [position] diz o que mostrar. O toque e a campainha não passam por ela.
+ * sessão, e [position] diz o que mostrar. O toque e a campainha não passam por ela. É dela também o pedido de olhar para o meio.
  *
  * @param learnedWords o que o teclado aprendeu; com [background], onde o dicionário é lido, é tudo do [WordMemory].
  */
@@ -103,7 +104,7 @@ class AppController(
 
     private val shownPosition = MutableStateFlow<PositionUi?>(null)
 
-    /** O olhar está travado porque o celular saiu do lugar; `null` = não está. */
+    /** O olhar está parado porque o celular saiu do lugar, ou até conferir o centro; `null` = não está. */
     val position: StateFlow<PositionUi?> = shownPosition.asStateFlow()
 
     private val desk = VoiceDesk(voice, scope, log) { session.state.settings.speechRate }
@@ -161,8 +162,12 @@ class AppController(
             if (isVisible && estimator == null) key?.let(::load)
             if (!isVisible) {
                 guide.cancel()
-                // Cala a trava e esquece dela: na volta o celular pode estar no lugar, e o aviso de antes seria falso.
-                if (guard.suspended) key?.let { use(known[it]) }
+                if (guard.suspended && !guard.checkingCenter) {
+                    // Cala a trava e esquece dela: na volta o celular pode estar no lugar, e o aviso de antes seria falso.
+                    key?.let { use(known[it]) }
+                } else {
+                    guard.unwatched() // ninguém viu o que mudou: na volta o centro é conferido, mesmo que valesse
+                }
             }
             publishCalibration()
             refreshAvailability()
@@ -328,9 +333,10 @@ class AppController(
             null
         }
 
-    private fun use(calibration: DirectionCalibration?) {
+    /** @param fresh acabou de ser medida; as outras a trava confere antes de o olhar valer. */
+    private fun use(calibration: DirectionCalibration?, fresh: Boolean = false) {
         ready = true
-        guard.watch(calibration)
+        guard.watch(calibration, fresh)
         readWith(calibration)
     }
 
@@ -356,6 +362,7 @@ class AppController(
                 // Travado, o que resolve é pôr o celular no lugar, com ou sem rosto à vista.
                 guard.locked -> OUT_OF_PLACE
                 status == Tracking.NO_FACE -> NO_FACE
+                guard.checkingCenter -> CENTER_CHECK
                 guard.suspended -> OUT_OF_PLACE
                 else -> GazeAvailability.Available
             }
@@ -404,7 +411,7 @@ class AppController(
         override fun calibrated(calibration: DirectionCalibration) {
             val key = key ?: return
             known[key] = calibration
-            use(calibration)
+            use(calibration, fresh = true)
             scope.launch { calibrations.save(key, DirectionCalibrationCodec.encode(calibration)) }
         }
     }
@@ -416,10 +423,12 @@ class AppController(
         guard.personSpeaking = now.speaking != null || desk.isSpeakingPhrase
         guard.adjusting = now.screen == AppScreen.PACE
         guard.paused = now.screen == AppScreen.PAUSE
+        guard.touchOnly = now.settings.accessMode == AccessMode.TOUCH_ONLY
+        guard.guidanceSpeaking = weakVoice?.isActive == true
     }
 
     private fun publishPosition() {
-        val shown = session.state.gaze == OUT_OF_PLACE
+        val shown = session.state.gaze == OUT_OF_PLACE || session.state.gaze == CENTER_CHECK
         shownPosition.value = guard.scene?.takeIf { shown }?.let { scene ->
             val offers = guard.suggestsCalibration
             PositionUi(
@@ -498,8 +507,10 @@ class AppController(
             is AppEffect.Cue -> when (effect.kind) {
                 CueKind.SELECTED -> desk.beep(Beep.SELECTED)
                 // Com a campainha tocando ninguém ouviria, e a ordem atrapalha quem espera ajuda.
-                CueKind.LOOK_AT_CENTER ->
-                    if (!desk.isSpeakingPhrase && !desk.isGuiding && !bell.state.value.isActive) desk.guide("Olhe para o meio da tela.")
+                CueKind.LOOK_AT_CENTER -> if (!desk.isSpeakingPhrase && !desk.isGuiding && !bell.state.value.isActive) {
+                    guard.doubtCenter()
+                    refreshAvailability()
+                }
             }
             AppEffect.StartCalibration -> {
                 startCalibration()
@@ -553,6 +564,7 @@ class AppController(
         val NO_FRAMES = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FRAMES)
         val NO_FACE = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)
         val OUT_OF_PLACE = GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE)
+        val CENTER_CHECK = GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK)
         val NOT_CALIBRATED = GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED)
     }
 }

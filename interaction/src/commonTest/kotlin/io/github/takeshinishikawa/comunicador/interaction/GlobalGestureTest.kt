@@ -84,10 +84,49 @@ class GlobalGestureTest {
     @Test
     fun timesFollowTheSettings() {
         for ((dwell, hold) in listOf(400L to 1_000L, 1_000L to 4_000L, 2_000L to 2_000L)) {
-            val d = SessionDriver(AppSettings(dwellMillis = dwell, bellHoldMillis = hold))
-            d.touch(UiAction.OpenQuickPanel)
+            for (screen in listOf(UiAction.Back, UiAction.OpenQuickPanel)) {
+                val d = SessionDriver(AppSettings(dwellMillis = dwell, bellHoldMillis = hold))
+                d.touch(screen)
+                d.center()
+                // No Painel este olhar falou "Sim" no caminho.
+                val spoke = if (screen == UiAction.OpenQuickPanel) GlobalCommandLayer.SPOKE_EXTRA_MILLIS else 0L
+                assertMillis(dwell + 1_000 + hold + spoke, d.millisToBell())
+            }
+        }
+    }
+
+    /** Quem espera a voz do "Sim" acabar para soltar o olhar não chama ninguém; quem segura mais 1 s chama, com a barra andando até lá. */
+    @Test
+    fun theLookThatSpokeNeedsOneMoreSecondAndOnlyThatLook() {
+        val d = SessionDriver()
+        d.touch(UiAction.OpenQuickPanel)
+        d.center()
+        assertMillis(1_000, d.millisUntil(UP) { it is AppEffect.Speak })
+        d.look(UP, 1_100)
+        d.finishSpeech()
+        val bar = listOf(700L, 1_100L).map { d.look(UP, it).also { e -> assertEquals(emptyList(), e) }; checkNotNull(d.state.bellHold).fraction }
+        assertEquals(0.4f, bar[0], 0.06f)
+        assertEquals(0.95f, bar[1], 0.06f)
+        assertTrue(AppEffect.RingBell in d.look(UP, 200))
+        // Já respondeu e soltou: o olhar seguinte é outro.
+        val e = SessionDriver()
+        e.touch(UiAction.OpenQuickPanel)
+        e.center()
+        e.look(DOWN, 1_100)
+        e.center()
+        assertMillis(3_000, e.millisToBell())
+    }
+
+    /** Pedir o meio para o olhar: não pode sair com a campainha a caminho, por mais longa que ela seja. */
+    @Test
+    fun theCenterIsNeverAskedOnTheWayToTheBell() {
+        for (screen in listOf(UiAction.Back, UiAction.OpenQuickPanel, UiAction.Pause)) {
+            val d = SessionDriver(AppSettings(dwellMillis = 2_000, bellHoldMillis = 4_000))
+            d.touch(screen)
             d.center()
-            assertMillis(dwell + 1_000 + hold, d.millisToBell())
+            var asked = false
+            assertNotNull(d.millisUntil(UP) { asked = asked || it == LOOK_AT_CENTER; it == AppEffect.RingBell })
+            assertFalse(asked, "$screen")
         }
     }
 
@@ -186,7 +225,7 @@ class GlobalGestureTest {
         assertFalse(AppEffect.RingBell in d.look(UP, 5_000))
         d.finishSpeech()
         d.center()
-        assertTrue(AppEffect.RingBell in d.look(UP, 3_200), "depois de sair do lado, chama de novo")
+        assertTrue(AppEffect.RingBell in d.look(UP, 4_200), "depois de sair do lado, chama de novo")
     }
 
     @Test

@@ -55,10 +55,11 @@ sealed interface SpeechUpdate {
  *   fala que nunca dá notícia é abandonada em [speechLimitMillis] e conta como falha.
  * - **Pausa:** só Retomar e a campainha; o gesto não abre o Painel rápido, para o descanso não sair da pausa sozinho.
  *
- * **Centro que não vem:** sem armar por [CENTER_WAIT_MILLIS], sai [CueKind.LOOK_AT_CENTER], no máximo 1 a cada
+ * **Centro que não vem:** sem armar por [CENTER_WAIT_MILLIS], e sem campainha a caminho, sai [CueKind.LOOK_AT_CENTER], no máximo 1 a cada
  * [CUE_INTERVAL_MILLIS]. Depois de [MAX_CUES] seguidos ([MAX_CUES_IN_PAUSE] na pausa) espaça para [SLOW_CUE_INTERVAL_MILLIS]
  * ([PAUSE_CUE_INTERVAL_MILLIS] na pausa): quem olha para o lado por minutos, numa conversa, não ouve a mesma ordem sem parar,
- * e quem precisa dela nunca fica sem. Volta ao ritmo normal quando o olhar arma, o rosto volta ou a tela muda.
+ * e quem precisa dela nunca fica sem. Volta ao ritmo normal quando o olhar arma ou a tela muda. Quem para o olhar por causa dele
+ * ([onGazeAvailability]) cuida do intervalo dali em diante: a conta aqui recomeça, para o centro suspeito não esperar 20 s.
  *
  * **Teclado:** o rascunho fica guardado aqui, em RAM, em toda ida e volta; entrar mostra sempre a tela inicial dele. Retomar
  * da pausa e terminar a calibração voltam para onde a pessoa conversava, frases ou teclado; o Painel rápido volta às frases.
@@ -187,6 +188,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         if (availability != gaze) {
             gaze = availability
             cuesSinceArmed = 0
+            lastCueNanos = null
             arbiter.cancel()
         }
     }
@@ -292,6 +294,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
                 val before = Place(navigator, desk?.keyboard, talking)
                 selectRegion(command.direction)
                 val spoke = effects.any { it is AppEffect.Speak }
+                if (spoke) arbiter.spoke()
                 beforeUp = before.takeIf { command.direction == Direction.UP && !spoke }
                 if (!spoke) effects += AppEffect.Cue(CueKind.SELECTED) // a fala já confirma sozinha
             }
@@ -307,7 +310,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             paused -> PAUSE_CUE_INTERVAL_MILLIS
             else -> SLOW_CUE_INTERVAL_MILLIS
         }
-        if (touchOnly || speaking != null ||
+        if (touchOnly || speaking != null || arbiter.ringPending ||
             arbiter.waitingCenterNanos < CENTER_WAIT_MILLIS * NANOS_PER_MILLI ||
             (last != null && sample.tsNanos - last in 0 until interval * NANOS_PER_MILLI)
         ) return

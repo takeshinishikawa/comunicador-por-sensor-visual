@@ -303,7 +303,7 @@ internal fun sessionAt(screen: AppScreen, settings: AppSettings): TalkSession = 
     open(screen)
 }
 
-private fun TalkSession.open(screen: AppScreen) {
+internal fun TalkSession.open(screen: AppScreen) {
     when (screen) {
         AppScreen.QUICK_PANEL -> onAction(UiAction.OpenQuickPanel, 0L)
         AppScreen.PAUSE -> onAction(UiAction.Pause, 0L)

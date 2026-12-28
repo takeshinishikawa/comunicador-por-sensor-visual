@@ -29,6 +29,8 @@ fun unavailableText(reason: GazeUnavailableReason): String = when (reason) {
         "Olhar desligado: falta calibrar. Toque aqui para calibrar ou use só o toque."
     GazeUnavailableReason.OUT_OF_PLACE ->
         "Olhar parado: o celular ou o rosto saiu do lugar. Use o toque."
+    GazeUnavailableReason.CENTER_CHECK ->
+        "Olhar parado: olhe para o meio da tela ou use o toque."
     GazeUnavailableReason.TOUCH_ONLY ->
         "Olhar desligado por escolha. Use o toque."
 }
