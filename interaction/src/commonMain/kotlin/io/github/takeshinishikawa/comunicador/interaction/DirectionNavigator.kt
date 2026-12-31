@@ -15,6 +15,9 @@ import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
  * - `FOUR`: na raiz as quatro escolhem; dentro, igual a `THREE` (voltar fica sempre a 1 escolha).
  * - `TWO_*`: as duas escolhem e não sobra direção para voltar: dentro, "Voltar" entra como item do último grupo.
  *
+ * **Ocultas** entram na divisão e só depois saem: ocultar não muda ninguém de lado. O lado que ficou com 1 item o abre direto,
+ * e o que ficou sem nenhum some.
+ *
  * Na raiz não há para onde voltar. CIMA recebe o último grupo e sobra vazia com 2 itens: é a direção mais ruidosa em
  * repouso e a do gesto da campainha.
  */
@@ -27,7 +30,10 @@ class DirectionNavigator private constructor(
 
     private data class Level(val title: String, val items: List<PhraseNode>)
 
-    private class Group(val direction: Direction, val items: List<PhraseNode>, val back: Boolean)
+    /** @property all com as ocultas, que ainda contam na próxima divisão. */
+    private class Group(val direction: Direction, val all: List<PhraseNode>, val back: Boolean) {
+        val items = all.filter { !it.hidden }
+    }
 
     /** Resultado de olhar ou tocar. */
     sealed interface Outcome {
@@ -43,7 +49,7 @@ class DirectionNavigator private constructor(
     /** Nomes dos itens abertos. Pedaço de uma lista dividida não tem nome e não aparece: aqui vazio não quer dizer raiz. */
     val breadcrumb: List<String> get() = levels.drop(1).map { it.title }.filter { it.isNotEmpty() }
 
-    private val groups: List<Group> = split(levels.last().items)
+    private val groups: List<Group> = split(levels.last().items).filter { it.back || it.items.isNotEmpty() }
 
     /** O que mostrar em cada direção; direção sem função agora não aparece. */
     val regions: List<Region> = groups.map { group ->
@@ -57,7 +63,16 @@ class DirectionNavigator private constructor(
         return when {
             group.items.isEmpty() -> Outcome.Moved(back())
             group.items.size == 1 && !group.back -> open(group.items.single())
-            else -> Outcome.Moved(DirectionNavigator(mode, keyboard, levels + Level(title(group), group.items)))
+            else -> Outcome.Moved(DirectionNavigator(mode, keyboard, levels + Level(title(group), group.all)))
+        }
+    }
+
+    /** As direções a seguir, a partir daqui, até cada item deste nível. */
+    fun paths(): Map<String, List<Direction>> = buildMap {
+        for (group in groups) when {
+            group.items.isEmpty() -> Unit
+            group.items.size == 1 && !group.back -> put(group.items.single().id, listOf(group.direction))
+            else -> (choose(group.direction) as Outcome.Moved).navigator.paths().forEach { (id, rest) -> put(id, listOf(group.direction) + rest) }
         }
     }
 

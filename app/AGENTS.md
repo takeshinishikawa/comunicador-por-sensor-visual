@@ -21,6 +21,7 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 
 ## Regras
 - **`wiring/` não usa `android.*`**: o caminho inteiro, da câmera à voz, roda em teste comum. O que é do Android fica fora dela, fino.
+- **Frases editadas:** a sessão manda; o que o repositório publicar depois do primeiro toque é ignorado. O botão Voltar do Android só é nosso dentro do editor.
 - **Toque e campainha não esperam nem dependem de câmera, voz ou disco.** Peça que falha vira estado; exceção solta vira
   `EventCode.APP_ERROR` e as outras seguem.
 - **Todo quadro passa pela trava antes do estimador**, e travada nenhum chega à sessão: `OUT_OF_PLACE` zera a escolha e a campainha em andamento. O que muda
@@ -40,6 +41,6 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - `versionName` = `0.1.<execução da CI>-<commit>`, mostrado na tela para conferir o APK instalado.
 
 ## Como testar
-`wiring/PositionWiringTest`: o celular sai do lugar (`FakeCamera.place`) com a trava, a sessão e a voz de verdade, e volta com o meio torto (`Place.by`). `wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `wiring/DeviceAlertsWiringTest`: do aparelho (`FakeDevice`) à faixa e à voz. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
+`wiring/PhraseWiringTest`: o editor de frases com repositório, sessão e estimador de verdade. `wiring/PositionWiringTest`: o celular sai do lugar (`FakeCamera.place`) com a trava, a sessão e a voz de verdade, e volta com o meio torto (`Place.by`). `wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `wiring/DeviceAlertsWiringTest`: do aparelho (`FakeDevice`) à faixa e à voz. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
 disco de mentira, com estimador, roteiro e sessão de verdade. `VoiceChainTest`: motor de voz que morre, trava e volta. `MainActivityTest` abre a Activity e o `AppGraph` reais no
 Robolectric, onde câmera, voz e áudio falham; `ManifestTest` confere permissões e backup no manifesto mesclado.

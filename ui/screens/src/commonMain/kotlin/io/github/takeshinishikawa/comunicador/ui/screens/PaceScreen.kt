@@ -55,6 +55,7 @@ internal fun PaceContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Title("Ritmo")
+        BarButton("Editar frases", { onAction(UiAction.OpenPhraseEditor) }, Modifier.fillMaxWidth().height(64.dp), Tone.REGION)
         Text("Para quem cuida: escolha por quanto tempo a pessoa precisa olhar para escolher.", style = MaterialTheme.typography.bodyLarge)
         val button = Modifier.fillMaxWidth().height(64.dp)
         PACE_PRESETS.forEach { preset ->
@@ -138,7 +139,7 @@ private fun ForgetWords(button: Modifier, onForget: () -> Unit) {
 private enum class Forget { CLOSED, ASKING, DONE }
 
 @Composable
-private fun Title(text: String) {
+internal fun Title(text: String) {
     Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
 }
 

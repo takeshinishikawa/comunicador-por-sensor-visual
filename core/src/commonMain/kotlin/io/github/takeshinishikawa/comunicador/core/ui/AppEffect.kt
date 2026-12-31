@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.core.ui
 
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
 
 /** O que `:app` deve executar fora da tela, uma vez cada, na ordem em que saiu. */
 sealed interface AppEffect {
@@ -21,6 +22,7 @@ sealed interface AppEffect {
         }
     }
     data class SaveSettings(val settings: AppSettings) : AppEffect
+    data class SavePhrases(val tree: PhraseTree) : AppEffect
 
     /** Aprende as palavras de [text], escrito no teclado e falado até o fim. Sai uma vez por texto: repetir a fala não conta. */
     data class LearnPhrase(val text: String) : AppEffect

@@ -11,10 +11,10 @@ import android.view.Surface
 import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
-import io.github.takeshinishikawa.comunicador.data.DefaultPhraseRepository
 import io.github.takeshinishikawa.comunicador.data.StoredBellSession
 import io.github.takeshinishikawa.comunicador.data.StoredCalibrationRepository
 import io.github.takeshinishikawa.comunicador.data.StoredLearnedWordsRepository
+import io.github.takeshinishikawa.comunicador.data.StoredPhraseRepository
 import io.github.takeshinishikawa.comunicador.data.StoredSettingsRepository
 import io.github.takeshinishikawa.comunicador.data.openKeyValueStore
 import io.github.takeshinishikawa.comunicador.safety.AndroidDevice
@@ -51,7 +51,7 @@ class AppGraph(context: Context) {
     val camera = AndroidCamera(context, clock)
 
     val app = AppController(
-        phrases = DefaultPhraseRepository(),
+        phrases = StoredPhraseRepository(store, scope),
         settings = settings,
         calibrations = StoredCalibrationRepository(store),
         bell = bell,

@@ -15,12 +15,12 @@ Tipos imutáveis do domínio e **contratos (portas)** que os outros módulos imp
 - Dependência exposta: `kotlinx-coroutines-core` (`api`).
 
 ## API do app (primeira fatia, congelada no TK-073)
-- `core.model`: `LearnedWords` (contagens do teclado, com limite; nem erro nem `toString` mostram palavra); `DirectionMode`, `AccessMode`, `SelectionSource`, `YesNoMapping`; `PhraseNode`/`PhraseTree` (≤ 12 por nível, ids únicos);
+- `core.model`: `LearnedWords` (contagens do teclado, com limite; nem erro nem `toString` mostram palavra); `DirectionMode`, `AccessMode`, `SelectionSource`, `YesNoMapping`; `PhraseNode`/`PhraseTree` (≤ 12 por nível, ids únicos; `hidden` guarda o lugar, `fixed` quem cuida não muda; todo grupo tem 1 à vista), `PhraseText` (regra do texto que quem cuida digita);
   `AppSettings` (faixas no companion); `CalibrationKey`/`StoredCalibration` (≤ 64 números, só agregados); `GazeAvailability` (`OUT_OF_PLACE` = saiu do lugar; `CENTER_CHECK` = no lugar, conferindo o centro); `BellState`.
 - `core.ui` (dados, sem Compose): `AppUiState` (o que as telas mostram), `PositionUi` (olhar travado por posição; sai de `:app`, à parte do estado), `UiAction` (o que o toque pede), `AppEffect` (o que `:app` executa).
   Caminho: olhar, toque e tempo → `:interaction` → `AppUiState` + `AppEffect`.
 - `core.port`: `PhraseRepository`, `SettingsRepository`, `CalibrationRepository`, `BellPort`, `BellSessionStore`. Leitura que falha
-  devolve o padrão; nada disso lança para a tela. `LearnedWordsRepository`, idem, mas `load` devolve `null` se não deu para ler agora: aí não se grava por cima.
+  devolve o padrão; nada disso lança para a tela. `PhraseRepository.storage` diz se as frases já foram lidas e guardadas: sem ler, não se edita. `LearnedWordsRepository`, idem, mas `load` devolve `null` se não deu para ler agora: aí não se grava por cima.
 - `core.port.Keyboard` (`KeyStep`, `KeyCommand`): o teclado visto por `:interaction`, imutável; quem implementa é `:communication`.
 
 ## Fixtures de teste

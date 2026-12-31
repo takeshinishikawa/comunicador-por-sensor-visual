@@ -23,13 +23,13 @@ internal data class Slot(
     val small: Boolean = false,
 )
 
-/** Regiões da tela; vazio = tela sem regiões (calibração e ritmo). */
+/** Regiões da tela; vazio = tela sem regiões (calibração, ritmo e editor de frases). */
 internal fun slotsFor(state: AppUiState): List<Slot> = when (state.screen) {
     AppScreen.PHRASES -> phraseSlots(state)
     AppScreen.KEYBOARD -> keyboardSlots(state)
     AppScreen.QUICK_PANEL -> quickPanelSlots(state.settings.yesNo)
     AppScreen.PAUSE -> pauseSlots()
-    AppScreen.CALIBRATION, AppScreen.PACE -> emptyList()
+    AppScreen.CALIBRATION, AppScreen.PACE, AppScreen.PHRASE_EDITOR -> emptyList()
 }
 
 /** As regiões do estado, mais "Voltar" embaixo quando há nível aberto, nenhuma região volta e nada ocupa esse lado. */
@@ -106,6 +106,7 @@ internal fun barActions(screen: AppScreen): List<Pair<String, UiAction>> = when 
     AppScreen.KEYBOARD -> listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause)
     AppScreen.PAUSE -> emptyList()
     AppScreen.PACE -> listOf("Voltar às frases" to UiAction.Back)
+    AppScreen.PHRASE_EDITOR -> listOf("Voltar" to UiAction.Back)
     AppScreen.CALIBRATION -> listOf("Cancelar" to UiAction.CancelCalibration)
 }
 

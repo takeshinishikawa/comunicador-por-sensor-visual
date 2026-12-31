@@ -33,6 +33,22 @@ sealed interface UiAction {
     /** Apaga o que o teclado aprendeu; quem chama já confirmou. Frases e ajustes ficam. */
     data object ForgetWords : UiAction
 
+    /** Só vale na tela Ritmo: o editor nunca abre pelo olhar nem no meio da conversa. */
+    data object OpenPhraseEditor : UiAction
+
+    /** Pedidos do editor de frases. O que não cabe mais (toque repetido ou atrasado, item que não existe) é ignorado. */
+    sealed interface PhraseEdit : UiAction
+    data class OpenPhraseGroup(val id: String) : PhraseEdit
+    data object NewPhrase : PhraseEdit
+    data class EditPhrase(val id: String) : PhraseEdit
+
+    /** Salva o formulário aberto de [id] (`null` = frase nova), se `PhraseText.isValid`. */
+    data class SavePhrase(val id: String?, val label: String, val spoken: String) : PhraseEdit
+    data class HidePhrase(val id: String, val hidden: Boolean) : PhraseEdit
+
+    /** Troca com o vizinho de cima ou de baixo na lista. */
+    data class MovePhrase(val id: String, val up: Boolean) : PhraseEdit
+
     /** Refaz só um alvo da calibração ([Direction.CENTER] inclusive). */
     data class RedoTarget(val direction: Direction) : UiAction {
         init {

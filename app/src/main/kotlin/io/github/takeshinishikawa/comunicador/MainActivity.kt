@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
 import io.github.takeshinishikawa.comunicador.ui.screens.AlertNotice
@@ -83,6 +85,7 @@ class MainActivity : ComponentActivity() {
         val gazeWorks = state.gaze == GazeAvailability.Available
         LaunchedEffect(gazeWorks) { if (gazeWorks) invited = true }
         val invite = if (invited) null else inviteFor(state, cameraBlocked)
+        BackHandler(enabled = state.screen == AppScreen.PHRASE_EDITOR) { act(UiAction.Back) } // senão fecharia o app no meio da edição
         Box(Modifier.fillMaxSize()) {
             // Atrás do tema, que é opaco: a imagem não aparece, mas o CameraX precisa dela na tela para mandar quadros.
             preview?.let { view ->
