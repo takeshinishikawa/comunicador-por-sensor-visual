@@ -74,7 +74,7 @@ interface CameraPort : FeatureSource {
  * @param learnedWords o que o teclado aprendeu; com [background], onde o dicionário é lido, é tudo do [WordMemory].
  */
 class AppController(
-    phrases: PhraseRepository,
+    private val phrases: PhraseRepository,
     private val settings: SettingsRepository,
     private val calibrations: CalibrationRepository,
     private val bell: BellPort,
@@ -123,6 +123,9 @@ class AppController(
 
     /** Mexeram nos ajustes nesta abertura: o que o disco ainda trouxer é mais velho. */
     private var settingsTouched = false
+
+    /** Idem para as frases: editadas, quem manda é a sessão. */
+    private var phrasesTouched = false
     private var shownCalibration: CalibrationUi? = null
 
     // Calibração da posição atual. `ready` = já se sabe se ela existe.
@@ -137,7 +140,9 @@ class AppController(
     private val known = HashMap<CalibrationKey, DirectionCalibration>()
 
     init {
-        scope.launch { phrases.tree.collect { tree -> feed { onPhrases(tree) } } }
+        // Nesta ordem: a árvore lida chega à sessão antes da notícia de que já dá para editar.
+        scope.launch { phrases.tree.collect { tree -> if (!phrasesTouched) feed { onPhrases(tree) } } }
+        scope.launch { phrases.storage.collect { now -> feed { onPhraseStorage(now) } } }
         scope.launch { settings.settings.collect { saved -> if (!settingsTouched) feed { onSettings(saved) } } }
         scope.launch { bell.state.collect { now -> feed { onBell(now) } } }
         scope.launch { tickForever() }
@@ -421,7 +426,7 @@ class AppController(
         val now = session.state
         guard.bellRinging = now.bell.phase == BellPhase.RINGING // entre repetições cabe um acerto
         guard.personSpeaking = now.speaking != null || desk.isSpeakingPhrase
-        guard.adjusting = now.screen == AppScreen.PACE
+        guard.adjusting = now.screen == AppScreen.PACE || now.screen == AppScreen.PHRASE_EDITOR
         guard.paused = now.screen == AppScreen.PAUSE
         guard.touchOnly = now.settings.accessMode == AccessMode.TOUCH_ONLY
         guard.guidanceSpeaking = weakVoice?.isActive == true
@@ -525,6 +530,10 @@ class AppController(
                 publishCalibration()
             }
             is AppEffect.SaveSettings -> save(effect.settings)
+            is AppEffect.SavePhrases -> {
+                phrasesTouched = true
+                scope.launch { phrases.save(effect.tree) }
+            }
             is AppEffect.LearnPhrase -> words.learn(effect.text)
             AppEffect.ForgetWords -> words.forget()
         }

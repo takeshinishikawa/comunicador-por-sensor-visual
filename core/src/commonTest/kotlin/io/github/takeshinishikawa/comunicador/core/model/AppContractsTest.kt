@@ -65,6 +65,25 @@ class AppContractsTest {
     }
 
     @Test
+    fun aGroupAlwaysHasSomethingToShowAndAFixedItemIsNeverHidden() {
+        PhraseNode("g", "Grupo", children = listOf(leaf("a").copy(hidden = true), leaf("b")))
+        fails { PhraseNode("g", "Grupo", children = listOf(leaf("a").copy(hidden = true))) }
+        fails { leaf("a").copy(hidden = true, fixed = true) }
+    }
+
+    @Test
+    fun phraseTextFitsTheScreenAndGivesTheVoiceSomethingToSay() {
+        assertEquals("Quero banho", PhraseText.clean("  Quero \n\t banho "))
+        assertEquals("Banho", PhraseText.spoken(" Banho ", "  "))
+        listOf("Banho" to "", "Banho" to "Quero banho", "❤" to "Te amo", "a".repeat(30) to "b".repeat(120), "7" to "").forEach { (label, spoken) ->
+            assertTrue(PhraseText.isValid(label, spoken), "$label/$spoken")
+        }
+        listOf("" to "x", " \n" to "x", "a".repeat(31) to "", "a" to "b".repeat(121), "❤" to "", "?!" to "", "a" to "...").forEach { (label, spoken) ->
+            assertFalse(PhraseText.isValid(label, spoken), "$label/$spoken")
+        }
+    }
+
+    @Test
     fun phraseErrorsNeverCarryThePhrase() {
         val message = fails { PhraseNode("a", "segredo", spoken = "") } +
             fails { PhraseTree(PhraseNode("r", "segredo", children = listOf(leaf("a"), PhraseNode("a", "segredo", "segredo")))) }

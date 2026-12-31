@@ -9,12 +9,18 @@ import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
 import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
+import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 import io.github.takeshinishikawa.comunicador.core.port.SettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** [PhraseRepository] em memória; o teste troca `tree.value` para simular mudança. */
+/** [PhraseRepository] em memória; o teste troca `tree.value` e `storage.value` para simular mudança. */
 class FakePhraseRepository(initial: PhraseTree = SAMPLE) : PhraseRepository {
     override val tree: MutableStateFlow<PhraseTree> = MutableStateFlow(initial)
+    override val storage: MutableStateFlow<PhraseStorage> = MutableStateFlow(PhraseStorage.READY)
+
+    override suspend fun save(tree: PhraseTree) {
+        this.tree.value = tree
+    }
 
     companion object {
         /** Duas folhas ("agua", "ajuda", esta com som de chamada) e um grupo de dois níveis ("dor"). */

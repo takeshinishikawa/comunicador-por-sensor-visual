@@ -2,15 +2,6 @@ package io.github.takeshinishikawa.comunicador.data
 
 import io.github.takeshinishikawa.comunicador.core.model.PhraseNode
 import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
-import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-
-/** [PhraseRepository] desta fatia: ninguém edita frases ainda, então são sempre as [DefaultPhrases]. Não lê disco. */
-class DefaultPhraseRepository : PhraseRepository {
-    override val tree: StateFlow<PhraseTree> = MutableStateFlow(DefaultPhrases.TREE).asStateFlow()
-}
 
 /**
  * Frases padrão (RF-16, revisão de saúde §4), ainda **sem** o parecer de fonoaudiologia (RS-10). Linguagem adulta e neutra em
@@ -20,6 +11,9 @@ class DefaultPhraseRepository : PhraseRepository {
  * maiores primeiro, como o `DirectionNavigator`): os dois primeiros itens de cada grupo saem em 3 seleções e os dois
  * últimos, em 2. Dor, Respirar, Algo errado, Chamar ajuda e Escrever estão entre os últimos. Sim e Não ficam em 3 porque
  * também estão no Painel rápido. Ao mudar a ordem ou a quantidade, veja `DefaultPhrasesTest`.
+ *
+ * **Fixas** (`fixed`): quem cuida não as oculta nem muda. `PhrasesCodec` recusa um texto gravado em que falte uma delas:
+ * criar uma fixa nova pede versão nova lá, senão quem já editou perde as próprias frases.
  */
 object DefaultPhrases {
     val TREE: PhraseTree = PhraseTree(
@@ -50,10 +44,11 @@ object DefaultPhrases {
                         PhraseNode("espera-nao-sei", "Não sei", "Não sei."),
                     ),
                 ),
-                PhraseNode(id = "dor", label = "Dor", children = PLACES.map(::painAt)),
+                PhraseNode(id = "dor", label = "Dor", children = PLACES.map(::painAt), fixed = true),
                 PhraseNode(
                     id = "respirar",
                     label = "Respirar",
+                    fixed = true,
                     children = listOf(
                         PhraseNode("respirar-falta-de-ar", "Falta de ar", "Estou com falta de ar."),
                         PhraseNode("respirar-aspiracao", "Aspiração", "Preciso de aspiração."),
@@ -84,11 +79,11 @@ object DefaultPhrases {
                     ),
                 ),
                 PhraseNode("posicao", "Mudar posição", "Quero mudar de posição."),
-                PhraseNode("algo-errado", "Algo errado", "Tem alguma coisa errada. Venha aqui.", alertCaregiver = true),
-                PhraseNode("sim", "Sim", "Sim."),
-                PhraseNode("nao", "Não", "Não."),
-                PhraseNode("escrever", "Escrever", opensKeyboard = true),
-                PhraseNode("ajuda", "Chamar ajuda", "Preciso de ajuda. Venha aqui.", alertCaregiver = true, ringsBell = true),
+                PhraseNode("algo-errado", "Algo errado", "Tem alguma coisa errada. Venha aqui.", alertCaregiver = true, fixed = true),
+                PhraseNode("sim", "Sim", "Sim.", fixed = true),
+                PhraseNode("nao", "Não", "Não.", fixed = true),
+                PhraseNode("escrever", "Escrever", opensKeyboard = true, fixed = true),
+                PhraseNode("ajuda", "Chamar ajuda", "Preciso de ajuda. Venha aqui.", alertCaregiver = true, ringsBell = true, fixed = true),
             ),
         ),
     )

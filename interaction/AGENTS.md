@@ -8,10 +8,10 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 
 ## API pública
 - `TalkSession(tree, settings, keyboard)`: entradas `onGaze(GazeSample)`, `onAction(UiAction, nowNanos)`, `onTick(nowNanos)`, `onGazeAvailability`,
-  `onBell`, `onSpeech(SpeechUpdate)`, `onCalibration`, `onSettings`, `onPhrases`, `onWordsChanged` (dicionário ou aprendizado mudou); cada uma devolve `List<AppEffect>` e atualiza `state`.
+  `onBell`, `onSpeech(SpeechUpdate)`, `onCalibration`, `onSettings`, `onPhrases`, `onPhraseStorage`, `onWordsChanged` (dicionário ou aprendizado mudou); cada uma devolve `List<AppEffect>` e atualiza `state`.
   Uma thread por vez. Contrato (bases de tempo, piscada, fala, centro que não vem) no KDoc.
 - `SpeechUpdate`: `Started`/`Finished`/`Failed`, sempre com o texto de `AppEffect.Speak`. Notícia com outro texto é ignorada.
-- `DirectionNavigator`: divisão sucessiva em 2, 3 e 4 direções; imutável.
+- `DirectionNavigator`: divisão sucessiva em 2, 3 e 4 direções; imutável. As ocultas entram na divisão e só depois saem; `paths()` diz como se chega a cada item.
 - `Region.title` só vem preenchido em região de 1 item; `breadcrumb` só traz itens abertos, e fica vazio também num pedaço de
   lista dividida: para saber se há volta, olhe `ITEM_BACK` nas regiões.
 - Ids fixos para `UiAction.SelectItem`: `TalkSession.ITEM_*` e `DirectionNavigator.ITEM_BACK`.
@@ -20,6 +20,7 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 | Arquivo | Regra |
 | :--- | :--- |
 | `KeyboardDesk` | rascunho do teclado (RAM, sobrevive a toda troca de tela) e o que a fala dele ensina: só a que terminou, uma vez por texto. Fala que falhou ou foi parada também fecha o texto |
+| `PhraseEditor` | editor de frases, só por toque: o que pode ser mudado, e quem muda de lugar para a pessoa. O texto digitado fica na tela |
 | `SelectionArbiter` | toque > campainha > olhar; tempo dos quadros, piscada, câmera parada |
 | `DwellMachine` | armar no centro (300 ms), permanência com decaimento, 250 ms fora zeram |
 | `GazeStrength` | olhar forte: média ≥ 0,75 do extremo calibrado (`confidence` do estimador de `:gaze`) |

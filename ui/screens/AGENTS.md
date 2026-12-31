@@ -15,8 +15,9 @@ dentro de `ComunicadorTheme`.
 | `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
 | `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app` |
 | `PaceScreen` + `Pace` | ritmo do cuidador e lugar do sim e não; os três prontos partem do padrão de `AppSettings` |
+| `PhraseEditorScreen` | editor de frases de quem cuida: lista e formulário, como vêm em `PhraseEditorUi`. Com o teclado do Android aberto, a campainha fica à vista |
 
-O único estado guardado aqui: se o aviso inteiro está à mostra e a confirmação de "Esquecer palavras aprendidas" (Ritmo).
+O único estado guardado aqui: se o aviso inteiro está à mostra, o texto digitado no editor (em `ComunicadorScreen`, para girar não o perder) e a confirmação de "Esquecer palavras aprendidas" (Ritmo).
 
 ## Regras
 - Depende só de `:core` e `:ui:designsystem`. Nada de regra de seleção, voz ou disco aqui: isso é de `:interaction` e `:app`.

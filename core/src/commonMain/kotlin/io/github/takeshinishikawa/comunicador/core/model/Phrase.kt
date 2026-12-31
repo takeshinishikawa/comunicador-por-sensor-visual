@@ -10,6 +10,8 @@ package io.github.takeshinishikawa.comunicador.core.model
  * @property ringsBell além de falar, começa a campainha, que repete até alguém silenciar ("Chamar ajuda"). Dispensa o som de
  *   [alertCaregiver].
  * @property opensKeyboard folha que não fala: abre o teclado ("Escrever").
+ * @property hidden quem cuida ocultou: não aparece, mas guarda o lugar, para as outras não mudarem de lado.
+ * @property fixed quem cuida não oculta nem muda o texto ("Chamar ajuda", "Sim"…); num grupo, os itens de dentro mudam.
  */
 data class PhraseNode(
     val id: String,
@@ -19,6 +21,8 @@ data class PhraseNode(
     val alertCaregiver: Boolean = false,
     val ringsBell: Boolean = false,
     val opensKeyboard: Boolean = false,
+    val hidden: Boolean = false,
+    val fixed: Boolean = false,
 ) {
     val isLeaf: Boolean get() = children.isEmpty()
 
@@ -30,11 +34,29 @@ data class PhraseNode(
         require(children.isNotEmpty() || spoken != null || opensKeyboard) { "folha $id sem spoken" }
         require(!opensKeyboard || (children.isEmpty() && spoken == null)) { "$id abre o teclado: não fala nem agrupa" }
         require(children.size <= MAX_CHILDREN) { "$id tem ${children.size} filhos (máximo $MAX_CHILDREN)" }
+        require(children.isEmpty() || children.any { !it.hidden }) { "$id só tem itens ocultos" }
+        require(!fixed || !hidden) { "$id é fixo: não pode ficar oculto" }
     }
 
     companion object {
         const val MAX_CHILDREN: Int = 12
     }
+}
+
+/** O texto que quem cuida pode dar a uma frase: a mesma regra na tela e na sessão. */
+object PhraseText {
+    const val MAX_LABEL: Int = 30
+    const val MAX_SPOKEN: Int = 120
+
+    /** Sem espaço sobrando nem quebra de linha. */
+    fun clean(text: String): String = text.trim().split(Regex("\\s+")).joinToString(" ")
+
+    /** O que a voz fala: vazio = igual ao que aparece na tela. */
+    fun spoken(label: String, spoken: String): String = clean(spoken).ifEmpty { clean(label) }
+
+    /** Os dois cabem, há o que mostrar e há o que falar (só sinais ou desenhos sairiam mudos). */
+    fun isValid(label: String, spoken: String): Boolean =
+        clean(label).length in 1..MAX_LABEL && clean(spoken).length <= MAX_SPOKEN && spoken(label, spoken).any { it.isLetterOrDigit() }
 }
 
 /** Árvore de frases inteira. [root] não aparece na tela: os filhos dela são a tela inicial. */
