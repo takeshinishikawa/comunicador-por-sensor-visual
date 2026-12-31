@@ -28,6 +28,9 @@ internal class PhraseEditor(private val navigatorFor: (PhraseTree) -> DirectionN
     private var saved: String? = null
     private var moved = emptyList<String>()
 
+    /** Há um formulário aberto: sair daqui jogaria fora o que foi digitado. */
+    val typing: Boolean get() = form != null
+
     fun reset() {
         path = emptyList()
         form = null

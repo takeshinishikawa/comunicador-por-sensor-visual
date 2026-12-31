@@ -9,6 +9,7 @@ import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 import io.github.takeshinishikawa.comunicador.core.testing.FakeKeyboard
 import io.github.takeshinishikawa.comunicador.core.ui.AppEffect
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
+import io.github.takeshinishikawa.comunicador.core.ui.CueKind
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseEditorUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import kotlin.test.Test
@@ -74,7 +75,7 @@ class PhraseEditorTest {
         assertEquals(listOf("g1", "rótulo g1", "fala g1"), d.editor.form?.let { listOf(it.id, it.label, it.spoken) })
         d.ignores(
             UiAction.SavePhrase("g0", "Outra", ""), UiAction.SavePhrase(null, "Outra", ""), UiAction.SavePhrase("g1", " ", "x"),
-            UiAction.SavePhrase("g1", "a".repeat(31), ""), UiAction.SavePhrase("g1", "a", "b".repeat(121)), UiAction.SavePhrase("g1", "?", ""),
+            UiAction.SavePhrase("g1", "a".repeat(23), ""), UiAction.SavePhrase("g1", "a", "b".repeat(121)), UiAction.SavePhrase("g1", "?", ""),
             UiAction.HidePhrase("g0", true), UiAction.MovePhrase("g0", up = false), UiAction.NewPhrase, UiAction.EditPhrase("g0"),
         )
         val saved = d.edited(UiAction.SavePhrase("g1", "Banho", ""))
@@ -177,7 +178,7 @@ class PhraseEditorTest {
         }
         assertEquals(listOf("Dentro" to false, "Fixo" to false, "" to false, AppScreen.PACE, AppScreen.PHRASES), seen)
         assertEquals(emptyList(), d.state.breadcrumb)
-        assertEquals("fala y", d.run { touch(UiAction.SelectItem("fixo")); touch(UiAction.SelectItem("dentro")); touch(UiAction.SelectItem("x")); touch(UiAction.SelectItem("y")); state.speaking })
+        assertEquals("fala y", d.run { touch(UiAction.SelectItem("fixo")); touch(UiAction.SelectItem("dentro")); ignores(UiAction.SelectItem("x")); touch(UiAction.SelectItem("y")); state.speaking })
     }
 
     @Test
@@ -199,9 +200,25 @@ class PhraseEditorTest {
         d.ignores(UiAction.OpenPhraseEditor, UiAction.HidePhrase("a", true), UiAction.NewPhrase)
     }
 
+    /** Quem cuida saiu e deixou a lista aberta: CIMA chega ao Painel rápido, também depois de um formulário salvo ou fechado. */
+    @Test
+    fun withTheListOpenTheGazeReachesTheQuickPanelAndRingsTheBell() {
+        val inTheForm = listOf(UiAction.OpenPhraseGroup("g"), UiAction.EditPhrase("g0"))
+        for (before in listOf(emptyList(), inTheForm + UiAction.Back, inTheForm + UiAction.SavePhrase("g0", "Banho", ""))) {
+            val d = driver()
+            before.forEach { d.touch(it) }
+            d.center()
+            assertEquals(emptyList(), d.look(Direction.LEFT, 3_000).filter { it != LOOK_AT_CENTER })
+            d.center()
+            assertNotNull(d.millisUntil(Direction.UP) { it == AppEffect.Cue(CueKind.SELECTED) }, "$before")
+            assertEquals(AppScreen.QUICK_PANEL, d.state.screen)
+            assertNotNull(d.millisUntil(Direction.UP) { it == AppEffect.RingBell })
+        }
+    }
+
     /** CIMA jogaria fora o que está digitado se abrisse o Painel rápido; a campainha pelo olhar continua, também em só toque. */
     @Test
-    fun theGazeOnlyRingsTheBellHere() {
+    fun withTheFormOpenTheGazeOnlyRingsTheBell() {
         for (access in listOf(AppSettings().accessMode, AccessMode.TOUCH_ONLY)) {
             val d = driver(settings = AppSettings(accessMode = access))
             d.touch(UiAction.OpenPhraseGroup("g"))

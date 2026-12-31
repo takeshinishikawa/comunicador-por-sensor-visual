@@ -75,10 +75,10 @@ class AppContractsTest {
     fun phraseTextFitsTheScreenAndGivesTheVoiceSomethingToSay() {
         assertEquals("Quero banho", PhraseText.clean("  Quero \n\t banho "))
         assertEquals("Banho", PhraseText.spoken(" Banho ", "  "))
-        listOf("Banho" to "", "Banho" to "Quero banho", "❤" to "Te amo", "a".repeat(30) to "b".repeat(120), "7" to "").forEach { (label, spoken) ->
+        listOf("Banho" to "", "Banho" to "Quero banho", "❤" to "Te amo", "a".repeat(22) to "b".repeat(120), "7" to "").forEach { (label, spoken) ->
             assertTrue(PhraseText.isValid(label, spoken), "$label/$spoken")
         }
-        listOf("" to "x", " \n" to "x", "a".repeat(31) to "", "a" to "b".repeat(121), "❤" to "", "?!" to "", "a" to "...").forEach { (label, spoken) ->
+        listOf("" to "x", " \n" to "x", "a".repeat(23) to "", "a" to "b".repeat(121), "❤" to "", "?!" to "", "a" to "...").forEach { (label, spoken) ->
             assertFalse(PhraseText.isValid(label, spoken), "$label/$spoken")
         }
     }

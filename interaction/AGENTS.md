@@ -24,7 +24,7 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 | `SelectionArbiter` | toque > campainha > olhar; tempo dos quadros, piscada, câmera parada |
 | `DwellMachine` | armar no centro (300 ms), permanência com decaimento, 250 ms fora zeram |
 | `GazeStrength` | olhar forte: média ≥ 0,75 do extremo calibrado (`confidence` do estimador de `:gaze`) |
-| `GlobalCommandLayer` | cima sustentado, também no Ritmo e entre repetições da campainha: Painel rápido em permanência + 1 s, campainha `bellHoldMillis` depois; na pausa, permanência + 0,7 s + `bellHoldMillis`. O olhar que já falou algo no caminho ("Sim", uma frase) precisa de mais 1,0 s |
+| `GlobalCommandLayer` | cima sustentado, também no Ritmo, na lista do editor de frases (com o formulário aberto, só a campainha) e entre repetições da campainha: Painel rápido em permanência + 1 s, campainha `bellHoldMillis` depois; na pausa, permanência + 0,7 s + `bellHoldMillis`. O olhar que já falou algo no caminho ("Sim", uma frase) precisa de mais 1,0 s |
 | `YesNoMapper` | direções do Painel rápido |
 
 ## Quem liga precisa

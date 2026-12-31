@@ -45,7 +45,8 @@ data class PhraseNode(
 
 /** O texto que quem cuida pode dar a uma frase: a mesma regra na tela e na sessão. */
 object PhraseText {
-    const val MAX_LABEL: Int = 30
+    /** Quatro destes no mesmo lado cabem sem rolar numa tela de 6", também deitada (`LayoutTest`): quem usa o olhar não rola. */
+    const val MAX_LABEL: Int = 22
     const val MAX_SPOKEN: Int = 120
 
     /** Sem espaço sobrando nem quebra de linha. */
