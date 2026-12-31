@@ -10,11 +10,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.lifecycle.Lifecycle
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
@@ -124,6 +126,37 @@ class MainActivityTest {
         passUntil("texto em destaque") { state.highlightText == "Banheiro" }
         onNodeWithText("Frases").performClick()
         onNodeWithText("Dor").assertIsDisplayed()
+    }
+
+    /** O editor, o disco e o botão Voltar do Android de verdade: criar, sair sem fechar o app e tocar na frase nova. */
+    @Test
+    fun theCaregiverCreatesAPhraseAndTheAndroidBackLeavesStepByStep() = runAndroidComposeUiTest<MainActivity> {
+        fun back() {
+            assertNotNull(activity).onBackPressedDispatcher.onBackPressed()
+            waitForIdle()
+        }
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Editar frases").performClick()
+        passUntil("frases lidas") { state.editor?.storage == PhraseStorage.READY }
+        onNodeWithContentDescription("Abrir Banheiro").performScrollTo().performClick()
+        onNodeWithText("Nova frase").performClick()
+        onNodeWithContentDescription("O que aparece na tela").performTextInput("Banho")
+        onNodeWithContentDescription("O que a voz fala").performScrollTo().performTextInput("Quero tomar banho.")
+        onNodeWithText("Salvar").performScrollTo().performClick()
+        assertEquals("Banho", state.editor?.saved)
+        onNodeWithText("Nova frase").performClick()
+        val seen = List(3) {
+            back()
+            state.editor?.title ?: state.screen.name
+        }
+        assertEquals(listOf("Banheiro", "", "PACE"), seen)
+        assertEquals(false, assertNotNull(activity).isFinishing)
+        onNodeWithText("Voltar às frases").performClick()
+        onNodeWithText("Banheiro").performClick()
+        onNodeWithText("Banho").performClick()
+        passUntil("texto em destaque") { state.highlightText == "Quero tomar banho." }
     }
 
     @Test

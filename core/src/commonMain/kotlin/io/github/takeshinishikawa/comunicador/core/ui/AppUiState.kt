@@ -4,9 +4,10 @@ import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
+import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 
 /** Tela à mostra. A navegação é só [AppUiState.screen]. */
-enum class AppScreen { CALIBRATION, PHRASES, QUICK_PANEL, PAUSE, PACE, KEYBOARD }
+enum class AppScreen { CALIBRATION, PHRASES, QUICK_PANEL, PAUSE, PACE, KEYBOARD, PHRASE_EDITOR }
 
 /** Região da tela escolhida ao olhar para [direction], com os itens que ela agrupa. @property title vazio = grupo sem nome. */
 data class Region(val direction: Direction, val title: String, val items: List<RegionItem>) {
@@ -59,6 +60,46 @@ data class CalibrationUi(
 data class Draft(val text: String, val spoken: Boolean)
 
 /**
+ * Quem cuida editando as frases: uma lista ou, com [form], o formulário de uma frase dela.
+ *
+ * @property title nome do grupo aberto; vazio = tela inicial.
+ * @property canAdd na tela inicial, nunca: ela já está cheia. [isFull] = é por falta de lugar.
+ * @property moved nomes dos que ficaram em outro lugar por causa da última mudança.
+ * @property saved nome da frase que acabou de ser salva.
+ */
+data class PhraseEditorUi(
+    val storage: PhraseStorage,
+    val title: String = "",
+    val items: List<PhraseEditorItem> = emptyList(),
+    val canAdd: Boolean = false,
+    val isFull: Boolean = false,
+    val moved: List<String> = emptyList(),
+    val saved: String? = null,
+    val form: PhraseForm? = null,
+)
+
+/** Uma linha da lista, na ordem em que as frases ficam, com as ocultas. O que é `false` a sessão ignora. @property spoken `null` = não fala: grupo ou teclado. */
+data class PhraseEditorItem(
+    val id: String,
+    val label: String,
+    val spoken: String?,
+    val hidden: Boolean,
+    val isGroup: Boolean,
+    val canEdit: Boolean,
+    val canHide: Boolean,
+    val canMoveUp: Boolean,
+    val canMoveDown: Boolean,
+)
+
+/**
+ * Formulário aberto, com os textos de partida; o que está sendo digitado fica na tela.
+ * @property id `null` = frase nova.
+ * @property spoken vazio = a voz fala o que aparece na tela.
+ * @property moves nomes dos que mudam de lugar ao salvar.
+ */
+data class PhraseForm(val id: String?, val label: String = "", val spoken: String = "", val moves: List<String> = emptyList())
+
+/**
  * O que as telas mostram ([PositionUi] vem à parte). Imutável e sem Compose; quem produz é `:interaction`, as telas só desenham.
  *
  * @property bellHold `null` = sem gesto da campainha.
@@ -67,6 +108,7 @@ data class Draft(val text: String, val spoken: Boolean)
  * @property breadcrumb nomes dos itens abertos, da raiz ao atual. Vazio na raiz **e** num pedaço de lista dividida, que não tem nome.
  * @property calibration só em [AppScreen.CALIBRATION].
  * @property draft só em [AppScreen.KEYBOARD].
+ * @property editor só em [AppScreen.PHRASE_EDITOR].
  */
 data class AppUiState(
     val screen: AppScreen,
@@ -81,6 +123,7 @@ data class AppUiState(
     val settings: AppSettings = AppSettings(),
     val calibration: CalibrationUi? = null,
     val draft: Draft? = null,
+    val editor: PhraseEditorUi? = null,
 )
 
 internal fun requireSide(direction: Direction) =

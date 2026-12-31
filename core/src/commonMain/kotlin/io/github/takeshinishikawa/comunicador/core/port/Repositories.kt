@@ -14,6 +14,24 @@ import kotlinx.coroutines.flow.StateFlow
 /** Frases da pessoa. [tree] já nasce com uma árvore usável, sem esperar disco. */
 interface PhraseRepository {
     val tree: StateFlow<PhraseTree>
+
+    /** Muda **depois** de [tree]: em [PhraseStorage.READY], [tree] já é a gravada. */
+    val storage: StateFlow<PhraseStorage>
+
+    /** Publica em [tree] e grava a árvore inteira. Não faz nada enquanto o gravado não foi lido: trocaria as frases da pessoa. */
+    suspend fun save(tree: PhraseTree)
+}
+
+/** Em que pé estão as frases no disco. */
+enum class PhraseStorage(val canEdit: Boolean) {
+    READING(false),
+
+    /** O disco falhou em todas as tentativas: pode haver frases lá, e nada é gravado por cima. */
+    UNREADABLE(false),
+    READY(true),
+
+    /** A última gravação falhou: as mudanças valem até fechar o app. */
+    UNSAVED(true),
 }
 
 /** Ajustes. [settings] começa no padrão até a leitura terminar. */

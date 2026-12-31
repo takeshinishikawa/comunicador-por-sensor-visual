@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -20,25 +21,33 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.BellPhase
 import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.model.PhraseText
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
+import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.BellHold
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.Draft
 import io.github.takeshinishikawa.comunicador.core.ui.FaceMark
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseEditorItem
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseEditorUi
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseForm
 import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.core.ui.Region
 import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
 import org.robolectric.annotation.Config
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** Disposição com letra de verdade: 6" em retrato e paisagem, fonte do sistema normal, 1,3× e 2×. */
@@ -74,6 +83,7 @@ class LayoutTest : UiHostTest() {
         cases: Map<String, AppUiState>,
         scales: List<Float> = listOf(1f, 1.3f),
         notice: Boolean = false,
+        sizes: List<DpSize> = listOf(PORTRAIT, LANDSCAPE),
         check: ComposeUiTest.() -> List<String>,
     ) = runComposeUiTest {
         var phone by mutableStateOf(PORTRAIT)
@@ -82,7 +92,7 @@ class LayoutTest : UiHostTest() {
         val problems = mutableListOf<String>()
         setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7") } }
         if (!notice) onNodeWithText("Entendi").performClick()
-        for (size in listOf(PORTRAIT, LANDSCAPE)) for (fontScale in scales) for ((name, case) in cases) {
+        for (size in sizes) for (fontScale in scales) for ((name, case) in cases) {
             phone = size
             scale = fontScale
             state = case
@@ -113,6 +123,21 @@ class LayoutTest : UiHostTest() {
             ),
         ),
     ) { readingProblems() }
+
+    /** O maior rótulo que o editor aceita, com palavras compridas de verdade, 4 em cada lado: quem usa o olhar não rola. */
+    @Test
+    fun theLongestLabelsOfTheEditorFitWithoutScrolling() {
+        val labels = listOf(
+            "Desconfortável com luz", "Trocar de acompanhante", "Fonoaudióloga hoje não", "Faltam os medicamentos",
+            "Traqueostomia incomoda", "Formigamento na cabeça", "Fisioterapeuta de novo", "Levantar o travesseiro",
+            "Fechem ar-condicionado", "Eletrocardiograma hoje", "Medicamentos atrasados", "Acompanhante mulher já",
+        )
+        val sides = regions(labels, listOf("", "", "")) + inside.last()
+        forEachCase(mapOf("no limite" to AppUiState(AppScreen.PHRASES, sides, gaze = available, breadcrumb = listOf("Desconforto")))) {
+            readingProblems() + onAllNodes(hasScrollAction()).fetchSemanticsNodes().map { "rola: ${it.boundsInRoot}" }
+        }
+        assertEquals(setOf(PhraseText.MAX_LABEL), labels.map { it.length }.toSet())
+    }
 
     private fun item(label: String) = RegionItem("@$label", label)
     private fun side(direction: Direction, vararg labels: String) =
@@ -321,6 +346,84 @@ class LayoutTest : UiHostTest() {
         ),
         scales = listOf(1f, 1.3f, 2f),
     ) { readingProblems(scrolls = true) }
+
+    private fun line(label: String, spoken: String?, hidden: Boolean = false, fixed: Boolean = false, moves: Boolean = true) = PhraseEditorItem(
+        label, label, spoken, hidden, isGroup = spoken == null, canEdit = spoken != null && !fixed, canHide = !hidden && !fixed, canMoveUp = moves, canMoveDown = moves,
+    )
+
+    private fun editing(ui: PhraseEditorUi) = AppUiState(AppScreen.PHRASE_EDITOR, gaze = available, editor = ui)
+    private val everyone = listOf("Estou pensando", "Repete", "Não sei", "Mudar posição")
+
+    @Test
+    fun thePhraseEditorIsWholeWhenScrolled() = forEachCase(
+        mapOf(
+            "lista" to editing(
+                PhraseEditorUi(
+                    PhraseStorage.UNSAVED, "Desconforto", canAdd = true, moved = everyone, saved = "Ajustar a máscara",
+                    items = listOf(
+                        line("Ajustar a máscara", "Preciso ajustar a máscara agora, por favor."), line("Coceira", "Estou com coceira.", hidden = true),
+                        line("Cabeça", null), line("Frio", "Frio"),
+                    ),
+                ),
+            ),
+            "lista cheia" to editing(PhraseEditorUi(PhraseStorage.READY, "Desconforto", isFull = true, items = listOf(line("Frio", "Estou com frio.")))),
+            "tela inicial" to editing(
+                PhraseEditorUi(PhraseStorage.READY, items = listOf(line("Sentimentos", null, moves = false), line("Sim", "Sim.", fixed = true, moves = false))),
+            ),
+            "lendo" to editing(PhraseEditorUi(PhraseStorage.READING)),
+            "sem ler" to editing(PhraseEditorUi(PhraseStorage.UNREADABLE)),
+            "nova" to editing(PhraseEditorUi(PhraseStorage.READY, "Espera", form = PhraseForm(null, moves = everyone))),
+            "editando" to editing(PhraseEditorUi(PhraseStorage.READY, "Espera", form = PhraseForm("a", "Ajustar a máscara", "Preciso ajustar a máscara agora, por favor."))),
+        ),
+        scales = listOf(1f, 1.3f, 2f),
+    ) { readingProblems(scrolls = true) }
+
+    /** Quem tocou lá embaixo vê o aviso inteiro sem rolar, e a lista não sai de baixo do dedo. */
+    @Test
+    fun theWarningsOfTheEditorAreAlwaysInViewAndDoNotPushTheList() = runComposeUiTest {
+        val list = PhraseEditorUi(PhraseStorage.READY, "Desconforto", canAdd = true, items = List(6) { line("Frase $it", "Fala $it") })
+        var phone by mutableStateOf(PORTRAIT)
+        var scale by mutableStateOf(1f)
+        var ui by mutableStateOf(list)
+        setContent { Phone(phone, scale) { ComunicadorScreen(editing(ui), {}, "0.1.7") } }
+        onNodeWithText("Entendi").performClick()
+        val problems = mutableListOf<String>()
+        for (size in listOf(PORTRAIT, LANDSCAPE)) for (fontScale in listOf(1f, 1.3f, 2f)) {
+            phone = size
+            scale = fontScale
+            ui = list
+            val touched = onNodeWithText("Nova frase").performScrollTo().fetchSemanticsNode().boundsInRoot.topLeft
+            ui = list.copy(storage = PhraseStorage.UNSAVED, moved = everyone)
+            waitForIdle()
+            val after = onNodeWithText("Nova frase").fetchSemanticsNode().boundsInRoot.topLeft
+            if (after != touched) problems += "$size, fonte $fontScale×: a lista foi de $touched para $after"
+            onNodeWithContentDescription("Descer Frase 5").performScrollTo().assertIsDisplayed()
+            for (warning in listOf("não conseguiu guardar", "Mudaram de lugar")) {
+                val fixed = hasText(warning, substring = true) and !hasScrollAction() and !hasAnyAncestor(hasScrollAction())
+                val node = onAllNodes(fixed).fetchSemanticsNodes().singleOrNull()
+                if (node == null || node.boundsInRoot.height < node.size.height - 1) problems += "$size, fonte $fontScale×: \"$warning\" em ${node?.boundsInRoot}"
+            }
+        }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n"))
+    }
+
+    /** Com o teclado do Android aberto sobra pouco: a campainha fica inteira à vista, e os campos e Salvar se alcançam rolando. */
+    @Test
+    fun withTheAndroidKeyboardOpenTheBellStaysAndTheFormIsReachable() = forEachCase(
+        mapOf("nova" to editing(PhraseEditorUi(PhraseStorage.READY, "Espera", form = PhraseForm("a", "Banho", "Quero banho", everyone)))),
+        scales = listOf(1f, 1.3f, 2f),
+        sizes = listOf(DpSize(360.dp, 400.dp), DpSize(712.dp, 130.dp)),
+    ) {
+        val problems = mutableListOf<String>()
+        val least = with(density) { 48.dp.toPx() } - 1
+        fun check(what: String, node: SemanticsNode) {
+            if (node.size.height < least || node.boundsInRoot.height < node.size.height - 1) problems += "$what: ${node.boundsInRoot} de ${node.size}"
+        }
+        for (name in listOf(LABEL_FIELD, SPOKEN_FIELD)) check(name, onNodeWithContentDescription(name).performScrollTo().fetchSemanticsNode())
+        check("Salvar", onNodeWithText("Salvar").performScrollTo().fetchSemanticsNode())
+        check("campainha", onNodeWithContentDescription("Tocar a campainha").fetchSemanticsNode())
+        problems
+    }
 
     @Test
     fun eachRegionIsOnItsSideAndTheMiddleStaysEmpty() = forEachCase(

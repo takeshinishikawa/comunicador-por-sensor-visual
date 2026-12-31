@@ -1,8 +1,11 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -19,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
@@ -28,11 +33,15 @@ import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
+import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.BellHold
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.Draft
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseEditorItem
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseEditorUi
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseForm
 import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.core.ui.Region
 import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
@@ -42,6 +51,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.unavailableText
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** O que cada tela mostra e devolve. A disposição está em [LayoutTest]. */
@@ -366,6 +376,77 @@ class ComunicadorScreenTest : UiHostTest() {
             ),
             actions,
         )
+    }
+
+    private fun editing(ui: PhraseEditorUi) =
+        AppUiState(AppScreen.PHRASE_EDITOR, gaze = GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED), editor = ui)
+
+    @Test
+    fun theEditorOpensFromPaceAndEachLineAsksForItsOwnPhrase() = showing(AppUiState(AppScreen.PACE)) {
+        onNodeWithText("Editar frases").performClick()
+        val group = PhraseEditorItem("dor", "Dor", null, hidden = false, isGroup = true, canEdit = false, canHide = false, canMoveUp = false, canMoveDown = false)
+        val shown = PhraseEditorItem("frio", "Frio", "Estou com frio.", hidden = false, isGroup = false, canEdit = true, canHide = true, canMoveUp = true, canMoveDown = true)
+        show(editing(PhraseEditorUi(PhraseStorage.READY, "Corpo", listOf(group, shown, shown.copy("medo", "Medo", hidden = true)), canAdd = true)))
+        onNodeWithText("Nova frase").performClick()
+        listOf("Abrir Dor", "Editar Frio", "Ocultar Frio", "Subir Frio", "Descer Frio", "Mostrar Medo").forEach {
+            onNodeWithContentDescription(it).performScrollTo().performClick()
+        }
+        onNodeWithText("Olhar desligado: falta calibrar", substring = true).performClick() // aqui só informa
+        onNodeWithText("Voltar").performClick()
+        assertEquals(
+            listOf(
+                UiAction.OpenPhraseEditor, UiAction.NewPhrase, UiAction.OpenPhraseGroup("dor"), UiAction.EditPhrase("frio"), UiAction.HidePhrase("frio", true),
+                UiAction.MovePhrase("frio", up = true), UiAction.MovePhrase("frio", up = false), UiAction.HidePhrase("medo", false), UiAction.Back,
+            ),
+            actions,
+        )
+    }
+
+    /** O texto digitado não se perde ao girar, o aviso não o cobre (o Voltar do Android o descartaria por baixo), e o formulário seguinte começa do zero. */
+    @Test
+    fun theFormSavesOnlyWhatFitsAndKeepsTheTextWhenThePhoneTurns() = runComposeUiTest {
+        val ui = PhraseEditorUi(PhraseStorage.READY, "Espera", form = PhraseForm(null, moves = listOf("Repete", "Não sei")))
+        var phone by mutableStateOf(PORTRAIT)
+        state = editing(ui)
+        setContent { Phone(phone, 1f) { ComunicadorScreen(state, { actions += it }, "0.1.7-abc") } }
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Mudam de lugar: Repete, Não sei. Mostre à pessoa.").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Salvar").performScrollTo().performClick() // vazio
+        onNodeWithContentDescription(LABEL_FIELD).performScrollTo().performTextInput("Banho".repeat(7))
+        onNodeWithText("O texto da tela está com 35 letras. Cabem até 22.").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Salvar").performScrollTo().performClick() // longo demais
+        assertEquals(emptyList(), actions)
+        onNodeWithContentDescription(LABEL_FIELD).performScrollTo().performTextReplacement("Banho")
+        onNodeWithContentDescription(SPOKEN_FIELD).performScrollTo().performTextInput("Quero banho")
+        phone = LANDSCAPE
+        waitForIdle()
+        onNodeWithContentDescription("Versão de teste. Ler o aviso").performClick()
+        absent(NOTICE_TEXT)
+        onNodeWithText("Salvar").performScrollTo().performClick()
+        assertEquals(listOf<UiAction>(UiAction.SavePhrase(null, "Banho", "Quero banho")), actions)
+        show(editing(ui.copy(form = null)))
+        show(editing(ui))
+        onNodeWithText("Escreva o que aparece na tela.").performScrollTo().assertIsDisplayed()
+        absent("Banho")
+    }
+
+    /** O pedido como o teclado do celular o recebe. Se ele o cumpre, só o aparelho diz. */
+    @Test
+    fun theAndroidKeyboardIsAskedNotToLearnWhatIsTyped() = runComposeUiTest {
+        lateinit var view: View
+        state = editing(PhraseEditorUi(PhraseStorage.READY, "Espera", form = PhraseForm(null)))
+        setContent {
+            view = LocalView.current
+            Phone(PORTRAIT, 1f) { ComunicadorScreen(state, {}, "0.1.7-abc") }
+        }
+        onNodeWithText("Entendi").performClick()
+        for (name in listOf(LABEL_FIELD, SPOKEN_FIELD)) {
+            onNodeWithContentDescription(name).performScrollTo().performClick()
+            waitForIdle()
+            val field = EditorInfo()
+            assertNotNull(view.onCreateInputConnection(field), "$name não está ligado ao teclado")
+            assertTrue(field.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0, name)
+        }
     }
 
     @Test

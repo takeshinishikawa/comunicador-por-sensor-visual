@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -24,9 +26,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -46,7 +50,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
 
 /**
  * O app inteiro: desenha [state] e devolve em [onAction] o que foi tocado. Não decide seleção nem troca de tela.
- * Única coisa que guarda: se o aviso inteiro está à mostra. Use dentro de `ComunicadorTheme`.
+ * Só guarda se o aviso inteiro está à mostra e o que está sendo digitado no editor de frases. Use dentro de `ComunicadorTheme`.
  *
  * @param versionLabel versão instalada, mostrada no aviso e no Ritmo.
  * @param position o olhar travado por posição, por cima das telas de direção; `null` = não está.
@@ -69,31 +73,39 @@ fun ComunicadorScreen(
         noticeOpen = false
         onAction(action)
     }
-    val toggleNotice = { noticeOpen = !noticeOpen }
+    // Por cima do formulário o aviso o esconderia, e o Voltar do Android descartaria calado o que foi digitado: ali a faixa não abre.
+    val writing = state.editor?.form != null
+    val toggleNotice = { noticeOpen = !noticeOpen && !writing }
 
     // O teclado precisa da altura toda: ali o destaque não aumenta faixa nenhuma, toma o lugar de outra e ganha fundo.
     val typing = state.screen == AppScreen.KEYBOARD && !noticeOpen
     // A faixa de estado só diria que está tudo bem.
     val calm = state.gaze == GazeAvailability.Available && state.bellHold == null
     val highlighted = state.highlightText != null
+    // Aqui, e não na tela do editor: girar o celular a desmonta, e o que foi digitado se perderia.
+    val formText = rememberFormText(state.editor?.form)
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
-        val landscape = maxWidth > maxHeight
+        // O teclado do Android encolhe esta caixa: sem somá-lo de volta, um celular em pé passaria por deitado com ele aberto.
+        val keyboard = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
+        val landscape = maxWidth > maxHeight + keyboard
+        // Deitado, com o teclado do Android aberto: a altura que sobra é da campainha e do formulário.
+        val cramped = landscape && state.screen == AppScreen.PHRASE_EDITOR && maxHeight < 200.dp
         val content: @Composable (Modifier) -> Unit = { modifier ->
             when {
                 noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
                 invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, modifier)
-                else -> Content(state, position, versionLabel, measurement, landscape, act, modifier)
+                else -> Content(state, position, versionLabel, measurement, formText, landscape, act, modifier)
             }
         }
         if (landscape) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
+                    if (!cramped) Row(
                         modifier = Modifier.fillMaxWidth().height(if (!highlighted || typing) 48.dp else 72.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        NoticeStrip(toggleNotice)
+                        NoticeStrip(!writing, toggleNotice)
                         if (!typing || !highlighted || !calm) Status(state, position, act, Modifier.weight(1f).fillMaxHeight())
                         val wide = if (typing && !calm) 0.7f else 1.4f
                         Highlight(state.highlightText, Modifier.weight(wide).fillMaxHeight(), card = typing)
@@ -106,13 +118,13 @@ fun ComunicadorScreen(
                     content(Modifier.fillMaxWidth().weight(1f))
                 }
                 Column(Modifier.width(112.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Bar(state, act, bell = Modifier.fillMaxWidth().weight(1.6f), other = Modifier.fillMaxWidth().weight(1f))
+                    Bar(state, act, bell = Modifier.fillMaxWidth().weight(1.6f), other = Modifier.fillMaxWidth().weight(1f), onlyBell = cramped)
                 }
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NoticeStrip(toggleNotice)
+                    NoticeStrip(!writing, toggleNotice)
                     val instead = typing && highlighted && !calm // a faixa de baixo está ocupada; o escrito está no meio
                     if (instead) Highlight(state.highlightText, Modifier.weight(1f).fillMaxHeight(), card = true)
                     PathAndStop(state, act, pathModifier = Modifier.weight(1f).fillMaxHeight(), showDraft = !instead)
@@ -150,6 +162,7 @@ private fun Content(
     position: PositionUi?,
     versionLabel: String,
     measurement: TestMeasurement?,
+    formText: FormText,
     landscape: Boolean,
     onAction: (UiAction) -> Unit,
     modifier: Modifier,
@@ -157,6 +170,7 @@ private fun Content(
     when (state.screen) {
         AppScreen.CALIBRATION -> CalibrationContent(state.calibration, onAction, modifier)
         AppScreen.PACE -> PaceContent(state.settings, versionLabel, measurement, onAction, modifier)
+        AppScreen.PHRASE_EDITOR -> state.editor?.let { PhraseEditorContent(it, formText, onAction, modifier) }
         AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
             slots = remember(state.screen, state.regions, state.breadcrumb, state.settings, state.bell) { slotsFor(state) },
             progress = state.progress,
@@ -172,24 +186,30 @@ private fun Content(
 
 private val CENTER_CHECK = GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK)
 
-/** Faixa curta, sempre à mostra; o toque abre e fecha o aviso inteiro. */
+/** Faixa curta, sempre à mostra; o toque abre e fecha o aviso inteiro, menos com o formulário do editor aberto. */
 @Composable
-private fun NoticeStrip(onClick: () -> Unit) {
-    BarButton("Versão de teste", onClick, Modifier.width(100.dp).fillMaxHeight(), description = "Versão de teste. Ler o aviso")
+private fun NoticeStrip(enabled: Boolean, onClick: () -> Unit) {
+    val place = Modifier.width(100.dp).fillMaxHeight().semantics { if (!enabled) disabled() }
+    BarButton("Versão de teste", onClick, place, description = "Versão de teste. Ler o aviso")
 }
 
-/** "Falta calibrar", e o acerto de posição que não deu, viram botão de calibrar, menos na própria calibração e na Pausa, onde só valem Retomar e Campainha. */
+/**
+ * "Falta calibrar", e o acerto de posição que não deu, viram botão de calibrar, menos na própria calibração, na Pausa, onde só valem Retomar e
+ * Campainha, e no editor de frases, onde um toque sem querer jogaria fora o que foi digitado.
+ */
 @Composable
 private fun Status(state: AppUiState, position: PositionUi?, onAction: (UiAction) -> Unit, modifier: Modifier) {
     val uncalibrated = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED)
     val outOfPlace = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE) || state.gaze == CENTER_CHECK
-    val touchable = state.screen != AppScreen.CALIBRATION && state.screen != AppScreen.PAUSE
+    val touchable = state.screen != AppScreen.CALIBRATION && state.screen != AppScreen.PAUSE && state.screen != AppScreen.PHRASE_EDITOR
     val recalibrate = outOfPlace && position?.offersCalibration == true && touchable
     val line = when {
         (uncalibrated || outOfPlace) && state.bellHold == null && state.screen == AppScreen.CALIBRATION ->
             StatusLine("Calibrando o olhar.", Tone.QUIET, gazeOn = false)
         uncalibrated && state.bellHold == null && state.screen == AppScreen.PAUSE ->
             StatusLine("Olhar desligado: falta calibrar. Toque em Retomar para voltar.", Tone.WARNING, gazeOn = false)
+        uncalibrated && state.bellHold == null && state.screen == AppScreen.PHRASE_EDITOR ->
+            StatusLine("Olhar desligado: falta calibrar. O botão está no Ritmo.", Tone.WARNING, gazeOn = false)
         recalibrate -> StatusLine("Olhar parado. Toque aqui para calibrar de novo ou use só o toque.", Tone.WARNING, gazeOn = false)
         else -> statusLine(state.gaze, holdingBell = state.bellHold != null, bellActive = state.bell.isActive)
     }
@@ -245,7 +265,7 @@ private fun PathAndStop(state: AppUiState, onAction: (UiAction) -> Unit, pathMod
 
 /** Campainha em toda tela, mais os botões da tela; o tamanho de cada um vem de quem monta (linha ou coluna). */
 @Composable
-private fun Bar(state: AppUiState, onAction: (UiAction) -> Unit, bell: Modifier, other: Modifier) {
+private fun Bar(state: AppUiState, onAction: (UiAction) -> Unit, bell: Modifier, other: Modifier, onlyBell: Boolean = false) {
     BellButton(
         active = state.bell.isActive,
         holdFraction = state.bellHold?.fraction ?: 0f,
@@ -253,5 +273,5 @@ private fun Bar(state: AppUiState, onAction: (UiAction) -> Unit, bell: Modifier,
         onSilence = { onAction(UiAction.SilenceBell) },
         modifier = bell,
     )
-    barActions(state.screen).forEach { (label, action) -> BarButton(label, { onAction(action) }, other) }
+    if (!onlyBell) barActions(state.screen).forEach { (label, action) -> BarButton(label, { onAction(action) }, other) }
 }

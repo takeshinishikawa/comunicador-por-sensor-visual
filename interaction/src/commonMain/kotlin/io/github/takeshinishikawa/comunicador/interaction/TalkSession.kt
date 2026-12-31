@@ -14,6 +14,7 @@ import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
 import io.github.takeshinishikawa.comunicador.core.port.KeyCommand
 import io.github.takeshinishikawa.comunicador.core.port.KeyStep
 import io.github.takeshinishikawa.comunicador.core.port.Keyboard
+import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 import io.github.takeshinishikawa.comunicador.core.ui.AppEffect
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
@@ -64,6 +65,10 @@ sealed interface SpeechUpdate {
  * **Teclado:** o rascunho fica guardado aqui, em RAM, em toda ida e volta; entrar mostra sempre a tela inicial dele. Retomar
  * da pausa e terminar a calibração voltam para onde a pessoa conversava, frases ou teclado; o Painel rápido volta às frases.
  *
+ * **Editor de frases** ([PhraseEditor]): o olhar não escolhe nada. CIMA abre o Painel rápido, como no Ritmo, para a pessoa não ficar
+ * só com a campainha se quem cuida sair; menos com o formulário aberto, porque jogaria fora o que está digitado. A árvore editada
+ * vale na hora, e sai em [AppEffect.SavePhrases].
+ *
  * @param keyboard `null` = sem teclado. O item que o abre também some nos modos de duas direções, que não o alcançam inteiro.
  */
 class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keyboard: Keyboard? = null) {
@@ -72,6 +77,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private var settings = settings
     private val desk = keyboard?.let(::KeyboardDesk)
     private var navigator = navigatorFor(tree)
+    private val editor = PhraseEditor(::navigatorFor)
 
     private class Place(val navigator: DirectionNavigator, val keyboard: Keyboard?, val talking: AppScreen)
 
@@ -159,6 +165,14 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             is UiAction.RedoTarget -> effects += AppEffect.RedoTarget(action.direction)
             UiAction.OpenKeyboard -> openKeyboard()
             UiAction.ForgetWords -> effects += AppEffect.ForgetWords
+            UiAction.OpenPhraseEditor -> if (screen == AppScreen.PACE) goTo(AppScreen.PHRASE_EDITOR)
+            is UiAction.PhraseEdit -> if (screen == AppScreen.PHRASE_EDITOR) {
+                editor.edit(action, tree)?.let {
+                    usePhrases(it)
+                    effects += AppEffect.SavePhrases(it)
+                }
+                contextChanged() // o formulário abriu ou fechou
+            }
         }
         if (speaking != null && speakingSince == null) speakingSince = nowNanos
     }
@@ -228,15 +242,23 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         }
     }
 
-    /** Outra árvore de frases: volta à raiz. */
+    /** Outra árvore de frases, lida do disco: volta à raiz. Não devolver aqui as que saíram em [AppEffect.SavePhrases]. */
     fun onPhrases(tree: PhraseTree): List<AppEffect> = input {
         if (tree != this@TalkSession.tree) {
-            this@TalkSession.tree = tree
-            navigator = navigatorFor(tree)
+            editor.reset()
             beforeUp = null
             arbiter.cancel()
-            contextChanged()
+            usePhrases(tree)
         }
+    }
+
+    /** Em que pé está o disco das frases; antes de poder editar, a árvore gravada já chegou por [onPhrases]. */
+    fun onPhraseStorage(storage: PhraseStorage): List<AppEffect> = input { editor.storage = storage }
+
+    private fun usePhrases(new: PhraseTree) {
+        tree = new
+        navigator = navigatorFor(new)
+        contextChanged()
     }
 
     /** O dicionário carregou ou o aprendizado mudou: refaz as sugestões. O gesto da campainha não se perde. */
@@ -331,7 +353,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             }
             AppScreen.PAUSE -> if (direction == Direction.RIGHT) resume()
             AppScreen.KEYBOARD -> desk?.keyboard?.choose(direction)?.let(::follow)
-            AppScreen.CALIBRATION, AppScreen.PACE -> Unit
+            AppScreen.CALIBRATION, AppScreen.PACE, AppScreen.PHRASE_EDITOR -> Unit
         }
     }
 
@@ -349,7 +371,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             ITEM_PHRASES -> goTo(AppScreen.PHRASES)
             ITEM_RESUME -> resume()
             ITEM_PAUSE -> goTo(AppScreen.PAUSE)
-            else -> tree.find(id)?.let { follow(navigator.openTouched(it)) }
+            else -> tree.find(id)?.takeIf { !it.hidden }?.let { follow(navigator.openTouched(it)) }
         }
     }
 
@@ -396,6 +418,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
                 navigator = navigator.back()
                 contextChanged()
             }
+            AppScreen.PHRASE_EDITOR -> if (editor.back()) contextChanged() else goTo(AppScreen.PACE)
             else -> goTo(AppScreen.PHRASES)
         }
     }
@@ -409,7 +432,10 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     }
 
     private fun show(target: AppScreen) {
-        if (screen != target) cuesSinceArmed = 0
+        if (screen != target) {
+            cuesSinceArmed = 0
+            editor.reset()
+        }
         if (target == AppScreen.PHRASES || target == AppScreen.KEYBOARD) talking = target
         if (target == AppScreen.KEYBOARD && screen != target) {
             desk?.toRoot()
@@ -457,7 +483,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             }
             AppScreen.PAUSE -> listOf(region(Direction.RIGHT, ITEM_RESUME, "Retomar"))
             AppScreen.KEYBOARD -> desk?.keyboard?.regions.orEmpty()
-            AppScreen.CALIBRATION, AppScreen.PACE -> emptyList()
+            AppScreen.CALIBRATION, AppScreen.PACE, AppScreen.PHRASE_EDITOR -> emptyList()
         }
         val dwell = settings.dwellMillis
         dwellBySide = when {
@@ -465,7 +491,8 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             screen == AppScreen.PAUSE -> mapOf(Direction.RIGHT to maxOf(MIN_RESUME_MILLIS, dwell * 3 / 2))
             else -> regions.associate { it.direction to dwell }
         }
-        val opensPanel = !touchOnly && (screen == AppScreen.PHRASES || screen == AppScreen.KEYBOARD || screen == AppScreen.PACE)
+        val opensPanel = !touchOnly && (screen == AppScreen.PHRASES || screen == AppScreen.KEYBOARD || screen == AppScreen.PACE ||
+            (screen == AppScreen.PHRASE_EDITOR && !editor.typing))
         val sounding = bell.phase == BellPhase.RINGING // entre repetições quem pede de novo tem de ouvir na hora
         val showFrom = if (screen == AppScreen.PAUSE) dwell else dwell + GESTURE_EXTRA_MILLIS
         val ring = dwell + settings.bellHoldMillis + if (screen == AppScreen.PAUSE) PAUSE_GESTURE_EXTRA_MILLIS else GESTURE_EXTRA_MILLIS
@@ -487,6 +514,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         settings = settings,
         calibration = calibration,
         draft = desk?.keyboard?.takeIf { screen == AppScreen.KEYBOARD }?.let { Draft(it.text, it.spoken) },
+        editor = if (screen == AppScreen.PHRASE_EDITOR) editor.ui(tree) else null,
     )
 
     companion object {

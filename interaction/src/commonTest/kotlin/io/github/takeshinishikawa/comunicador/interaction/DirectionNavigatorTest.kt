@@ -63,6 +63,39 @@ class DirectionNavigatorTest {
         }
     }
 
+    /** Com qualquer conjunto de ocultas, cada item à vista fica no caminho de antes ou no começo dele, e nenhum lado fica vazio. */
+    @Test
+    fun hidingNeverMovesAnyoneToAnotherSide() {
+        for (mode in DirectionMode.entries) for (n in 1..9) {
+            val whole = listOfSize(n)
+            val inGroup = PhraseTree(PhraseNode("raiz", "Raiz", children = listOf(PhraseNode("g", "G", children = whole.root.children), leaf("z"))))
+            val before = DirectionNavigator(whole, mode).paths()
+            assertEquals(n, before.size)
+            for (mask in 0 until (1 shl n) - 1) {
+                val some = whole.root.children.mapIndexed { i, item -> item.copy(hidden = mask shr i and 1 == 1) }
+                val seen = some.filter { !it.hidden }.map { it.id }.toSet()
+                val nav = DirectionNavigator(PhraseTree(whole.root.copy(children = some)), mode)
+                val after = nav.paths()
+                assertEquals(seen, after.keys)
+                assertEquals(seen.size, after.values.toSet().size)
+                for ((id, path) in after) {
+                    assertEquals(before.getValue(id).take(path.size), path, "$mode $n $mask $id")
+                    assertEquals(id, follow(nav, path))
+                }
+                val group = PhraseNode("g", "G", children = some)
+                val inside = assertIs<Outcome.Moved>(DirectionNavigator(inGroup, mode).open(group)).navigator
+                assertTrue(inside.regions.all { it.items.isNotEmpty() }, "$mode $n $mask: lado vazio")
+                assertEquals(1, inside.regions.count { r -> r.items.any { it.id == DirectionNavigator.ITEM_BACK } }, "$mode $n $mask: volta")
+                assertTrue(inside.regions.flatMap { it.items }.all { it.id in seen || it.id == DirectionNavigator.ITEM_BACK })
+            }
+        }
+    }
+
+    private fun follow(start: DirectionNavigator, path: List<Direction>): String {
+        val last = path.dropLast(1).fold(start) { nav, side -> nav.moved(side) }
+        return assertIs<Outcome.Chosen>(last.choose(path.last())).phrase.id
+    }
+
     @Test
     fun usesOnlyTheDirectionsOfTheMode() {
         val allowed = mapOf(

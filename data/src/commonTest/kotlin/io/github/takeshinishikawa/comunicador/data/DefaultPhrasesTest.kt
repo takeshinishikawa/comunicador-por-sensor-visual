@@ -31,8 +31,8 @@ class DefaultPhrasesTest {
     }
 
     @Test
-    fun repositoryServesTheDefaultTreeWithoutWaiting() {
-        assertEquals(tree, DefaultPhraseRepository().tree.value)
+    fun theUrgentOnesYesNoAndWritingAreFixed() {
+        assertEquals(setOf("dor", "respirar", "algo-errado", "sim", "nao", "escrever", "ajuda"), all().filter { it.fixed }.map { it.id }.toSet())
     }
 
     @Test
