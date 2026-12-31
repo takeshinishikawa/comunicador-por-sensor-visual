@@ -14,8 +14,9 @@ Avisos do aparelho: bateria, carregador, calor e campainha sem som.
 - `androidBell(context, scope, store, capMinutes)` (Android): monta o `BellController` com som de alarme e `BellService`.
   Uma vez por processo, com o escopo do app.
 - `AttentionSound().play()` (Android): som curto, no volume da voz, das frases com `alertCaregiver`. Não é a campainha.
-- `DeviceAlertRules` (comum): `DeviceReading` + tempo → o que mostrar (`shown`) e o que falar (`toSay`/`said`). Uma fala por ocorrência,
-  nunca a mesma em menos de 5 min; campainha sem som é só visual. Os textos estão em `AlertKind`.
+- `DeviceAlertRules` (comum): `DeviceReading` + tempo → o que mostrar (`shown`) e o que falar (`toSay`/`said`/`cut`). Uma fala por ocorrência,
+  nunca a mesma em menos de 5 min; cortada, tenta de novo após 20 s, no máximo 3 vezes ao todo. Causa que volta em menos de 5 min não retoma o
+  topo nem desfaz o dispensar. `unwatched()` ao voltar à frente: cabo tirado em segundo plano não é avisado. Campainha sem som é só visual. Os textos estão em `AlertKind`.
 - `AndroidDevice` (`DevicePort`, Android): a leitura e `raiseAlarmVolume()`, sem permissão nenhuma. Campo que falha vem `null`.
 
 ## Regras

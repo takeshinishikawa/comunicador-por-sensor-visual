@@ -119,7 +119,7 @@ class DeviceAlertsWiringTest {
         pass(300)
         assertEquals("Quero água", voice.texts.last())
         assertEquals(1, said(BATTERY_LOW).size)
-        pass(8_000)
+        pass(25_000)
         val last = said(BATTERY_LOW).last()
         assertEquals(2, said(BATTERY_LOW).size)
         assertTrue(last.toMillis!! - last.fromMillis > 1_000)
@@ -214,7 +214,7 @@ class DeviceAlertsWiringTest {
                     assertFalse(starts && asked != null && state.gaze == OUT_OF_PLACE, "começou com a pessoa olhando para $asked")
                     spent > 1_500 && state.gaze == GazeAvailability.Available
                 }
-                pass(15_000)
+                pass(25_000)
                 if (warnAt != null) assertEquals(1, said(OVERHEATED).count { it.toMillis!! - it.fromMillis > 1_500 }, "${voice.texts}")
                 assertNoTwoVoices()
                 val guard = voice.said.drop(before).filter { it.text != OVERHEATED.text }
@@ -260,7 +260,7 @@ class DeviceAlertsWiringTest {
                 lowBattery()
                 at = warnAt + passUntil(20_000) { voice.said.count { "Olhe para o meio" in it.text } > asks }
                 cuts += said(BATTERY_LOW).count { it.toMillis!! - it.fromMillis < 1_000 }
-                look(Direction.CENTER, 15_000)
+                look(Direction.CENTER, 25_000)
                 assertEquals(1, said(BATTERY_LOW).count { it.toMillis!! - it.fromMillis > 1_000 })
                 assertNoTwoVoices()
             }
@@ -344,6 +344,66 @@ class DeviceAlertsWiringTest {
         app.onVisible(true)
         pass(5_000)
         assertEquals(1, said(BATTERY_LOW).size)
+    }
+
+    /** Carregando à noite com a tela apagada, tiram o cabo e abrem de manhã: ninguém precisa conferir a tomada. */
+    @Test
+    fun aCableTakenOutInTheBackgroundIsNotAWarningButTheBatteryIs() {
+        for (away in listOf(500L, 60_000L)) for (battery in listOf(100, 20, 10)) appTest {
+            open()
+            app.onVisible(false)
+            pass(away)
+            device.reading = device.reading.copy(batteryPercent = battery, plugged = false)
+            pass(away)
+            app.onVisible(true)
+            pass(6_000)
+            val expected = when (battery) { 100 -> null; 20 -> BATTERY_LOW; else -> BATTERY_CRITICAL }
+            assertEquals(expected, alert?.kind)
+            assertEquals(listOfNotNull(expected?.text), voice.texts)
+            device.reading = device.reading.copy(batteryPercent = 100, plugged = true)
+            pass(5_000)
+            device.reading = device.reading.copy(plugged = false)
+            pass(5_000)
+            assertEquals(1, said(UNPLUGGED).size, "tirar o cabo à frente segue avisando")
+        }
+    }
+
+    @Test
+    fun whoTalksWithoutStoppingHearsAtMostThreeSpacedAttempts() = appTest(settings = FakeSettingsRepository(AppSettings(speechRate = AppSettings.SPEECH_RATE.start))) {
+        open()
+        lowBattery()
+        repeat(60) {
+            pass(4_000)
+            app.act(UiAction.SelectItem("agua"))
+        }
+        val tries = voice.said.filter { it.text != "Quero água" }
+        assertEquals(List(3) { BATTERY_LOW.text } + List(3) { UNPLUGGED.text }, tries.map { it.text }) // dois avisos, um de cada vez
+        assertEquals(6, voice.attentions)
+        tries.zipWithNext { a, b -> assertTrue(b.fromMillis - a.toMillis!! >= 20_000) }
+        assertEquals(BATTERY_LOW, alert?.kind, "fica o visual")
+        lowBattery(10)
+        pass(10_000)
+        assertEquals(1, said(BATTERY_CRITICAL).size)
+    }
+
+    @Test
+    fun aLooseCableNeitherCoversTheGazeAgainNorUndoesTheDismissal() = appTest {
+        open()
+        var onTop = 0
+        for (second in 0 until 300) {
+            if (second % 5 == 0) device.reading = device.reading.copy(plugged = second % 10 != 0)
+            pass(1_000)
+            if (alert?.onTop == true) onTop++
+        }
+        assertTrue(onTop in 1..20, "$onTop s por cima do olhar")
+        device.reading = device.reading.copy(plugged = false)
+        pass(3_000)
+        app.alerts.dismiss(UNPLUGGED)
+        repeat(30) {
+            device.reading = device.reading.copy(plugged = it % 2 == 0)
+            pass(5_000)
+            assertNull(alert)
+        }
     }
 
     @Test

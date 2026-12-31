@@ -18,6 +18,11 @@ class DeviceAlertRulesTest {
 
     private fun shown(now: Long) = rules.shown(now)?.kind
 
+    private fun sayable(now: Long, reading: DeviceReading): AlertKind? {
+        rules.update(reading, now)
+        return rules.toSay(now)
+    }
+
     /** Lê, e fala o que houver para falar. */
     private fun sayAt(now: Long, reading: DeviceReading): AlertKind? {
         rules.update(reading, now)
@@ -93,6 +98,50 @@ class DeviceAlertRulesTest {
     }
 
     @Test
+    fun cutThreeTimesItGivesUpEvenIfTheReasonComesAndGoes() {
+        val hot = fine.copy(overheated = true)
+        for (round in 0..2) {
+            val at = round * 30_000L
+            assertEquals(OVERHEATED, sayable(at, hot))
+            rules.update(fine, at + 1)
+            rules.cut(OVERHEATED, at + 2) // a causa sumiu com a fala no meio
+            assertNull(sayable(at + 20_001, hot))
+        }
+        assertNull(sayable(5 * minute, hot))
+        rules.update(fine, 6 * minute)
+        assertEquals(OVERHEATED, sayable(7 * minute, hot))
+    }
+
+    @Test
+    fun aCutHoldsTheLessUrgentButNotTheMoreUrgent() {
+        rules.update(fine.copy(plugged = true), 0)
+        assertEquals(BATTERY_LOW, sayable(1, fine.copy(batteryPercent = 20)))
+        rules.cut(BATTERY_LOW, 2)
+        rules.dismiss(BATTERY_LOW)
+        assertNull(rules.toSay(3), "o do carregador espera")
+        assertEquals(UNPLUGGED, rules.toSay(20_002))
+        assertEquals(BATTERY_CRITICAL, sayable(4, fine.copy(batteryPercent = 10)))
+    }
+
+    @Test
+    fun theSilentBellThatComesBackSoonIsOnTopAgain() {
+        rules.update(fine.copy(alarmMuted = true), 0)
+        rules.dismiss(SILENT_BELL)
+        rules.update(fine, 1)
+        rules.update(fine.copy(alarmMuted = true), 2)
+        assertTrue(rules.shown(2)!!.onTop)
+    }
+
+    @Test
+    fun aFailedReadingRightAfterReturningDoesNotBringTheOldPlugBack() {
+        rules.update(fine.copy(plugged = true), 0)
+        rules.unwatched()
+        rules.update(DeviceReading(), 1)
+        rules.update(fine, 2)
+        assertNull(shown(2))
+    }
+
+    @Test
     fun theFreshestIsOnTopForTwentySecondsThenOnlyWhenAllIsWell() {
         rules.update(fine.copy(batteryPercent = 15), 0)
         rules.update(fine.copy(batteryPercent = 15, alarmMuted = true, overheated = true), 5_000)
@@ -118,9 +167,12 @@ class DeviceAlertRulesTest {
         assertNull(shown(1))
         rules.update(fine, 2)
         rules.update(hot, 3)
-        assertEquals(OVERHEATED, shown(3))
+        assertNull(shown(3), "voltou logo: é a mesma")
+        rules.update(fine, 4)
+        rules.update(hot, 4 + 5 * minute)
+        assertTrue(rules.shown(4 + 5 * minute)!!.onTop)
         rules.dismiss(OVERHEATED)
-        rules.said(OVERHEATED, 3)
+        rules.said(OVERHEATED, 4 + 5 * minute)
         rules.reopened(60 * minute)
         assertTrue(rules.shown(60 * minute)!!.onTop)
         assertNull(rules.toSay(60 * minute))

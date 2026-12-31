@@ -16,7 +16,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,10 +52,13 @@ class DeviceAlerts(
 
     init {
         scope.launch {
-            while (true) {
-                visible.first { it }
-                refresh(raise = false)
-                delay(READ_MILLIS)
+            visible.collectLatest { inFront ->
+                if (!inFront) return@collectLatest
+                rules.unwatched()
+                while (true) {
+                    refresh(raise = false)
+                    delay(READ_MILLIS)
+                }
             }
         }
     }
@@ -75,7 +78,7 @@ class DeviceAlerts(
         publish()
     }
 
-    /** Cala o aviso em curso; se ainda valer, sai inteiro depois. */
+    /** Cala o aviso em curso; se ainda valer, sai inteiro depois, até o limite de tentativas da regra. */
     fun hush() {
         voice?.cancel()
     }
@@ -112,6 +115,7 @@ class DeviceAlerts(
         }
         val kind = rules.toSay(nowMillis()) ?: return
         voice = speak(kind.text) { rules.said(kind, nowMillis()) } ?: return
+        voice?.invokeOnCompletion { cancelled -> if (cancelled != null) rules.cut(kind, nowMillis()) }
         saying = kind
         sayingSince = nowMillis()
     }
