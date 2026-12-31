@@ -293,7 +293,7 @@ class LayoutTest : UiHostTest() {
             "frases sem rosto" to AppUiState(AppScreen.PHRASES, short, gaze = noFace),
             "frases num nível, falando" to AppUiState(AppScreen.PHRASES, inside, gaze = available, speaking = "Água", breadcrumb = listOf("Dor", "Onde dói?")),
             "frases com botão de voltar, falando" to AppUiState(
-                AppScreen.PHRASES, long + Region(Direction.DOWN, "", listOf(RegionItem("x", "Outro lugar"))), gaze = available, speaking = "Água", breadcrumb = listOf("Dor"),
+                AppScreen.PHRASES, short.map { it.copy(items = it.items.take(2)) } + Region(Direction.DOWN, "", listOf(RegionItem("x", "Costas"))), gaze = available, speaking = "Água", breadcrumb = listOf("Dor"),
             ),
             "destaque" to AppUiState(AppScreen.PHRASES, short, gaze = available, highlightText = "Dor forte na barriga"),
             "destaque sem rosto" to AppUiState(AppScreen.PHRASES, short, gaze = noFace, highlightText = "Dor forte na barriga"),
