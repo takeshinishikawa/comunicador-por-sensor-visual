@@ -1,0 +1,146 @@
+package io.github.takeshinishikawa.comunicador.safety
+
+import io.github.takeshinishikawa.comunicador.safety.AlertKind.BATTERY_CRITICAL
+import io.github.takeshinishikawa.comunicador.safety.AlertKind.BATTERY_LOW
+import io.github.takeshinishikawa.comunicador.safety.AlertKind.OVERHEATED
+import io.github.takeshinishikawa.comunicador.safety.AlertKind.SILENT_BELL
+import io.github.takeshinishikawa.comunicador.safety.AlertKind.UNPLUGGED
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DeviceAlertRulesTest {
+    private val rules = DeviceAlertRules()
+    private val fine = DeviceReading(80, plugged = false, overheated = false, alarmMuted = false, totalSilence = false)
+    private val minute = 60_000L
+
+    private fun shown(now: Long) = rules.shown(now)?.kind
+
+    /** Lê, e fala o que houver para falar. */
+    private fun sayAt(now: Long, reading: DeviceReading): AlertKind? {
+        rules.update(reading, now)
+        return rules.toSay(now)?.also { rules.said(it, now) }
+    }
+
+    @Test
+    fun batteryLimitsAreInclusiveAndOnlyCountUnplugged() {
+        assertNull(sayAt(0, fine.copy(batteryPercent = 21)))
+        assertNull(sayAt(1, fine.copy(batteryPercent = 5, plugged = true)))
+        assertNull(DeviceAlertRules().apply { update(DeviceReading(batteryPercent = 5), 0) }.shown(0), "tomada desconhecida")
+        val fresh = DeviceAlertRules()
+        fresh.update(fine.copy(batteryPercent = 20), 0)
+        assertEquals(BATTERY_LOW, fresh.toSay(0))
+        fresh.update(fine.copy(batteryPercent = 10), 0)
+        assertEquals(BATTERY_CRITICAL, fresh.toSay(0))
+    }
+
+    @Test
+    fun fallingToTenSpeaksRightAwayAndNeverGoesBackToLow() {
+        assertEquals(BATTERY_LOW, sayAt(0, fine.copy(batteryPercent = 20)))
+        assertNull(sayAt(minute, fine.copy(batteryPercent = 11)))
+        assertEquals(BATTERY_CRITICAL, sayAt(2 * minute, fine.copy(batteryPercent = 10)))
+        assertNull(sayAt(60 * minute, fine.copy(batteryPercent = 9)))
+        val opened = DeviceAlertRules()
+        opened.update(fine.copy(batteryPercent = 10), 0)
+        opened.said(BATTERY_CRITICAL, 0)
+        opened.update(fine.copy(batteryPercent = 11), 10 * minute)
+        assertNull(opened.toSay(10 * minute))
+    }
+
+    @Test
+    fun unpluggingWarnsButOpeningUnpluggedDoesNot() {
+        assertNull(sayAt(0, fine))
+        assertNull(shown(0))
+        assertNull(sayAt(1, fine.copy(plugged = true)))
+        assertEquals(UNPLUGGED, sayAt(2, fine))
+        assertNull(sayAt(3, fine.copy(plugged = true)))
+        assertNull(shown(3))
+    }
+
+    @Test
+    fun aFailedReadingBetweenTwoGoodOnesHidesNothing() {
+        rules.update(fine.copy(plugged = true), 0)
+        rules.update(DeviceReading(), 1)
+        rules.update(fine, 2)
+        assertEquals(UNPLUGGED, shown(2))
+        rules.dismiss(UNPLUGGED)
+        rules.update(DeviceReading(), 3)
+        rules.update(fine, 4)
+        assertNull(shown(4), "voltou depois de dispensado")
+    }
+
+    @Test
+    fun nothingKnownWarnsNothing() {
+        assertNull(sayAt(0, DeviceReading()))
+        assertNull(shown(0))
+    }
+
+    @Test
+    fun aLooseCableSpeaksOnceEveryFiveMinutes() {
+        var said = 0
+        for (second in 0..12 * 60) if (sayAt(second * 1_000L, fine.copy(plugged = second % 4 < 2)) != null) said++
+        assertEquals(3, said)
+    }
+
+    @Test
+    fun whatLostItsReasonWhileWaitingIsNotSaid() {
+        rules.update(fine.copy(overheated = true), 0)
+        assertEquals(OVERHEATED, rules.toSay(0))
+        rules.update(fine, 1)
+        assertNull(rules.toSay(1))
+    }
+
+    @Test
+    fun theFreshestIsOnTopForTwentySecondsThenOnlyWhenAllIsWell() {
+        rules.update(fine.copy(batteryPercent = 15), 0)
+        rules.update(fine.copy(batteryPercent = 15, alarmMuted = true, overheated = true), 5_000)
+        assertEquals(OVERHEATED, shown(5_000))
+        rules.update(fine.copy(batteryPercent = 9, alarmMuted = true, overheated = true), 10_000)
+        assertEquals(BATTERY_CRITICAL, shown(10_000))
+        assertTrue(rules.shown(29_999)!!.onTop)
+        assertEquals(SILENT_BELL, shown(30_000))
+        assertTrue(rules.shown(60 * minute)!!.onTop)
+        rules.dismiss(SILENT_BELL)
+        assertEquals(DeviceAlert(OVERHEATED, OVERHEATED.text, canRaiseVolume = false, onTop = false), rules.shown(30_000))
+        rules.dismiss(OVERHEATED)
+        assertEquals(BATTERY_CRITICAL, shown(30_000))
+        rules.dismiss(BATTERY_CRITICAL)
+        assertNull(shown(30_000), "bateria baixa atrás da quase no fim")
+    }
+
+    @Test
+    fun dismissedComesBackWithANewReasonOrOnReopeningAndIsNotSaidAgain() {
+        val hot = fine.copy(overheated = true)
+        assertEquals(OVERHEATED, sayAt(0, hot))
+        rules.dismiss(OVERHEATED)
+        assertNull(shown(1))
+        rules.update(fine, 2)
+        rules.update(hot, 3)
+        assertEquals(OVERHEATED, shown(3))
+        rules.dismiss(OVERHEATED)
+        rules.said(OVERHEATED, 3)
+        rules.reopened(60 * minute)
+        assertTrue(rules.shown(60 * minute)!!.onTop)
+        assertNull(rules.toSay(60 * minute))
+    }
+
+    @Test
+    fun theSilentBellIsOnlyShownAndSaysWhatToDoWhenRaisingFails() {
+        val muted = fine.copy(alarmMuted = true)
+        rules.update(muted, 0)
+        assertNull(rules.toSay(0))
+        assertEquals(DeviceAlert(SILENT_BELL, SILENT_BELL.text, canRaiseVolume = true, onTop = true), rules.shown(0))
+        rules.update(muted, 1, afterRaise = true)
+        rules.update(muted, 2)
+        assertTrue("Não Perturbe" in rules.shown(2)!!.text)
+        assertTrue(rules.shown(2)!!.canRaiseVolume)
+        rules.update(muted.copy(totalSilence = true), 3)
+        assertFalse(rules.shown(3)!!.canRaiseVolume)
+        rules.update(fine.copy(alarmMuted = false), 4, afterRaise = true)
+        assertNull(shown(4))
+        rules.update(muted, 5)
+        assertEquals(SILENT_BELL.text, rules.shown(5)!!.text)
+    }
+}

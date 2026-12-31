@@ -31,6 +31,7 @@ import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
+import io.github.takeshinishikawa.comunicador.ui.screens.AlertNotice
 import io.github.takeshinishikawa.comunicador.ui.screens.ComunicadorScreen
 import io.github.takeshinishikawa.comunicador.ui.screens.Invite
 import io.github.takeshinishikawa.comunicador.ui.screens.TestMeasurement
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
     private fun Screen() {
         val state by graph.app.state.collectAsState()
         val position by graph.app.position.collectAsState()
+        val alert by graph.app.alerts.shown.collectAsState()
         val measurement by graph.app.measurement.collectAsState()
         val restCorrection by graph.app.restCorrection.collectAsState()
         val preview by graph.camera.preview.collectAsState()
@@ -101,6 +103,9 @@ class MainActivity : ComponentActivity() {
                     },
                     versionLabel = BuildConfig.VERSION_NAME,
                     position = position,
+                    alert = alert?.let {
+                        AlertNotice(it.text, it.onTop, if (it.canRaiseVolume) graph.app.alerts::raiseVolume else null) { graph.app.alerts.dismiss(it.kind) }
+                    },
                     invite = invite?.let { kind -> Invite(kind.message, kind.action, onAccept = { accept(kind) }, onDismiss = { invited = true }) },
                     measurement = remember(measurement, restCorrection) {
                         TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, graph.app::resetMeasurement)

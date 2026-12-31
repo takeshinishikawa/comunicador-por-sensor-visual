@@ -1,6 +1,7 @@
 package io.github.takeshinishikawa.comunicador
 
 import android.Manifest
+import android.media.AudioManager
 import android.os.Looper
 import android.view.WindowManager
 import androidx.compose.ui.test.AndroidComposeUiTest
@@ -162,6 +163,20 @@ class MainActivityTest {
         assertSame(graph, application.graph)
         assertEquals(listOf("Dor"), state.breadcrumb)
         assertTrue(assertNotNull(activity).lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+
+    /** Do volume do Android simulado até a faixa, e do toque nela de volta ao volume. */
+    @Test
+    fun aMutedAlarmIsShownAndATouchTurnsTheBellSoundOn() {
+        val audio = application.getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 0, 0)
+        runAndroidComposeUiTest<MainActivity> {
+            val alerts = application.graph.app.alerts
+            passUntil("aviso de campainha sem som") { alerts.shown.value != null }
+            onNodeWithText("Campainha sem som", substring = true).assertIsDisplayed().performClick()
+            passUntil("aviso fora da tela") { alerts.shown.value == null }
+            assertTrue(audio.getStreamVolume(AudioManager.STREAM_ALARM) > 0)
+        }
     }
 
     /** O interruptor do teste sobrevive a um giro e volta ao padrão numa abertura nova, mesmo com o processo ainda vivo. */

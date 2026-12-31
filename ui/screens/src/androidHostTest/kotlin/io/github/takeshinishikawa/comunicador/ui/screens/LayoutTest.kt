@@ -277,6 +277,57 @@ class LayoutTest : UiHostTest() {
         assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
     }
 
+    /** O aviso do aparelho cabe inteiro no lugar da faixa de estado, com Fechar à parte, e nenhum outro alvo se mexe. */
+    @Test
+    fun theDeviceAlertFitsInThePlaceOfTheStatusAndMovesNothing() = runComposeUiTest {
+        val fix = {}
+        // Os textos de `AlertKind` (`:safety`), que este módulo não vê: os mais compridos, com e sem conserto.
+        val alerts = listOf(
+            AlertNotice("Ainda sem som. Desligue o Não Perturbe ou aumente o alarme nos ajustes.", true, fix) {},
+            AlertNotice("Campainha sem som. Toque aqui para aumentar o volume.", true, fix) {},
+            AlertNotice("Celular muito quente. Ele pode desligar. Deixe em lugar fresco.", true, null) {},
+            AlertNotice("Carregador desconectado. Confira o cabo e a tomada.", false, null) {},
+        )
+        val screens = keyboardCases + mapOf(
+            "frases" to AppUiState(AppScreen.PHRASES, short, gaze = available),
+            "frases sem rosto" to AppUiState(AppScreen.PHRASES, short, gaze = noFace),
+            "frases num nível, falando" to AppUiState(AppScreen.PHRASES, inside, gaze = available, speaking = "Água", breadcrumb = listOf("Dor", "Onde dói?")),
+            "frases com botão de voltar, falando" to AppUiState(
+                AppScreen.PHRASES, long + Region(Direction.DOWN, "", listOf(RegionItem("x", "Outro lugar"))), gaze = available, speaking = "Água", breadcrumb = listOf("Dor"),
+            ),
+            "destaque" to AppUiState(AppScreen.PHRASES, short, gaze = available, highlightText = "Dor forte na barriga"),
+            "destaque sem rosto" to AppUiState(AppScreen.PHRASES, short, gaze = noFace, highlightText = "Dor forte na barriga"),
+            "painel" to AppUiState(AppScreen.QUICK_PANEL, gaze = available),
+            "pausa com campainha" to AppUiState(AppScreen.PAUSE, bell = BellState(BellPhase.RINGING, 1L), gaze = available),
+            "calibração" to AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(Direction.UP, "Olhe para cima")),
+        )
+        var phone by mutableStateOf(PORTRAIT)
+        var scale by mutableStateOf(1f)
+        var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
+        var alert by mutableStateOf<AlertNotice?>(null)
+        val problems = mutableListOf<String>()
+        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", alert = alert) } }
+        onNodeWithText("Entendi").performClick()
+        for (size in listOf(PORTRAIT, LANDSCAPE)) for (fontScale in listOf(1f, 1.3f, 2f)) for ((name, screen) in screens) {
+            phone = size
+            scale = fontScale
+            state = screen
+            alert = null
+            waitForIdle()
+            val before = onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }
+            for (shown in alerts) {
+                alert = shown
+                waitForIdle()
+                val case = "$name, $size, fonte $fontScale×, ${shown.message}"
+                val expected = shown.fits(screen)
+                if (onAllNodes(hasText(shown.message)).fetchSemanticsNodes().isNotEmpty() != expected) problems += "$case: à mostra devia ser $expected"
+                problems += readingProblems().map { "$case: $it" }
+                if (!onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }.containsAll(before)) problems += "$case: os alvos mudaram"
+            }
+        }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
+    }
+
     @Test
     fun theOtherScreensAreWholeToo() = forEachCase(
         YesNoMapping.entries.associate {

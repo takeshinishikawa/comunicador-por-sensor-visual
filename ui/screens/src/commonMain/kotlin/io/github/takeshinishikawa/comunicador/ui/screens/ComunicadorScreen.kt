@@ -51,6 +51,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
  * @param versionLabel versão instalada, mostrada no aviso e no Ritmo.
  * @param position o olhar travado por posição, por cima das telas de direção; `null` = não está.
  * @param invite pedido a quem cuida, no lugar das frases e só depois do aviso; `null` = nenhum.
+ * @param alert aviso do aparelho, no lugar da faixa de estado; `null` = nenhum.
  * @param measurement medição de teste, no fim do Ritmo; `null` = sem ela.
  */
 @Composable
@@ -61,6 +62,7 @@ fun ComunicadorScreen(
     invite: Invite? = null,
     measurement: TestMeasurement? = null,
     position: PositionUi? = null,
+    alert: AlertNotice? = null,
 ) {
     var noticeOpen by rememberSaveable { mutableStateOf(true) }
     val started = hasStarted(state) || position?.look != null // há um ponto para a pessoa olhar
@@ -73,8 +75,9 @@ fun ComunicadorScreen(
 
     // O teclado precisa da altura toda: ali o destaque não aumenta faixa nenhuma, toma o lugar de outra e ganha fundo.
     val typing = state.screen == AppScreen.KEYBOARD && !noticeOpen
+    val warning = alert?.takeIf { it.fits(state) }
     // A faixa de estado só diria que está tudo bem.
-    val calm = state.gaze == GazeAvailability.Available && state.bellHold == null
+    val calm = state.gaze == GazeAvailability.Available && state.bellHold == null && warning == null
     val highlighted = state.highlightText != null
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
@@ -94,13 +97,17 @@ fun ComunicadorScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         NoticeStrip(toggleNotice)
-                        if (!typing || !highlighted || !calm) Status(state, position, act, Modifier.weight(1f).fillMaxHeight())
+                        if (!typing || !highlighted || !calm) {
+                            val share = if (warning != null && !(typing && highlighted)) 1.6f else 1f
+                            Status(state, position, warning, act, Modifier.weight(share).fillMaxHeight())
+                        }
                         val wide = if (typing && !calm) 0.7f else 1.4f
                         Highlight(state.highlightText, Modifier.weight(wide).fillMaxHeight(), card = typing)
                         PathAndStop(
                             state, act, pathModifier = Modifier.weight(if (typing && calm) 1.4f else 0.6f).fillMaxHeight(),
                             // O mesmo texto duas vezes só o deixaria menor; se é outro, o escrito também está no meio.
                             showDraft = !highlighted || (calm && state.highlightText != state.draft?.text),
+                            showPath = warning == null, // na mesma linha, o aviso precisa da largura dele
                         )
                     }
                     content(Modifier.fillMaxWidth().weight(1f))
@@ -123,7 +130,7 @@ fun ComunicadorScreen(
                     modifier = Modifier.fillMaxWidth().height(if (highlighted && !typing) 120.dp else 52.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (!highlighted || !calm) Status(state, position, act, Modifier.fillMaxWidth().height(52.dp))
+                    if (!highlighted || !calm) Status(state, position, warning, act, Modifier.fillMaxWidth().height(52.dp))
                     if (highlighted && (calm || !typing)) Highlight(state.highlightText, Modifier.fillMaxWidth().weight(1f), card = typing)
                 }
                 content(Modifier.fillMaxWidth().weight(1f))
@@ -180,7 +187,8 @@ private fun NoticeStrip(onClick: () -> Unit) {
 
 /** "Falta calibrar", e o acerto de posição que não deu, viram botão de calibrar, menos na própria calibração e na Pausa, onde só valem Retomar e Campainha. */
 @Composable
-private fun Status(state: AppUiState, position: PositionUi?, onAction: (UiAction) -> Unit, modifier: Modifier) {
+private fun Status(state: AppUiState, position: PositionUi?, alert: AlertNotice?, onAction: (UiAction) -> Unit, modifier: Modifier) {
+    if (alert != null) return AlertStrip(alert, modifier)
     val uncalibrated = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED)
     val outOfPlace = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE) || state.gaze == CENTER_CHECK
     val touchable = state.screen != AppScreen.CALIBRATION && state.screen != AppScreen.PAUSE
@@ -223,10 +231,10 @@ internal const val HIGHLIGHT_TAG = "destaque"
 
 /** Caminho aberto, ou, com [showDraft], o texto escrito no teclado, e, durante a fala, "Parar". */
 @Composable
-private fun PathAndStop(state: AppUiState, onAction: (UiAction) -> Unit, pathModifier: Modifier, showDraft: Boolean) {
+private fun PathAndStop(state: AppUiState, onAction: (UiAction) -> Unit, pathModifier: Modifier, showDraft: Boolean, showPath: Boolean = true) {
     if (state.screen == AppScreen.PHRASES && state.breadcrumb.isNotEmpty()) {
         val path = state.breadcrumb.joinToString(" › ")
-        FitText(path, Tone.SCREEN, pathModifier.semantics(mergeDescendants = true) { contentDescription = "Você está em: $path" }, maxSp = 18)
+        if (showPath) FitText(path, Tone.SCREEN, pathModifier.semantics(mergeDescendants = true) { contentDescription = "Você está em: $path" }, maxSp = 18)
         if (needsBackButton(state)) BarButton("Voltar", { onAction(UiAction.Back) }, Modifier.width(80.dp).fillMaxHeight())
     }
     if (state.screen == AppScreen.KEYBOARD && showDraft) {

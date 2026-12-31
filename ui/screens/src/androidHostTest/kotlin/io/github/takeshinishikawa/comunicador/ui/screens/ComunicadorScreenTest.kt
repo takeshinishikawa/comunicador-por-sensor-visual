@@ -412,6 +412,49 @@ class ComunicadorScreenTest : UiHostTest() {
     }
 
     @Test
+    fun theDeviceAlertTakesTheStatusPlaceAndHasItsOwnTouches() = runComposeUiTest {
+        val touched = mutableListOf<String>()
+        fun notice(onTop: Boolean, fixes: Boolean) = AlertNotice("Aviso", onTop, if (fixes) ({ touched += "resolver" }) else null) { touched += "fechar" }
+        var alert by mutableStateOf<AlertNotice?>(notice(onTop = true, fixes = true))
+        var invite by mutableStateOf<Invite?>(null)
+        state = phrases
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(state, { actions += it }, "0.1.7", alert = alert, invite = invite) } }
+        onNodeWithText("Aviso").assertIsDisplayed() // com o aviso de versão ainda aberto
+        onNodeWithText("Entendi").performClick()
+
+        onNodeWithText("Aviso").performClick()
+        onNodeWithContentDescription("Fechar o aviso").performClick()
+        assertEquals(listOf("resolver", "fechar"), touched)
+        alert = notice(onTop = true, fixes = false)
+        waitForIdle()
+        onNodeWithText("Aviso").performClick()
+        assertEquals(2, touched.size, "aviso que só informa")
+        assertTrue(actions.isEmpty())
+
+        val off = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)
+        val byChoice = GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY)
+        fun shows(next: AppUiState, onTop: Boolean): Boolean {
+            alert = notice(onTop, fixes = false)
+            show(next)
+            return onAllNodesWithText("Aviso").fetchSemanticsNodes().isNotEmpty()
+        }
+        for (screen in listOf(phrases, phrases.copy(screen = AppScreen.QUICK_PANEL), phrases.copy(screen = AppScreen.PAUSE), phrases.copy(screen = AppScreen.PACE))) {
+            assertTrue(shows(screen.copy(gaze = off), onTop = true))
+            assertTrue(shows(screen, onTop = false) && shows(screen.copy(gaze = byChoice), onTop = false))
+            assertTrue(!shows(screen.copy(gaze = off), onTop = false), "cobriu o estado do olhar")
+            assertTrue(!shows(screen.copy(bell = BellState(BellPhase.RINGING, 1L)), onTop = false), "cobriu a campainha")
+            assertTrue(!shows(screen.copy(bellHold = BellHold(0.4f)), onTop = true), "cobriu o gesto da campainha")
+        }
+
+        invite = Invite("Convite", "Permitir", { touched += "convite" }, {})
+        assertTrue(shows(phrases.copy(gaze = off), onTop = true))
+        onNodeWithText("Permitir").performClick()
+        onNodeWithText("Campainha").performClick()
+        assertEquals("convite", touched.last())
+        assertEquals(listOf<UiAction>(UiAction.RingBell), actions)
+    }
+
+    @Test
     fun theMeasurementIsAtTheEndOfThePaceScreenOnlyWhenGiven() = runComposeUiTest {
         var resets = 0
         var measurement by mutableStateOf<TestMeasurement?>(null)

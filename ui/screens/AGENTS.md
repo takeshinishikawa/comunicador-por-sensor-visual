@@ -3,7 +3,7 @@
 **Tipo:** KMP com Compose Multiplatform, só alvo Android (entra só com SDK) · **Pacote:** `io.github.takeshinishikawa.comunicador.ui.screens`
 
 ## Responsabilidade
-As telas: recebem `AppUiState` (`core.ui`) e devolvem `UiAction`. Entrada única: `ComunicadorScreen(state, onAction, versionLabel, invite, measurement, position)`,
+As telas: recebem `AppUiState` (`core.ui`) e devolvem `UiAction`. Entrada única: `ComunicadorScreen(state, onAction, versionLabel, invite, measurement, position, alert)`,
 dentro de `ComunicadorTheme`.
 
 | Arquivo | O quê |
@@ -12,6 +12,7 @@ dentro de `ComunicadorTheme`.
 | `DirectionBoard` + `Slots` | frases, painel rápido e pausa: que ação está em cada lado; o meio fica vazio |
 | `DirectionBoard`, forma do teclado | as mesmas proporções em todos os níveis; o fim do texto no meio, sem toque, e o texto inteiro na faixa de cima (`ComunicadorScreen`). O destaque da voz que falhou toma o lugar de uma faixa, com fundo de aviso, sem mexer nos lados |
 | `PositionUi` (olhar travado ou conferindo o centro) | `DirectionBoard` mostra a mensagem e o guia do celular no meio; `ComunicadorScreen`, o ponto a olhar por cima, sem toque, **no lugar em que a calibração o mostra** (`LookTarget`), não no meio de cada tela |
+| `AlertNotice` + `AlertStrip` | aviso do aparelho no lugar da faixa de estado, com "Fechar" à parte; o gesto da campainha ganha dele, e sem `onTop` só aparece quando a faixa diria que está tudo bem |
 | `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
 | `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app` |
 | `PaceScreen` + `Pace` | ritmo do cuidador e lugar do sim e não; os três prontos partem do padrão de `AppSettings` |
