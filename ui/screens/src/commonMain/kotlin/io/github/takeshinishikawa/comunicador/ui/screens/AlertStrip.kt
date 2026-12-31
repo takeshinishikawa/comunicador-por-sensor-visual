@@ -32,7 +32,7 @@ internal fun AlertNotice.fits(state: AppUiState): Boolean {
 @Composable
 internal fun AlertStrip(alert: AlertNotice, modifier: Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatusStrip(StatusLine(alert.message, Tone.WARNING, gazeOn = null), 0f, alert.onFix, Modifier.weight(1f).fillMaxHeight())
+        StatusStrip(StatusLine(alert.message, Tone.WARNING, gazeOn = false, aboutGaze = false), 0f, alert.onFix, Modifier.weight(1f).fillMaxHeight())
         BarButton("Fechar", alert.onDismiss, Modifier.width(64.dp).fillMaxHeight(), Tone.WARNING, "Fechar o aviso")
     }
 }
