@@ -38,10 +38,11 @@ import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
  * Região de um dos lados da tela. Com vários itens mostra cada um como alvo de toque próprio; o resto do cartão escolhe o
  * grupo ([onSelect]). Sem itens, ou com um só que já dá nome à região, o cartão inteiro é um alvo.
  *
+ * Palavra longa ganha hífen quando os itens só cabem assim.
+ *
  * @param title vazio com vários itens = grupo sem nome: só a seta, e o espaço vai para os itens.
  * @param wide cartão baixo e largo: o título fica ao lado dos itens, não acima.
- * @param dense teclado: sem título (os itens já dizem o que é), letras com [MIN_KEY], palavra longa com hífen e, no cartão
- *   estreito, a seta em cima do nome.
+ * @param dense teclado: sem título (os itens já dizem o que é), letras com [MIN_KEY] e, no cartão estreito, a seta em cima do nome.
  */
 @Composable
 fun RegionCard(
@@ -136,8 +137,9 @@ private fun ItemGrid(items: List<RegionItem>, tone: Tone, onItem: (String) -> Un
             }
             val whole = items.map { it.label }
             val first = fitting(whole)
-            val broken = if (dense && !first.fits) whole.map { breakLongWords(it, LONGEST_PIECE) } else whole
-            if (broken == whole) whole to first else broken to fitting(broken)
+            val broken = if (first.fits) whole else whole.map { breakLongWords(it, LONGEST_PIECE) }
+            val second = if (broken == whole) first else fitting(broken)
+            if (dense || second.fits) broken to second else whole to first
         }
         val column = if (fit.fits) Modifier.fillMaxSize() else Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
         Column(column, verticalArrangement = Arrangement.spacedBy(GAP)) {

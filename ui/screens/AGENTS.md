@@ -15,13 +15,13 @@ dentro de `ComunicadorTheme`.
 | `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
 | `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app` |
 | `PaceScreen` + `Pace` | ritmo do cuidador e lugar do sim e não; os três prontos partem do padrão de `AppSettings` |
-| `PhraseEditorScreen` | editor de frases de quem cuida: lista e formulário, como vêm em `PhraseEditorUi`. Com o teclado do Android aberto, a campainha fica à vista |
+| `PhraseEditorScreen` | editor de frases de quem cuida: lista e formulário, como vêm em `PhraseEditorUi`. Com o teclado do Android aberto, a campainha fica à vista. "Mudaram de lugar" e "não conseguiu guardar" ficam embaixo, fora do que rola |
 
-O único estado guardado aqui: se o aviso inteiro está à mostra, o texto digitado no editor (em `ComunicadorScreen`, para girar não o perder) e a confirmação de "Esquecer palavras aprendidas" (Ritmo).
+O único estado guardado aqui: se o aviso inteiro está à mostra (nunca por cima do formulário), o texto digitado no editor (em `ComunicadorScreen`, para girar não o perder) e a confirmação de "Esquecer palavras aprendidas" (Ritmo).
 
 ## Regras
 - Depende só de `:core` e `:ui:designsystem`. Nada de regra de seleção, voz ou disco aqui: isso é de `:interaction` e `:app`.
-- Código em `commonMain`, sem `android.*`. As telas não se conhecem: quem troca de tela é `AppUiState.screen`.
+- Código em `commonMain`, sem `android.*`. Exceção: `KeyboardThatDoesNotLearn`, em `androidMain`. As telas não se conhecem: quem troca de tela é `AppUiState.screen`.
 - Letra que não cabe diminui ou rola, nunca corta: `LayoutTest` confere em retrato e paisagem de 6", fonte 1,3× e 2×. Tela nova entra nele.
 - Tela que pode não caber usa `verticalScrollWithBar` (a barra diz que há mais embaixo); o aviso não rola.
 - Nada muda de lugar quando o rosto some, a fala começa ou o gesto da campainha aparece: é para lá que a pessoa está olhando.

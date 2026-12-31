@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -72,14 +73,16 @@ fun ComunicadorScreen(
         noticeOpen = false
         onAction(action)
     }
-    val toggleNotice = { noticeOpen = !noticeOpen }
+    // Por cima do formulário o aviso o esconderia, e o Voltar do Android descartaria calado o que foi digitado: ali a faixa não abre.
+    val writing = state.editor?.form != null
+    val toggleNotice = { noticeOpen = !noticeOpen && !writing }
 
     // O teclado precisa da altura toda: ali o destaque não aumenta faixa nenhuma, toma o lugar de outra e ganha fundo.
     val typing = state.screen == AppScreen.KEYBOARD && !noticeOpen
     // A faixa de estado só diria que está tudo bem.
     val calm = state.gaze == GazeAvailability.Available && state.bellHold == null
     val highlighted = state.highlightText != null
-    // Aqui, e não na tela do editor: girar o celular ou abrir o aviso a desmonta, e o que foi digitado se perderia.
+    // Aqui, e não na tela do editor: girar o celular a desmonta, e o que foi digitado se perderia.
     val formText = rememberFormText(state.editor?.form)
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
@@ -102,7 +105,7 @@ fun ComunicadorScreen(
                         modifier = Modifier.fillMaxWidth().height(if (!highlighted || typing) 48.dp else 72.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        NoticeStrip(toggleNotice)
+                        NoticeStrip(!writing, toggleNotice)
                         if (!typing || !highlighted || !calm) Status(state, position, act, Modifier.weight(1f).fillMaxHeight())
                         val wide = if (typing && !calm) 0.7f else 1.4f
                         Highlight(state.highlightText, Modifier.weight(wide).fillMaxHeight(), card = typing)
@@ -121,7 +124,7 @@ fun ComunicadorScreen(
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NoticeStrip(toggleNotice)
+                    NoticeStrip(!writing, toggleNotice)
                     val instead = typing && highlighted && !calm // a faixa de baixo está ocupada; o escrito está no meio
                     if (instead) Highlight(state.highlightText, Modifier.weight(1f).fillMaxHeight(), card = true)
                     PathAndStop(state, act, pathModifier = Modifier.weight(1f).fillMaxHeight(), showDraft = !instead)
@@ -183,10 +186,11 @@ private fun Content(
 
 private val CENTER_CHECK = GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK)
 
-/** Faixa curta, sempre à mostra; o toque abre e fecha o aviso inteiro. */
+/** Faixa curta, sempre à mostra; o toque abre e fecha o aviso inteiro, menos com o formulário do editor aberto. */
 @Composable
-private fun NoticeStrip(onClick: () -> Unit) {
-    BarButton("Versão de teste", onClick, Modifier.width(100.dp).fillMaxHeight(), description = "Versão de teste. Ler o aviso")
+private fun NoticeStrip(enabled: Boolean, onClick: () -> Unit) {
+    val place = Modifier.width(100.dp).fillMaxHeight().semantics { if (!enabled) disabled() }
+    BarButton("Versão de teste", onClick, place, description = "Versão de teste. Ler o aviso")
 }
 
 /**

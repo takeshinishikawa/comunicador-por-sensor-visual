@@ -44,6 +44,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.PhraseEditorUi
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseForm
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
+import io.github.takeshinishikawa.comunicador.ui.designsystem.FitText
 import io.github.takeshinishikawa.comunicador.ui.designsystem.OUTLINE
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 
@@ -64,20 +65,29 @@ internal fun rememberFormText(form: PhraseForm?): FormText {
 @Composable
 internal fun PhraseEditorContent(editor: PhraseEditorUi, text: FormText, onAction: (UiAction) -> Unit, modifier: Modifier) {
     val form = editor.form
-    key(editor.title, form?.id, form == null) { // outra lista ou formulário começa do alto
-        Column(modifier.verticalScrollWithBar().padding(8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            when {
-                editor.storage == PhraseStorage.READING -> {
-                    Title("Editar frases")
-                    Note("Lendo as frases guardadas no celular. Espere um pouco.")
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        key(editor.title, form?.id, form == null) { // outra lista ou formulário começa do alto
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScrollWithBar().padding(8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when {
+                    editor.storage == PhraseStorage.READING -> {
+                        Title("Editar frases")
+                        Note("Lendo as frases guardadas no celular. Espere um pouco.")
+                    }
+                    editor.storage == PhraseStorage.UNREADABLE -> {
+                        Title("Editar frases")
+                        Note("Não consegui ler as frases guardadas no celular. Por isso não dá para editar agora. Feche o app e abra de novo.", Tone.WARNING)
+                    }
+                    form != null -> KeyboardThatDoesNotLearn { Form(form, text, onAction) }
+                    else -> PhraseList(editor, onAction)
                 }
-                editor.storage == PhraseStorage.UNREADABLE -> {
-                    Title("Editar frases")
-                    Note("Não consegui ler as frases guardadas no celular. Por isso não dá para editar agora. Feche o app e abra de novo.", Tone.WARNING)
-                }
-                form != null -> Form(form, text, onAction)
-                else -> PhraseList(editor, onAction)
             }
+        }
+        // Fora do que rola, para quem tocou lá embaixo ver; e embaixo, para a lista não sair de baixo do dedo.
+        if (form == null) {
+            if (editor.storage == PhraseStorage.UNSAVED) {
+                Warning("O celular não conseguiu guardar a mudança. Ela vale só até fechar o app. Veja se falta espaço no celular.")
+            }
+            if (editor.moved.isNotEmpty()) Warning("Mudaram de lugar: ${editor.moved.joinToString()}. Mostre à pessoa.")
         }
     }
 }
@@ -85,11 +95,7 @@ internal fun PhraseEditorContent(editor: PhraseEditorUi, text: FormText, onActio
 @Composable
 private fun PhraseList(editor: PhraseEditorUi, onAction: (UiAction) -> Unit) {
     Title(editor.title.ifEmpty { "Editar frases" })
-    if (editor.storage == PhraseStorage.UNSAVED) {
-        Note("O celular não conseguiu guardar a mudança. Ela vale só até fechar o app. Veja se falta espaço no celular.", Tone.WARNING)
-    }
     editor.saved?.let { Note("Pronto: \"$it\" está na lista.", Tone.YES) }
-    if (editor.moved.isNotEmpty()) Note("Mudaram de lugar: ${editor.moved.joinToString()}. Mostre à pessoa.", Tone.WARNING)
     when {
         editor.canAdd -> BarButton("Nova frase", { onAction(UiAction.NewPhrase) }, FULL, Tone.REGION)
         editor.isFull -> Note("Esta lista está cheia: cabem ${PhraseNode.MAX_CHILDREN}, contando as ocultas. Para trocar uma frase, toque em Editar nela.")
@@ -176,6 +182,13 @@ private fun Field(name: String, text: MutableState<String>, action: ImeAction, m
             },
         )
     }
+}
+
+/** Faixa de altura fixa: a letra diminui para caber, e a lista não some deitada com a fonte grande. */
+@Composable
+private fun Warning(text: String) {
+    val place = Modifier.fillMaxWidth().height(64.dp).background(Color(Tone.WARNING.background), SHAPE).padding(horizontal = 8.dp, vertical = 4.dp)
+    FitText(text, Tone.WARNING, place.semantics { liveRegion = LiveRegionMode.Polite }, maxSp = 18)
 }
 
 @Composable
