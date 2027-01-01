@@ -23,10 +23,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import io.github.takeshinishikawa.comunicador.core.model.AccessMode
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.BellPhase
 import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.model.PhraseText
@@ -38,6 +40,8 @@ import io.github.takeshinishikawa.comunicador.core.ui.BellHold
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.Draft
 import io.github.takeshinishikawa.comunicador.core.ui.FaceMark
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopySummary
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopyUi
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseEditorItem
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseEditorUi
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseForm
@@ -85,13 +89,14 @@ class LayoutTest : UiHostTest() {
         notice: Boolean = false,
         sizes: List<DpSize> = listOf(PORTRAIT, LANDSCAPE),
         pin: ScreenPin? = null,
+        copy: PhraseFile? = null,
         check: ComposeUiTest.() -> List<String>,
     ) = runComposeUiTest {
         var phone by mutableStateOf(PORTRAIT)
         var scale by mutableStateOf(1f)
         var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
         val problems = mutableListOf<String>()
-        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", pin = pin) } }
+        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", pin = pin, copy = copy) } }
         if (!notice) onNodeWithText("Entendi").performClick()
         for (size in sizes) for (fontScale in scales) for ((name, case) in cases) {
             phone = size
@@ -417,6 +422,34 @@ class LayoutTest : UiHostTest() {
         scales = listOf(1f, 1.3f, 2f),
         pin = ScreenPin(pinned) {},
     ) { readingProblems(scrolls = true) }
+
+    private fun paceIsWholeWith(copy: PhraseCopyUi) = forEachCase(
+        mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),
+        scales = listOf(1f, 1.3f, 2f),
+        copy = PhraseFile(copy, {}, {}, {}, {}),
+    ) { readingProblems(scrolls = true) }
+
+    @Test
+    fun paceIsWholeWithTheCopyOfThePhrases() = paceIsWholeWith(PhraseCopyUi())
+
+    @Test
+    fun paceIsWholeWithTheLongestAnswerAboutTheCopy() = paceIsWholeWith(
+        PhraseCopyUi(
+            message = "As frases e os ajustes do arquivo estão no app, mas o celular não conseguiu guardar: valem só até fechar o app. Veja se falta espaço no celular.",
+            failed = true,
+        ),
+    )
+
+    /** O resumo com tudo mudando de uma vez. */
+    @Test
+    fun paceIsWholeWithTheSummaryOfTheCopy() = paceIsWholeWith(
+        PhraseCopyUi(
+            summary = PhraseCopySummary(
+                "2027-01-01", 123, 45, samePhrases = false,
+                AppSettings(4_000, DirectionMode.TWO_HORIZONTAL, AccessMode.TOUCH_ONLY, YesNoMapping.RIGHT_YES, 1.5f, 0.7f, 4_000, 30),
+            ),
+        ),
+    )
 
     private fun line(label: String, spoken: String?, hidden: Boolean = false, fixed: Boolean = false, moves: Boolean = true) = PhraseEditorItem(
         label, label, spoken, hidden, isGroup = spoken == null, canEdit = spoken != null && !fixed, canHide = !hidden && !fixed, canMoveUp = moves, canMoveDown = moves,

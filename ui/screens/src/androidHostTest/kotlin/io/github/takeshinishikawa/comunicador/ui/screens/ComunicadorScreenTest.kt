@@ -39,6 +39,8 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.BellHold
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.Draft
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopySummary
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopyUi
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseEditorItem
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseEditorUi
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseForm
@@ -574,6 +576,41 @@ class ComunicadorScreenTest : UiHostTest() {
         onNodeWithText("O app está fixado.").performScrollTo().assertIsDisplayed()
         onNodeWithText("Soltar o app").performScrollTo().performClick()
         assertEquals(listOf(true, false), asked)
+    }
+
+    /** Cada resposta aparece sozinha, mesmo com a cópia lá embaixo no Ritmo, e a campainha segue à vista. */
+    @Test
+    fun theCopySaysWhatHappenedWithoutAnyoneHavingToScroll() = runComposeUiTest {
+        val asked = mutableListOf<String>()
+        var copy by mutableStateOf(PhraseCopyUi())
+        fun file(ui: PhraseCopyUi) = PhraseFile(ui, { asked += "salvar" }, { asked += "restaurar" }, { asked += "confirmar" }, { asked += "desistir" })
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", copy = file(copy)) } }
+        onNodeWithText("Entendi").performClick()
+        fun gone(text: String) = assertTrue(onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty(), text)
+        copy = PhraseCopyUi(busy = "Lendo o arquivo…")
+        onNodeWithText("Lendo o arquivo…").assertIsDisplayed()
+        gone("Salvar em arquivo")
+        gone("Restaurar de um arquivo")
+        copy = PhraseCopyUi(message = "Não consegui ler o arquivo. Nada mudou.", failed = true)
+        onNodeWithText("Não consegui ler o arquivo. Nada mudou.").assertIsDisplayed()
+        onNodeWithText("sem senha", substring = true).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Salvar em arquivo").performScrollTo().performClick()
+        onNodeWithText("Restaurar de um arquivo").performScrollTo().performClick()
+        copy = PhraseCopyUi(summary = PhraseCopySummary("2026-12-31", 5, 2, samePhrases = false, AppSettings(yesNo = YesNoMapping.DOWN_YES, dwellMillis = 1_500)))
+        onNodeWithText("Cópia de 31/12/2026. Nada mudou ainda.").assertIsDisplayed()
+        onNodeWithText("Atenção: o lugar do Sim e do Não muda.", substring = true).assertIsDisplayed()
+        onNodeWithText("5 no arquivo, 2 hoje no app", substring = true).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Não junta.", substring = true).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Tempo olhando para escolher: de 1,0 s para 1,5 s.").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Não restaurar").performScrollTo().performClick()
+        onNodeWithText("Restaurar agora").performScrollTo().performClick()
+        onNodeWithText("Campainha").assertIsDisplayed()
+        assertEquals(listOf("salvar", "restaurar", "desistir", "confirmar"), asked)
+        copy = PhraseCopyUi(summary = PhraseCopySummary("2026-12-31", 0, 0, samePhrases = true, AppSettings()))
+        onNodeWithText("As frases são as mesmas de hoje.").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Os ajustes são os mesmos de hoje.").performScrollTo().assertIsDisplayed()
+        gone("Atenção")
+        gone("Não junta")
     }
 
     @Test
