@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -78,7 +79,8 @@ class MainActivity : ComponentActivity() {
      * Numa falha nativa, o Android 8 e o 11 às vezes encerram a vigia junto, e esta tela volta sozinha: a falha seguinte fecharia o app.
      * Encerrada no `onCreate`, ela não desenha, não chega ao `onStart` e não toca no [AppGraph]: para ele, só a próxima existe.
      *
-     * O caminho com o app fixado na tela é outro: veja [GuardActivity.restore].
+     * O caminho com o app fixado na tela é outro: veja [GuardActivity.restore]. Antes do Android 11 não há esse caminho: ele não deixa a única
+     * tela fixada se encerrar nem com a vigia por cima, e sobraria uma tela em branco. Ali ela segue sem vigia: uma nova falha fecha o app.
      *
      * @return se esta tela deu a vez à vigia.
      */
@@ -86,8 +88,10 @@ class MainActivity : ComponentActivity() {
         val app = application as ComunicadorApp
         if (!isTaskRoot || app.guardRestored) return false
         app.guardRestored = true
+        val pinned = isPinned()
+        if (pinned && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         // Sem estado, quem a abriu foi a vigia, que já contou; com estado, foi o Android, e a queda ainda não está na conta.
-        startActivity(GuardActivity.restore(this, counted = savedInstanceState == null, pinned = isPinned()))
+        startActivity(GuardActivity.restore(this, counted = savedInstanceState == null, pinned = pinned))
         finish()
         return true
     }

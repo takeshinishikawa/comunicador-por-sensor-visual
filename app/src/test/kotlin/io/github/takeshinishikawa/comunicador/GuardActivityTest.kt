@@ -75,9 +75,9 @@ class GuardActivityTest {
     fun aGuardPutBackDoesNotCountTheSameFallTwice() {
         repeat(6) {
             assertEquals(MainActivity::class.java.name, screen().fall(), "abertura $it")
-            assertEquals(MainActivity::class.java.name, screen(intent = GuardActivity.restore(application, counted = true)).fall(), "refeita $it")
+            assertEquals(MainActivity::class.java.name, screen(intent = GuardActivity.restore(application, counted = true, pinned = false)).fall(), "refeita $it")
         }
-        val last = screen(intent = GuardActivity.restore(application, counted = true))
+        val last = screen(intent = GuardActivity.restore(application, counted = true, pinned = false))
         assertEquals(MainActivity::class.java.name, last.fall())
         assertNull(last.fall(), "só a primeira abertura da refeita já estava na conta")
     }
@@ -85,7 +85,7 @@ class GuardActivityTest {
     /** O Android trouxe a principal de volta sem passar pela vigia: a queda entra na conta ao refazê-la, senão o ciclo não teria fim. */
     @Test
     fun aGuardPutBackCountsTheFallNobodyCounted() {
-        repeat(6) { assertEquals(MainActivity::class.java.name, screen(intent = GuardActivity.restore(application, counted = false)).fall(), "$it") }
-        assertNull(screen(intent = GuardActivity.restore(application, counted = false)).fall())
+        repeat(6) { assertEquals(MainActivity::class.java.name, screen(intent = GuardActivity.restore(application, counted = false, pinned = false)).fall(), "$it") }
+        assertNull(screen(intent = GuardActivity.restore(application, counted = false, pinned = false)).fall())
     }
 }

@@ -26,7 +26,7 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - **`wiring/` não usa `android.*`**: o caminho inteiro, da câmera à voz, roda em teste comum. O que é do Android fica fora dela, fino.
 - **A `MainActivity` nunca se encerra** (`finish`), a não ser para refazer a vigia: ela, embaixo, abriria outra. Voltar do Android manda para trás.
 - **Fixar o app na tela** só pelo toque no Ritmo, nunca sozinho, nem depois de uma queda: o pedido de confirmação cobre a tela, e o olhar não o responde. Fixado, o Android
-  recusa `CLEAR_TASK` e encerrar a única tela da tarefa: `GuardActivity.restore` põe a vigia na mesma tarefa.
+  recusa `CLEAR_TASK` e encerrar a única tela da tarefa: `GuardActivity.restore` põe a vigia na mesma tarefa. Antes do Android 11 nem isso vale: a principal segue sem vigia.
 - **Modo seguro** (3 falhas à vista em 5 min, `FailureHistory` de `:safety`): o `TrackingController` não recebe a permissão, então a câmera nunca é aberta; `SAFE_MODE` ganha de todo outro estado.
   Sai pelo toque na faixa (`LeaveSafeMode`, que zera a conta) ou sozinho, só quando a tela é criada de novo com menos de 3 falhas nos últimos 5 min; voltar à frente não basta (o Voltar do Android só manda para trás).
 - "Forçar erro" e "Forçar queda", no fim do Ritmo, só com `BuildConfig.DEBUG`.
