@@ -163,6 +163,17 @@ pedida/recebida, fps/p50/p95 e ficha do aparelho. Não há CSV nesta versão.
 **A meta (≤ 1 falso por 10 min) só fica verde com ≥ 30 min efetivos somados**; antes disso aparece "AMOSTRA INSUFICIENTE"
 (amarelo); vermelho se ≥ 30 min e acima da meta. Não feche o app entre as sessões: o acumulado se perde.
 
+## Piscadas rápidas (Teste de piscada → Piscadas rápidas, TK-243)
+1. Apoie o celular ao lado da TV ou logo abaixo dela, com o rosto na câmera, e calibre nessa posição.
+2. **Teste guiado (3 min):** a voz pede 12 vezes três ou quatro piscadas; depois pede para conversar em voz alta e para olhar a TV.
+   Não pisque de propósito nessas duas partes. No fim, fotografe a tela.
+3. **Só se uma regra passou:** **Contagem vendo TV (30 min)**. Assista à TV normalmente, sem piscar de propósito. Dá para encerrar, ver o
+   parcial e continuar depois, sem fechar o Lab nem mudar a posição, o modo ou a resolução.
+
+**PASSA** = 5 de 6 pedidos e nenhum falso. **NÃO VALE** = interrompido ou rosto visto em menos de 80% do tempo. Passar no teste de 3
+minutos não prova a meta (até 1 falso por 10 min): só os 30 minutos sem falso provam; de 1 a 3, está na meta, sem prova; 4 ou mais, reprova.
+Girar, sair do Lab ou apagar a tela encerra. Uma pessoa saudável não representa quem tem ELA ou olho seco.
+
 ## Benchmark de configurações (botão Benchmark, TK-039)
 Celular no suporte, rosto a 40–50 cm, mesma luz do uso; anote se está no carregador. Escolha medir **10/20/30 s** (padrão 20)
 e não mexa no celular até o fim. São 5 configurações em **ordem aleatória** (semente na tela e no CSV); cada uma abre a câmera
