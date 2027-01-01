@@ -51,7 +51,8 @@ data class DeviceAlert(val kind: AlertKind, val text: String, val canRaiseVolume
  * - **app reaberto**: recomeça o que segue acontecendo, sem nova fala, e esquece o resto.
  *
  * Sem som ([AlertKind.SILENT_BELL] e [AlertKind.SILENT_VOICE]): o mesmo ciclo, mas recomeçam a cada volta e ficam por cima até corrigir ou
- * fechar. Com as duas, a faixa é uma só, e fechar fecha as duas. A "fala" da voz sem som é um som curto no canal de alarme, que espera
+ * fechar. Com as duas, a faixa é uma só; fechar fecha o que ela dizia, as duas ou uma. O
+ * silêncio total conta como volta para a voz: quando acaba, ela reaparece e chama. A "fala" da voz sem som é um som curto no canal de alarme, que espera
  * enquanto ele também estiver mudo; a campainha sem som não chama ninguém.
  */
 class DeviceAlertRules {
@@ -130,8 +131,9 @@ class DeviceAlertRules {
         sawPlugged = false
     }
 
+    /** Fecha só o que a faixa dizia: aviso que ninguém leu continua valendo. */
     fun dismiss(kind: AlertKind) {
-        for (one in if (kind in SILENT) SILENT else setOf(kind)) seen[one]?.takeIf { it.active }?.apply {
+        for (one in if (namesBoth(kind)) SILENT else setOf(kind)) seen[one]?.takeIf { it.active }?.apply {
             closed = true
             returned = false
         }
@@ -186,13 +188,17 @@ class DeviceAlertRules {
         val text = when {
             silent && known.totalSilence == true -> "Campainha sem som. Desligue o Não Perturbe do celular."
             silent && kind in raiseFailed -> "Ainda sem som. Desligue o Não Perturbe ou aumente ${if (kind == AlertKind.SILENT_BELL) "o alarme" else "a mídia"} nos ajustes."
-            silent && known.alarmMuted == true && known.voiceMuted == true -> "Campainha e voz sem som. Toque aqui para aumentar o volume."
+            namesBoth(kind) -> "Campainha e voz sem som. Toque aqui para aumentar o volume."
             else -> kind.text
         }
         return DeviceAlert(kind, text, canRaiseVolume = silent && known.totalSilence != true, onTop = silent || kind in fresh)
     }
 
     private fun bellIsSilent() = known.alarmMuted == true || known.totalSilence == true
+
+    /** A faixa de [kind] fala da campainha e da voz juntas. */
+    private fun namesBoth(kind: AlertKind) = kind in SILENT && known.totalSilence != true && kind !in raiseFailed &&
+        known.alarmMuted == true && known.voiceMuted == true
 
     /** Sem os fechados e sem "bateria baixa" quando já está quase no fim. */
     private fun current(): Map<AlertKind, Alert> =

@@ -123,6 +123,26 @@ class DeviceAlertsWiringTest {
     }
 
     @Test
+    fun closingAStripThatOnlyNamedTheBellDoesNotCloseTheSilentVoice() = appTest {
+        open()
+        device.obeys = false
+        device.reading = device.reading.copy(alarmMuted = true)
+        pass(5_000)
+        app.alerts.raiseVolume()
+        pass(20)
+        device.reading = device.reading.copy(voiceMuted = true)
+        pass(5_000)
+        assertTrue(alert!!.text.contains("aumente o alarme"), alert?.text)
+        app.alerts.dismiss(SILENT_BELL)
+        pass(5_000)
+        assertEquals(SILENT_VOICE, alert?.kind)
+        device.reading = device.reading.copy(alarmMuted = false)
+        pass(5_000)
+        assertEquals(SILENT_VOICE, alert?.kind)
+        assertEquals(1, voice.alarmCalls.size)
+    }
+
+    @Test
     fun withBothSilentThereIsOneStripNoCallAndClosingClosesBoth() = appTest {
         device.reading = device.reading.copy(alarmMuted = true, voiceMuted = true)
         open()
