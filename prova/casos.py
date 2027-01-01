@@ -19,7 +19,7 @@ def pid(guard=False):
 
 def top():
     m = re.search(r"(?:topResumedActivity|mResumedActivity|ResumedActivity)\S*\s*ActivityRecord\{\S+ \S+ (\S+)", sh("dumpsys activity activities"))
-    return m.group(1).replace(P + "/", "") if m else "?"
+    return m.group(1).rstrip("}").replace(P + "/", "") if m else "?"
 
 def err():
     return sorted(set(re.findall(r"Window\{\S+ \S+ ((?:Application Error|Application Not Responding)[^}]*)\}", sh("dumpsys window windows"))))
@@ -174,15 +174,15 @@ def escreve(letras="cas"):
     return t
 
 def texto_depois():
-    entra(); toca("Escrever"); time.sleep(1)
-    t = tela()
+    entra(); t = tela()
+    if not texto_escrito(t): toca("Escrever"); time.sleep(1); t = tela()
     return texto_escrito(t), t
 
 # ---- casos ----
 def a():
     abre_limpo()
     l = log(); i = next((ts(x) for x in l if "START" in x and "GuardActivity" in x), 0); d = next((ts(x) for x in l if "Displayed" in x and "MainActivity" in x), 0)
-    h = set(re.findall(r"Hist\s+#\d+: ActivityRecord\{\S+ \S+ " + re.escape(P) + r"/\.(\w+) (t\d+)", sh("dumpsys activity activities")))
+    h = set(re.findall(r"Hist\s+#\d+: ActivityRecord\{\S+ \S+ " + re.escape(P) + r"/\.(\w+)\}? (t\d+)", sh("dumpsys activity activities")))
     for x in [x for x in log(True) if "START" in x and "Activity" in x][-2:]: print("   " + x[:260])
     tarefas = {x[1] for x in h}
     prova("a", {x[0] for x in h} == {"GuardActivity", "MainActivity"} and len(tarefas) == 1, "aberta em %.2f s (1ª vez, dados limpos); %s" % (d - i, sorted(h)))
@@ -356,13 +356,20 @@ def vig():
     return [x for x in sh("run-as %s cat no_backup/vigia" % P).strip().rstrip("#").split(";")[-1].split(",") if x.strip().isdigit()]
 
 def guardas(l): return sum(1 for x in l if "START" in x and "GuardActivity" in x and "LAUNCHER" not in x)
-def tarefas_do_app(): return len(set(re.findall(r"Hist\s+#\d+: ActivityRecord\{\S+ \S+ " + re.escape(P) + r"/\.\w+ (t\d+)", sh("dumpsys activity activities"))))
+def tarefas_do_app(): return len(set(re.findall(r"Hist\s+#\d+: ActivityRecord\{\S+ \S+ " + re.escape(P) + r"/\.\w+\}? (t\d+)", sh("dumpsys activity activities"))))
 def apaga(x): return sh("run-as %s rm -f %s" % (P, " ".join("no_backup/" + y for y in x)))
+
+def segunda(velho, novo):
+    """A prova de quem encerrou o processo que já tinha voltado."""
+    print("   SEGUNDA MORTE: %s -> %s -> %s" % (velho, novo, pid()))
+    rx = re.compile(r"MARCA|Killing|has died|Fatal|am_(kill|crash|proc_died|proc_start|low)|Start proc|Force finish|crashed|lowmemory|\bDEBUG\b.*(pid|signal|Abort)|START|AndroidRuntime|" + r"\b%s\b.*[EF] " % novo)
+    for x in [x for x in sh("logcat -d -v epoch -b main,system,crash,events").splitlines() if rx.search(x) and (P in x or novo in x or velho in x)][:45]: print("      " + x.strip()[:230])
+    print("      saídas: " + " || ".join(" ".join(x.split()) for x in re.findall(r"timestamp=[\s\S]*?(?=\n\s*(?:state|trace)=|\Z)", sh("dumpsys activity exit-info " + P))[:4])[:1400])
 
 def serie(blocos):
     """Falhas nativas uma a uma. Cada bloco: app aberto com a conta vazia e 4 quedas; `falhas` é apagado depois da 2ª. A conta da vigia também
     mora na memória dela, então só o bloco novo (processo novo) a zera. Nos blocos pares a janela de erro do sistema fica escondida."""
-    abre_limpo(); txt = escreve(); c = dict(quedas=0, voltou=0, fechou=0, sem_vigia=0, reposta=0, texto=0, texto_ok=0, conta_ok=0, falhas_ok=0, estavel=0); ts_ = []; tr = []; ruins = []
+    abre_limpo(); txt = escreve(); c = dict(quedas=0, voltou=0, fechou=0, sem_vigia=0, reposta=0, texto=0, texto_ok=0, conta_ok=0, falhas_ok=0, estavel=0, segunda_morte=0); ts_ = []; tr = []; ruins = []
     for b_ in range(blocos):
         sh("settings put global hide_error_dialogs %d" % (b_ % 2)); sh("am force-stop " + P); sh("input keyevent KEYCODE_HOME"); sh("settings put system font_scale 1.1"); time.sleep(1.5); sh("settings put system font_scale 1.0"); time.sleep(1.5); apaga(["falhas", "vigia"]); abre(); p = espera_principal()
         if not p: print("   bloco %d: não abriu; topo=%s" % (b_, top())); continue
@@ -380,10 +387,12 @@ def serie(blocos):
                 print("   %d.%d FECHOU antes=%s depois=%s topo=%s vigia %d->%d falhas=%d vigia encerrada=%s barrada=%s janela=%s reposta=%d" % (b_, q, pa, pd, top(), len(v0), len(v1), fl, fim, barr, e_, tr_))
                 if c["fechou"] <= 2: resumo(l, 12)
                 fecha_erro(); abre(); print("   pelo ícone: abriu=%s pilha=%s vigia=%d falhas=%d" % (bool(espera_principal()), pilha(), len(vig()), falhas(mark()))); break
-            p = novo; (tr if rep else ts_).append(seg)
+            velho = p; p = novo; (tr if rep else ts_).append(seg)
             dep = None
             if not e_: dep, _ = texto_depois(); c["texto"] += 1; c["texto_ok"] += dep == txt
-            time.sleep(4); l2 = log(); pf = pilha(); estavel = pid() == novo and sorted(x[:5] for x in pf) == ["Guard", "MainA"] and tarefas_do_app() == 1 and starts(l2) == 1 + tr_ and guardas(l2) == tr_ and tr_ <= 1
+            time.sleep(4); l2 = log(); pf = pilha(); estavel = pid() == novo and sorted(x[:5] for x in pf) == ["Guard", "MainA"] and tarefas_do_app() == 1 and guardas(l2) == tr_ and tr_ <= 1 and sum(1 for x in l2 if "Displayed" in x and "MainActivity" in x) == 1
+            if pid() != novo: c["segunda_morte"] += 1; segunda(velho, novo); p = pid() or espera_principal()
+            if c["quedas"] <= 2 and not rep: resumo([x for x in l2 if "START" in x or "Displayed" in x or "Force" in x or "died" in x or "Fatal" in x], 12)
             conta = len(v1) == len(v0) + 1 and len(vig()) == len(v1); fok = fl == esperado
             c["sem_vigia"] += "Guard" not in " ".join(pf); c["reposta"] += rep; c["conta_ok"] += conta; c["falhas_ok"] += fok; c["estavel"] += estavel
             if rep or fim or not (estavel and conta and fok) or (not e_ and dep != txt):
@@ -425,7 +434,7 @@ sh("settings put system accelerometer_rotation 0"); sh("locksettings set-disable
 print("##### API %d, tela %s, erros na largada: %s" % (API, sh("wm size").strip(), err()))
 so = os.environ.get("SO", "").split()
 for nome, fn in [("a", a), ("b-sinal", lambda: b("sinal")), ("b-botão", lambda: b("botão")), ("c", c), ("d", d), ("e-9", lambda: e(9)), ("e-11", lambda: e(11)), ("f", f), ("g", g),
-                 ("h-dedo", lambda: h("dedo")), ("h-comando", lambda: h("comando")), ("i", i), ("j-9", lambda: j(9)), ("j-11", lambda: j(11)), ("n-11", lambda: n(11, 12)), ("n-9", lambda: n(9, 4)), ("n-botão", lambda: n("botão", 5)), ("r", repoe), ("s", lambda: serie(10 if API <= 30 else 7)), ("mem", mem)]:
+                 ("h-dedo", lambda: h("dedo")), ("h-comando", lambda: h("comando")), ("i", i), ("j-9", lambda: j(9)), ("j-11", lambda: j(11)), ("n-11", lambda: n(11, 12)), ("n-9", lambda: n(9, 4)), ("n-botão", lambda: n("botão", 5)), ("r", repoe), ("s", lambda: serie({30: 12, 31: 14}.get(API, 7))), ("mem", mem)]:
     if so and nome not in so: continue
     t0 = time.time()
     try: fn()
