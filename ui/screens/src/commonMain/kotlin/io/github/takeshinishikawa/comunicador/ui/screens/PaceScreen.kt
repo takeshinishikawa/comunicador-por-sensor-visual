@@ -42,11 +42,15 @@ class TestMeasurement(
     val onReset: () -> Unit,
 )
 
+/** O app fixado na tela, para ninguém sair dele sem querer. [onChange] pede para fixar ou soltar; quem decide é o Android. */
+class ScreenPin(val pinned: Boolean, val onChange: (Boolean) -> Unit)
+
 /** Ritmo: tela do cuidador, só por toque. Cada mudança vale na hora. */
 @Composable
 internal fun PaceContent(
     settings: AppSettings,
     version: String,
+    pin: ScreenPin?,
     measurement: TestMeasurement?,
     onAction: (UiAction) -> Unit,
     modifier: Modifier,
@@ -81,7 +85,21 @@ internal fun PaceContent(
             value = rateLabel(settings.speechRate),
             less = "Voz mais devagar",
             more = "Voz mais rápida",
-            onStep = { update(settings.copy(speechRate = stepRate(settings.speechRate, it))) },
+            onStep = { update(settings.copy(speechRate = stepVoice(settings.speechRate, it, AppSettings.SPEECH_RATE))) },
+        )
+        Stepper(
+            title = "Tom da voz",
+            value = pitchLabel(settings.speechPitch),
+            less = "Voz mais grave",
+            more = "Voz mais aguda",
+            onStep = { update(settings.copy(speechPitch = stepVoice(settings.speechPitch, it, AppSettings.SPEECH_PITCH))) },
+        )
+        val normalVoice = settings.speechRate == 1f && settings.speechPitch == 1f
+        BarButton(
+            text = if (normalVoice) "Voz normal (escolhido)" else "Voltar à voz normal",
+            onClick = { if (!normalVoice) update(settings.copy(speechRate = 1f, speechPitch = 1f)) },
+            modifier = button.semantics { selected = normalVoice },
+            tone = if (normalVoice) Tone.YES else Tone.QUIET,
         )
         Title("Sim e não")
         YES_NO_OPTIONS.forEach { option ->
@@ -94,6 +112,7 @@ internal fun PaceContent(
             )
         }
         Text(yesNoLabel(settings.yesNo), style = MaterialTheme.typography.bodyLarge)
+        if (pin != null) Pinning(pin, button)
         ForgetWords(button) { onAction(UiAction.ForgetWords) }
         BarButton("Calibrar o olhar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
         Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)
@@ -113,6 +132,23 @@ internal fun PaceContent(
             Text("Trocar zera a medição. Não fica gravado: volta ao padrão ao reabrir o app.", style = MaterialTheme.typography.bodyLarge)
             measurement.failures.forEach { (label, fail) -> BarButton(label, fail, button, Tone.WARNING) }
         }
+    }
+}
+
+@Composable
+private fun Pinning(pin: ScreenPin, button: Modifier) {
+    Title("App na tela")
+    Text(
+        if (pin.pinned) "O app está fixado." else "Fixado, ninguém sai do comunicador sem querer. O Android pede para confirmar. Para usar o telefone, solte antes.",
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    BarButton(if (pin.pinned) "Soltar o app" else "Fixar o app na tela", { pin.onChange(!pin.pinned) }, button)
+    if (pin.pinned) {
+        Text(
+            "Para usar o telefone, solte o app antes; o celular pode pedir a senha. Se este botão não responder: segure Voltar e Recentes juntos ou, sem botões, deslize de baixo para cima e segure.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
 

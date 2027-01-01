@@ -26,17 +26,20 @@ class PaceTest {
     }
 
     @Test
-    fun speechRateCrossesTheWholeRangeWithoutDrift() {
-        var rate = AppSettings.SPEECH_RATE.start
-        var steps = 0
-        while (rate < AppSettings.SPEECH_RATE.endInclusive) {
-            rate = stepRate(rate, 1)
-            AppSettings(speechRate = rate) // fora da faixa lançaria
-            assertTrue(++steps <= 20, "não chegou ao fim: $rate")
+    fun theVoiceCrossesItsWholeRangesWithoutDrift() {
+        fun cross(range: ClosedFloatingPointRange<Float>, valid: (Float) -> AppSettings): List<Float> {
+            val seen = mutableListOf(range.start)
+            while (seen.last() < range.endInclusive) {
+                seen += stepVoice(seen.last(), 1, range)
+                valid(seen.last()) // fora da faixa lançaria
+                assertTrue(seen.size <= 20, "não chegou ao fim: $seen")
+            }
+            return seen
         }
-        assertEquals(20, steps)
-        assertEquals(1f, stepRate(1.1f, -1))
-        assertEquals(0.5f, stepRate(0.5f, -1))
+        assertEquals(listOf(0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f), cross(AppSettings.SPEECH_RATE) { AppSettings(speechRate = it) })
+        assertEquals(listOf(0.7f, 0.8f, 0.9f, 1f, 1.1f, 1.2f, 1.3f), cross(AppSettings.SPEECH_PITCH) { AppSettings(speechPitch = it) })
+        assertEquals(1f, stepVoice(1.1f, -1, AppSettings.SPEECH_RATE))
+        assertEquals(0.5f, stepVoice(0.5f, -1, AppSettings.SPEECH_RATE))
     }
 
     @Test
@@ -57,6 +60,10 @@ class PaceTest {
         assertEquals("4,0 s (máximo)", dwellLabel(4_000))
         assertEquals("normal", rateLabel(1f))
         assertEquals("1,3 ×", rateLabel(1.3f))
-        assertEquals("2,5 × (máximo)", rateLabel(2.5f))
+        assertEquals("1,5 × (máximo)", rateLabel(1.5f))
+        assertEquals(
+            listOf("normal", "mais aguda +2", "mais aguda +3 (máximo)", "mais grave −1", "mais grave −3 (mínimo)"),
+            listOf(1f, 1.2f, 1.3f, 0.9f, 0.7f).map(::pitchLabel),
+        )
     }
 }

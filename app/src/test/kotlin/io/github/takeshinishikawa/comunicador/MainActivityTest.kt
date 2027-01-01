@@ -1,11 +1,15 @@
 package io.github.takeshinishikawa.comunicador
 
 import android.Manifest
+import android.app.Activity
+import android.app.ActivityManager
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.Process
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -40,7 +44,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowActivity
 import org.robolectric.shadows.ShadowProcess
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.time.Duration
 import kotlin.test.AfterTest
@@ -289,6 +297,81 @@ class MainActivityTest {
         assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze, "à frente, e fora do modo seguro")
         assertEquals(2, mark.readText().split(',').size, "as duas falhas, uma vez cada")
         back.stop()
+    }
+
+    /** Fixado, o Android recusa `CLEAR_TASK` e encerrar a única tela: a vigia entra na mesma tarefa, e só então esta se encerra. */
+    @Test
+    fun aloneAndPinnedItPutsTheGuardInTheSameTask() {
+        application.guardRestored = false
+        val alone = Robolectric.buildActivity(MainActivity::class.java)
+        shadowOf(alone.get().activityManager).setLockTaskModeState(ActivityManager.LOCK_TASK_MODE_PINNED)
+        alone.create(Bundle())
+        val intent = assertNotNull(shadowOf(alone.get()).nextStartedActivity)
+        assertEquals(GuardActivity::class.java.name, intent.component?.className)
+        assertEquals(0, intent.flags and (Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        assertEquals(true, alone.get().isFinishing)
+    }
+
+    /** No Android 8 encerrar-se deixaria a tela em branco, e no 9 e no 10 não há prova: antes do 11, desenha sem vigia. */
+    @Test
+    fun aloneAndPinnedOnAnOldAndroidItStaysAndDraws() {
+        application.guardRestored = false
+        val sdk = Build.VERSION.SDK_INT
+        val alone = Robolectric.buildActivity(MainActivity::class.java)
+        shadowOf(alone.get().activityManager).setLockTaskModeState(ActivityManager.LOCK_TASK_MODE_PINNED)
+        try {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", Build.VERSION_CODES.Q)
+            alone.create(Bundle())
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+        }
+        assertEquals(null, shadowOf(alone.get()).nextStartedActivity)
+        assertEquals(false, alone.get().isFinishing)
+        assertEquals(1, alone.get().findViewById<ViewGroup>(android.R.id.content).childCount)
+    }
+
+    /** No Android simulado cada contexto tem o seu: vale o da tela. */
+    private val Activity.activityManager get() = getSystemService(ActivityManager::class.java)
+
+    /** Só o toque fixa e solta; o que muda por fora do app (o gesto do Android) aparece sozinho. */
+    @Test
+    fun theCaregiverPinsTheAppAndLetsItGoFromPace() = runAndroidComposeUiTest<MainActivity> {
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Ritmo").performClick()
+        val system = assertNotNull(activity).activityManager
+        fun isPinned() = system.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+        assertEquals(false, isPinned())
+        onNodeWithText("Fixar o app na tela").performScrollTo().performClick()
+        assertEquals(true, isPinned())
+        onNodeWithText("O app está fixado.").performScrollTo().assertIsDisplayed()
+        shadowOf(system).setLockTaskModeState(ActivityManager.LOCK_TASK_MODE_NONE)
+        mainClock.advanceTimeBy(1_000)
+        onNodeWithText("Fixar o app na tela").performScrollTo().assertIsDisplayed()
+        shadowOf(system).setLockTaskModeState(ActivityManager.LOCK_TASK_MODE_PINNED)
+        mainClock.advanceTimeBy(1_000)
+        onNodeWithText("Soltar o app").performScrollTo().performClick()
+        assertEquals(false, isPinned())
+        onNodeWithText("Fixar o app na tela").performScrollTo().assertIsDisplayed()
+    }
+
+    /** O Android que recusa fixar. */
+    @Implements(Activity::class)
+    class RefusesToPin : ShadowActivity() {
+        @Implementation
+        override fun startLockTask(): Unit = throw IllegalStateException()
+    }
+
+    @Test
+    @Config(shadows = [RefusesToPin::class])
+    fun anAndroidThatRefusesToPinTakesNothingDown() = runAndroidComposeUiTest<MainActivity> {
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Fixar o app na tela").performScrollTo().performClick()
+        onNodeWithText("Fixar o app na tela").assertIsDisplayed()
+        onNodeWithText("Voltar às frases").performClick()
+        onNodeWithText("Dor").assertIsDisplayed()
     }
 
     /** O mesmo com o processo ainda vivo e a campainha tocando: as peças seguem as mesmas, e ela não para. */

@@ -97,13 +97,14 @@ class AppContractsTest {
         assertEquals(DirectionMode.THREE, d.directionMode)
         assertEquals(AccessMode.GAZE, d.accessMode)
         assertEquals(YesNoMapping.UP_YES, d.yesNo)
-        assertEquals(1f, d.speechRate)
+        assertEquals(1f to 1f, d.speechRate to d.speechPitch)
         assertEquals(1_000L, d.bellHoldMillis)
         assertEquals(10, d.bellCapMinutes)
-        AppSettings(dwellMillis = 400, speechRate = 0.5f, bellHoldMillis = 1_000, bellCapMinutes = 1)
-        AppSettings(dwellMillis = 4_000, speechRate = 2.5f, bellHoldMillis = 4_000, bellCapMinutes = 30)
+        AppSettings(dwellMillis = 400, speechRate = 0.5f, speechPitch = 0.7f, bellHoldMillis = 1_000, bellCapMinutes = 1)
+        AppSettings(dwellMillis = 4_000, speechRate = 1.5f, speechPitch = 1.3f, bellHoldMillis = 4_000, bellCapMinutes = 30)
         listOf(399L, 4_001L).forEach { fails { AppSettings(dwellMillis = it) } }
-        listOf(0.49f, 2.51f, Float.NaN).forEach { fails { AppSettings(speechRate = it) } }
+        listOf(0.49f, 1.51f, Float.NaN).forEach { fails { AppSettings(speechRate = it) } }
+        listOf(0.69f, 1.31f, Float.NaN).forEach { fails { AppSettings(speechPitch = it) } }
         listOf(999L, 4_001L).forEach { fails { AppSettings(bellHoldMillis = it) } }
         listOf(0, 31).forEach { fails { AppSettings(bellCapMinutes = it) } }
     }

@@ -4,7 +4,7 @@ import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import kotlin.math.roundToInt
 
-/** Ritmo pronto: só o tempo de olhar para escolher; a velocidade da voz é escolha à parte. */
+/** Ritmo pronto: só o tempo de olhar para escolher; a voz é escolha à parte. */
 internal data class PacePreset(val name: String, val dwellMillis: Long)
 
 /** O Rápido é o padrão do app: se o padrão mudar pela medida no aparelho, os três acompanham. */
@@ -41,9 +41,9 @@ internal fun stepDwell(millis: Long, steps: Int): Long {
     return ((base + steps) * DWELL_STEP).coerceIn(AppSettings.DWELL_MILLIS)
 }
 
-/** Idem para a velocidade da voz, de 0,1 em 0,1. */
-internal fun stepRate(rate: Float, steps: Int): Float =
-    (((rate * 10).roundToInt() + steps) / 10f).coerceIn(AppSettings.SPEECH_RATE)
+/** Idem para a velocidade e o tom da voz, de 0,1 em 0,1. */
+internal fun stepVoice(value: Float, steps: Int, range: ClosedFloatingPointRange<Float>): Float =
+    (((value * 10).roundToInt() + steps) / 10f).coerceIn(range)
 
 /** "1,2 s", com o limite dito em texto. */
 internal fun dwellLabel(millis: Long): String =
@@ -54,6 +54,17 @@ internal fun rateLabel(rate: Float): String {
     val tenths = (rate * 10).roundToInt()
     val name = if (tenths == 10) "normal" else decimal(tenths) + " ×"
     return name + limit(rate, AppSettings.SPEECH_RATE.start, AppSettings.SPEECH_RATE.endInclusive)
+}
+
+/** "mais aguda +2", ou "normal" em 1. */
+internal fun pitchLabel(pitch: Float): String {
+    val steps = (pitch * 10).roundToInt() - 10
+    val name = when {
+        steps > 0 -> "mais aguda +$steps"
+        steps < 0 -> "mais grave −${-steps}"
+        else -> "normal"
+    }
+    return name + limit(pitch, AppSettings.SPEECH_PITCH.start, AppSettings.SPEECH_PITCH.endInclusive)
 }
 
 private fun decimal(tenths: Int) = "${tenths / 10},${tenths % 10}"

@@ -44,6 +44,7 @@ class AndroidVoice(
 
     private class SystemTts(private val engine: SystemTtsEngine) : SystemVoice, SpeechEngine by engine {
         override var speechRate: Float by engine::speechRate
+        override var speechPitch: Float by engine::speechPitch
         override suspend fun awaitReady(): Boolean = engine.awaitReady()
         override fun close() = engine.close()
     }
@@ -51,7 +52,7 @@ class AndroidVoice(
     /** Prepara a voz, ou procura outra se a de agora não serve. Chame ao abrir. */
     suspend fun refresh() = chain.refresh()
 
-    override suspend fun say(text: String, rate: Float): Boolean = chain.say(text, rate)
+    override suspend fun say(text: String, rate: Float, pitch: Float): Boolean = chain.say(text, rate, pitch)
 
     override suspend fun attention(): Unit = AttentionSound().play()
 

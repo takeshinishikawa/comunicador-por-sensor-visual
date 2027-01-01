@@ -25,6 +25,7 @@ class StoredSettingsRepositoryTest {
         accessMode = AccessMode.TOUCH_ONLY,
         yesNo = YesNoMapping.LEFT_YES,
         speechRate = 1.25f,
+        speechPitch = 0.8f,
         bellHoldMillis = 2_500L,
         bellCapMinutes = 30,
     )
@@ -61,6 +62,10 @@ class StoredSettingsRepositoryTest {
             ("yesNo=LEFT_YES" to "yesNo") to custom.copy(yesNo = default.yesNo),
             ("speechRate=1.25" to "speechRate=NaN") to custom.copy(speechRate = default.speechRate),
             ("speechRate=1.25" to "speechRate=9") to custom.copy(speechRate = default.speechRate),
+            ("speechRate=1.25" to "speechRate=2.5") to custom.copy(speechRate = default.speechRate), // valia antes da faixa de hoje
+            ("speechPitch=0.8;" to "") to custom.copy(speechPitch = default.speechPitch), // gravado antes de o tom existir
+            ("speechPitch=0.8" to "speechPitch=1.31") to custom.copy(speechPitch = default.speechPitch),
+            ("speechPitch=0.8" to "speechPitch=NaN") to custom.copy(speechPitch = default.speechPitch),
             ("bellHoldMillis=2500" to "bellHoldMillis=x") to custom.copy(bellHoldMillis = default.bellHoldMillis),
             ("bellCapMinutes=30" to "bellCapMinutes=31") to custom.copy(bellCapMinutes = default.bellCapMinutes),
         )

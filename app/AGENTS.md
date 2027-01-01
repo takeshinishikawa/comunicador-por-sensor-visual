@@ -9,7 +9,7 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 | :--- | :--- |
 | `wiring/AppController` | liga quadros, toque, tempo, voz, campainha e disco à `TalkSession`; o olhar é lido pela `AppDirectionReading` de `:gaze` (só a íris, sem compensação de pose); dono da calibração da posição atual e do interruptor da correção do descanso (`setRestCorrection`: só em RAM, **desligada por padrão**, trocar zera a medição); dono da trava de posição (`PositionGuard`): `position` diz o que mostrar, e o centro refeito fica só em RAM |
 | `wiring/TrackingController` | uma coleta da câmera só com o app à frente e permissão; estados e novas tentativas espaçadas |
-| `wiring/VoiceDesk` | quem fala agora: a frase da pessoa ganha da orientação e da trava |
+| `wiring/VoiceDesk` | quem fala agora: a frase da pessoa ganha da orientação e da trava, e todas elas, do exemplo da voz (`sample`), que o Ritmo fala a cada mudança de velocidade ou tom, só com o canal livre. Orientação e aviso: tom normal e no máximo 1,6 × |
 | `wiring/DeviceAlerts` | lê o aparelho a cada 2 s, só com o app à frente e fora da thread principal; mostra e fala o que a `DeviceAlertRules` de `:safety` manda, só com o canal livre. Voz sem som: em vez de falar, um som curto pelo canal de alarme, nunca com a campainha em curso. Quem precisa da voz corta o aviso, que sai inteiro depois (até 3 tentativas, 20 s entre elas) |
 | `wiring/VoiceChain` | voz do sistema → texto e bipe; refaz o motor que morreu e mantém cada motor na thread dele |
 | `wiring/WordMemory` | dicionário (lido em `Dispatchers.Default`) e aprendizado do teclado; só grava depois de ler (se a leitura falhou, tenta de novo a cada fala), e esquecer ganha de uma leitura em curso |
@@ -20,11 +20,13 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 | `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo, montadas só pela `MainActivity`; exceção que ninguém tratou, com a tela à vista: `APP_CRASHED` e encerra calado |
 | `GuardActivity` | o ícone do app: a tela-vigia, em processo próprio e embaixo da principal. O processo do app morreu à vista, por qualquer motivo, e o Android a mostra: ela reabre, com o `ReopenBrake` de `:safety` |
 | `AndroidCamera`, `AndroidVoice` | câmera (`:vision`) e voz do sistema (`:voice`) atrás de `CameraPort` e `VoiceOutput` |
-| `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente; sozinha na tarefa (o Android encerrou a vigia junto), refaz a vigia embaixo, uma vez por processo, antes de tocar no `AppGraph` |
+| `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente; sozinha na tarefa (o Android encerrou a vigia junto), refaz a vigia embaixo, uma vez por processo, antes de tocar no `AppGraph`. Fixa e solta o app na tela |
 
 ## Regras
 - **`wiring/` não usa `android.*`**: o caminho inteiro, da câmera à voz, roda em teste comum. O que é do Android fica fora dela, fino.
 - **A `MainActivity` nunca se encerra** (`finish`), a não ser para refazer a vigia: ela, embaixo, abriria outra. Voltar do Android manda para trás.
+- **Fixar o app na tela** só pelo toque no Ritmo, nunca sozinho, nem depois de uma queda: o pedido de confirmação cobre a tela, e o olhar não o responde. Fixado, o Android
+  recusa `CLEAR_TASK` e encerrar a única tela da tarefa: `GuardActivity.restore` põe a vigia na mesma tarefa. No Android 8 nem isso vale, e no 9 e no 10 não há prova: antes do 11 a principal segue sem vigia.
 - **Modo seguro** (3 falhas à vista em 5 min, `FailureHistory` de `:safety`): o `TrackingController` não recebe a permissão, então a câmera nunca é aberta; `SAFE_MODE` ganha de todo outro estado.
   Sai pelo toque na faixa (`LeaveSafeMode`, que zera a conta) ou sozinho, só quando a tela é criada de novo com menos de 3 falhas nos últimos 5 min; voltar à frente não basta (o Voltar do Android só manda para trás).
 - "Forçar erro" e "Forçar queda", no fim do Ritmo, só com `BuildConfig.DEBUG`.
@@ -49,6 +51,6 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - `versionName` = `0.1.<execução da CI>-<commit>`, mostrado na tela para conferir o APK instalado.
 
 ## Como testar
-`wiring/PhraseWiringTest`: o editor de frases com repositório, sessão e estimador de verdade. `wiring/PositionWiringTest`: o celular sai do lugar (`FakeCamera.place`) com a trava, a sessão e a voz de verdade, e volta com o meio torto (`Place.by`). `wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `wiring/ReopenWiringTest`: o app que morre e abre de novo, dois `AppController` sobre o mesmo disco. `wiring/DeviceAlertsWiringTest`: do aparelho (`FakeDevice`) à faixa e à voz. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
+`wiring/PhraseWiringTest`: o editor de frases com repositório, sessão e estimador de verdade. `wiring/PositionWiringTest`: o celular sai do lugar (`FakeCamera.place`) com a trava, a sessão e a voz de verdade, e volta com o meio torto (`Place.by`). `wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `wiring/ReopenWiringTest`: o app que morre e abre de novo, dois `AppController` sobre o mesmo disco. `wiring/VoiceSettingsWiringTest`: velocidade e tom, do toque ao exemplo falado e ao disco. `wiring/DeviceAlertsWiringTest`: do aparelho (`FakeDevice`) à faixa e à voz. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
 disco de mentira, com estimador, roteiro e sessão de verdade. `VoiceChainTest`: motor de voz que morre, trava e volta. `MainActivityTest` abre a Activity e o `AppGraph` reais no
 Robolectric, onde câmera, voz e áudio falham; `ManifestTest` confere permissões e backup no manifesto mesclado.

@@ -352,6 +352,9 @@ class ComunicadorScreenTest : UiHostTest() {
             onNodeWithContentDescription("Aumentar o tempo").performScrollTo().performClick()
             onNodeWithContentDescription("Voz mais devagar").performScrollTo().performClick()
             onNodeWithContentDescription("Voz mais rápida").performScrollTo().performClick()
+            onNodeWithContentDescription("Voz mais grave").performScrollTo().performClick()
+            onNodeWithContentDescription("Voz mais aguda").performScrollTo().performClick()
+            onNodeWithText("Voltar à voz normal").performScrollTo().performClick()
             onNodeWithText("Calibrar o olhar de novo").performScrollTo().performClick()
             onNodeWithText("Voltar às frases").performClick()
             assertEquals(
@@ -361,6 +364,9 @@ class ComunicadorScreenTest : UiHostTest() {
                     UiAction.UpdateSettings(settings.copy(dwellMillis = 1_600)),
                     UiAction.UpdateSettings(settings.copy(speechRate = 1.1f)),
                     UiAction.UpdateSettings(settings.copy(speechRate = 1.3f)),
+                    UiAction.UpdateSettings(settings.copy(speechPitch = 0.9f)),
+                    UiAction.UpdateSettings(settings.copy(speechPitch = 1.1f)),
+                    UiAction.UpdateSettings(settings.copy(speechRate = 1f)),
                     UiAction.StartCalibration,
                     UiAction.Back,
                 ),
@@ -552,6 +558,22 @@ class ComunicadorScreenTest : UiHostTest() {
         onNodeWithText("Campainha").performClick()
         assertEquals("convite", touched.last())
         assertEquals(listOf<UiAction>(UiAction.RingBell), actions)
+    }
+
+    @Test
+    fun paceAsksToPinAndToLetGoAndSaysHowItIs() = runComposeUiTest {
+        var pin by mutableStateOf<ScreenPin?>(null)
+        val asked = mutableListOf<Boolean>()
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", pin = pin) } }
+        onNodeWithText("Entendi").performClick()
+        assertTrue(onAllNodesWithText("App na tela").fetchSemanticsNodes().isEmpty())
+        pin = ScreenPin(false) { asked += it }
+        onNodeWithText("Para usar o telefone, solte antes.", substring = true).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Fixar o app na tela").performScrollTo().performClick()
+        pin = ScreenPin(true) { asked += it }
+        onNodeWithText("O app está fixado.").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Soltar o app").performScrollTo().performClick()
+        assertEquals(listOf(true, false), asked)
     }
 
     @Test

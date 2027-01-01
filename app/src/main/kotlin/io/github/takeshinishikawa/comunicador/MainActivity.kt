@@ -1,10 +1,12 @@
 package io.github.takeshinishikawa.comunicador
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -32,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
@@ -40,10 +43,12 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
 import io.github.takeshinishikawa.comunicador.ui.screens.AlertNotice
 import io.github.takeshinishikawa.comunicador.ui.screens.ComunicadorScreen
 import io.github.takeshinishikawa.comunicador.ui.screens.Invite
+import io.github.takeshinishikawa.comunicador.ui.screens.ScreenPin
 import io.github.takeshinishikawa.comunicador.ui.screens.TestMeasurement
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
 import io.github.takeshinishikawa.comunicador.wiring.inviteFor
 import io.github.takeshinishikawa.comunicador.wiring.lines
+import kotlinx.coroutines.delay
 
 /** A tela do app, aberta pela [GuardActivity]: mostra o estado do [AppGraph], devolve os toques e cuida do que só uma Activity pode (permissão, ajustes). */
 class MainActivity : ComponentActivity() {
@@ -51,6 +56,9 @@ class MainActivity : ComponentActivity() {
 
     /** O Android não mostra mais o pedido; só se sabe depois de pedir. */
     private var cameraBlocked by mutableStateOf(false)
+
+    /** O app está fixado na tela. O Android não avisa quando muda: é relido com o Ritmo aberto. */
+    private var pinned by mutableStateOf(false)
 
     private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraBlocked = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
@@ -71,16 +79,34 @@ class MainActivity : ComponentActivity() {
      * Numa falha nativa, o Android 8 e o 11 às vezes encerram a vigia junto, e esta tela volta sozinha: a falha seguinte fecharia o app.
      * Encerrada no `onCreate`, ela não desenha, não chega ao `onStart` e não toca no [AppGraph]: para ele, só a próxima existe.
      *
+     * O caminho com o app fixado na tela é outro: veja [GuardActivity.restore]. O Android 8 não deixa a única tela
+     * fixada se encerrar nem com a vigia por cima, e sobraria uma tela em branco; no 9 e no 10 não há prova. Antes do 11, então, ela segue sem
+     * vigia: uma nova falha pode fechar o app.
+     *
      * @return se esta tela deu a vez à vigia.
      */
     private fun restoreGuard(savedInstanceState: Bundle?): Boolean {
         val app = application as ComunicadorApp
         if (!isTaskRoot || app.guardRestored) return false
         app.guardRestored = true
+        val pinned = isPinned()
+        if (pinned && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         // Sem estado, quem a abriu foi a vigia, que já contou; com estado, foi o Android, e a queda ainda não está na conta.
-        startActivity(GuardActivity.restore(this, counted = savedInstanceState == null))
+        startActivity(GuardActivity.restore(this, counted = savedInstanceState == null, pinned = pinned))
         finish()
         return true
+    }
+
+    private fun isPinned() = getSystemService(ActivityManager::class.java).lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+
+    /** Só pelo toque de quem cuida, nunca sozinho: o pedido de confirmação do Android cobre a tela, e o olhar não o responde. */
+    private fun pin(on: Boolean) {
+        try {
+            if (on) startLockTask() else stopLockTask()
+        } catch (e: RuntimeException) {
+            // O Android recusou: fica como estava, e a tela diz como está.
+        }
+        pinned = isPinned()
     }
 
     override fun onStart() {
@@ -112,6 +138,13 @@ class MainActivity : ComponentActivity() {
         val gazeWorks = state.gaze == GazeAvailability.Available
         LaunchedEffect(gazeWorks) { if (gazeWorks) invited = true }
         val invite = if (invited) null else inviteFor(state, cameraBlocked)
+        val onPace = state.screen == AppScreen.PACE
+        LaunchedEffect(onPace) {
+            while (onPace) {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) pinned = isPinned()
+                delay(PIN_READ_MILLIS)
+            }
+        }
         BackHandler {
             // No editor, um passo; no resto, o app vai para trás. Encerrar aqui faria a vigia, que está embaixo, abrir outro.
             if (state.screen == AppScreen.PHRASE_EDITOR) act(UiAction.Back) else moveTaskToBack(true)
@@ -140,6 +173,7 @@ class MainActivity : ComponentActivity() {
                         AlertNotice(it.text, it.onTop, if (it.canRaiseVolume) graph.app.alerts::raiseVolume else null) { graph.app.alerts.dismiss(it.kind) }
                     },
                     invite = invite?.let { kind -> Invite(kind.message, kind.action, onAccept = { accept(kind) }, onDismiss = { invited = true }) },
+                    pin = remember(pinned) { ScreenPin(pinned, ::pin) },
                     measurement = remember(measurement, restCorrection) {
                         TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement)
                     },
@@ -183,5 +217,6 @@ class MainActivity : ComponentActivity() {
     private companion object {
         /** O sinal da falha nativa. */
         const val SIGSEGV = 11
+        const val PIN_READ_MILLIS = 500L
     }
 }

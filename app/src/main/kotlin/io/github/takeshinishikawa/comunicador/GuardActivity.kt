@@ -113,12 +113,14 @@ class GuardActivity : Activity() {
         private const val COUNTED = "contada"
 
         /**
-         * Refaz a tarefa com a vigia embaixo, e ela abre a principal de novo.
+         * Põe a vigia embaixo, e ela abre a principal de novo. Solto, a tarefa é refeita. Com o app fixado na tela, o Android recusa refazê-la:
+         * a vigia entra por cima da principal, que se encerra em seguida.
          *
          * @param counted a vigia que se perdeu já tinha contado esta abertura.
+         * @param pinned o app está fixado na tela.
          */
-        fun restore(context: Context, counted: Boolean): Intent = Intent(context, GuardActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        fun restore(context: Context, counted: Boolean, pinned: Boolean): Intent = Intent(context, GuardActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION or if (pinned) 0 else Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             .putExtra(COUNTED, counted)
     }
 }

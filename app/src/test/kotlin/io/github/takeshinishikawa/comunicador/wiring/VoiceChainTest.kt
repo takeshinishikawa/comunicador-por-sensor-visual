@@ -78,6 +78,7 @@ class VoiceChainTest {
             init { called("criar") }
             override val kind = EngineKind.SYSTEM_TTS
             override var speechRate = 1f
+            override var speechPitch = 1f
             val said = mutableListOf<String>()
             var stops = 0
             var closed = false
@@ -136,12 +137,12 @@ class VoiceChainTest {
             test.runCurrent()
         }
 
-        fun say(text: String): Deferred<Boolean> = scope.async { chain.say(text, 1.2f) }
+        fun say(text: String): Deferred<Boolean> = scope.async { chain.say(text, 1.2f, 0.8f) }
 
         /** Fala até o fim e diz se a voz do sistema falou, e em quanto tempo. */
         suspend fun spoken(text: String): Pair<Boolean, Long> {
             val from = test.currentTime
-            return chain.say(text, 1.2f) to test.currentTime - from
+            return chain.say(text, 1.2f, 0.8f) to test.currentTime - from
         }
     }
 
@@ -159,7 +160,7 @@ class VoiceChainTest {
     fun aVoiceThatDiesIsReplacedAndSpeaksTheNextPhrase() = voiceTest {
         chain.refresh()
         assertEquals(true to 1_000L, spoken("a"))
-        assertEquals(1.2f, engines.single().speechRate)
+        assertEquals(1.2f to 0.8f, engines.single().run { speechRate to speechPitch })
         generation++
         assertEquals(false to 0L, spoken("b")) // cai no texto e bipe sem esperar o motor novo
         assertEquals(1, beeps)
