@@ -173,11 +173,12 @@ EOF
   # A tela de créditos do :app contra as dependências de verdade: a lista do repositório passou em scripts/check-licenses; esta
   # cópia tem uma violação de cada.
   local credits="$TMP/componentes.txt"
-  sed -e '/^JSpecify /d' -e '/^Okio /s/Apache-2.0/MIT/' -e '/^ruy /s/Apache-2.0/MPL-2.0/' \
+  sed -e '/^JSpecify /d' -e '/^FFT de Takuya Ooura /d' -e '/^Okio /s/Apache-2.0/MIT/' -e '/^ruy /s/Apache-2.0/MPL-2.0/' \
     -e '/^Eigen /s/MPL-2.0/EPL-2.0/' -e '/^cpuinfo /s/dentro:.*/maven:com.google.guava:guava/' \
     -e '/^Darts-clone /s/dentro:.*/dentro:androidx.camera:camera-core:1.7.0/' -e '/^pthreadpool /s/$/ so:libx.so/' \
     -e '/^MediaPipe |/s/tasks-vision:0.10.35/tasks-vision:0.10.34/' "$ROOT/app/src/main/assets/creditos/componentes.txt" > "$credits"
   echo "Fantasma | MIT | MIT-comunicador.txt | ninguém | nada | maven:teste.fantasma" >> "$credits"
+  echo "Coisa nossa | GPL-3.0 | MIT-comunicador.txt | ninguém | nada | projeto" >> "$credits"
   run --no-configuration-cache "-Pcreditos=$credits" :app:checkLicenses
   expect "dependência do app sem crédito" "org.jspecify:jspecify:1.0.0: sem linha nos créditos (componentes.txt)"
   expect "crédito com outra licença" "com.squareup.okio:okio:3.17.0: nos créditos (com.squareup.okio) a licença é MIT, e no POM é Apache-2.0"
@@ -190,6 +191,9 @@ EOF
   expect "dependência Maven com a licença da exceção" "com.google.guava:guava:33.3.1-android: nos créditos (com.google.guava:guava) a licença é BSD-2-Clause"
   expect "biblioteca da exceção dentro de outra dependência" "créditos, Darts-clone: $denied: BSD-2-Clause (dentro:androidx.camera:camera-core:1.7.0)"
   expect "biblioteca da exceção que também é um .so do APK" "créditos, pthreadpool: $denied: BSD-2-Clause"
+  expect "linha do projeto com licença que não é nossa" "créditos, Coisa nossa: $denied: GPL-3.0 (projeto)"
+  expect "exceção do dono que sumiu dos créditos" "exceção do dono sem linha nos créditos: FFT de Takuya Ooura | LicenseRef-Ooura | com.google.mediapipe:tasks-core"
+  reject "linha do projeto com CC0-1.0 passa" "créditos, Common Voice"
   reject "exceção do dono, como está escrita, passa" "créditos, Boost"
   reject "grupo cobre o subgrupo, e o trecho mais longo ganha" "androidx.datastore:datastore-preferences-external-protobuf"
 

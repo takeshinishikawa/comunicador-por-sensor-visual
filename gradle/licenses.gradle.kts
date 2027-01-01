@@ -90,6 +90,9 @@ fun creditRows(file: File): List<CreditRow> = file.readLines().filter { it.isNot
 fun covers(pattern: String, coordinate: String): Boolean =
     if (":" in pattern) "$coordinate:".startsWith("$pattern:") else coordinate.substringBefore(":").let { it == pattern || it.startsWith("$pattern.") }
 
+/** As licenças de uma linha `projeto`: a deste app e a dos dados do Common Voice. */
+val ownLicenses = setOf("MIT", "CC0-1.0")
+
 /** O que a tela de créditos diz contra [licenses], a licença aceita de cada dependência do binário. */
 fun creditErrors(file: File, licenses: Map<String, String>, allowed: Set<String>, exceptions: Set<List<String>>): List<String> {
     val rows = creditRows(file)
@@ -103,12 +106,15 @@ fun creditErrors(file: File, licenses: Map<String, String>, allowed: Set<String>
     rows.forEach { row ->
         (row.patterns("maven") + row.patterns("dentro")).filter { pattern -> licenses.keys.none { covers(pattern, it) } }
             .forEach { errors += "créditos, ${row.name}: '$it' não casa com nenhuma dependência" }
-        // `projeto` é o que foi escrito ou gerado aqui, sem código de terceiro para conferir.
-        val accepted = row.license in allowed || row.checks == listOf("projeto") || row.checks.all { check ->
+        // `projeto` é o que foi escrito ou gerado aqui, sem código de terceiro para conferir: só as licenças que usamos nisso.
+        val accepted = if ("projeto" in row.checks) row.license in ownLicenses else row.license in allowed || row.checks.all { check ->
             check.startsWith("dentro:") && listOf(row.name, row.license, check.split(":").drop(1).take(2).joinToString(":")) in exceptions
         }
         if (!accepted) errors += "créditos, ${row.name}: licença fora da lista permitida e sem exceção do dono: ${row.license} (${row.checks.joinToString(" ")})"
     }
+    exceptions.filter { (name, license, inside) ->
+        rows.none { row -> row.name == name && row.license == license && row.patterns("dentro").any { covers(inside, it) } }
+    }.forEach { errors += "exceção do dono sem linha nos créditos: ${it.joinToString(" | ")}" }
     return errors
 }
 
