@@ -124,6 +124,37 @@ class VerticalAccessTest {
         assertTrue(touch.millisOpen() >= 60_000)
     }
 
+    /** Conferindo o centro os quadros não chegam à sessão: o prazo anda pelo relógio. Celular fora do lugar, fala e app parado não contam. */
+    @Test
+    fun theDeadlineAlsoRunsWhileTheCenterIsBeingChecked() {
+        val check = GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK)
+        val d = panel()
+        d.center(10_000)
+        d.session.onGazeAvailability(check)
+        d.ticks(4_500)
+        assertEquals(AppScreen.QUICK_PANEL, d.state.screen)
+        d.ticks(1_000)
+        assertEquals(AppScreen.PHRASES, d.state.screen)
+
+        val still = panel()
+        still.session.onGazeAvailability(GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE))
+        still.ticks(20_000)
+        still.session.onGazeAvailability(check)
+        still.touch(UiAction.Yes)
+        still.ticks(14_500) // a voz ainda fala
+        still.finishSpeech()
+        still.clock.advanceMillis(20_000) // app parado
+        still.ticks(14_500)
+        assertEquals(AppScreen.QUICK_PANEL, still.state.screen)
+        still.ticks(1_000)
+        assertEquals(AppScreen.PHRASES, still.state.screen)
+
+        val three = panel(AppSettings())
+        three.session.onGazeAvailability(check)
+        three.ticks(60_000)
+        assertEquals(AppScreen.QUICK_PANEL, three.state.screen)
+    }
+
     /** Quem começou a responder no fim do prazo responde; o olhar fraco, que enche e nunca escolhe, não segura o painel. */
     @Test
     fun anAnswerOnItsWayIsNotCutButAWeakLookDoesNotHoldThePanel() {

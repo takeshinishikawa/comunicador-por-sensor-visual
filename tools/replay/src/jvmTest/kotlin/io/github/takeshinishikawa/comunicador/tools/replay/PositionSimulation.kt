@@ -151,6 +151,7 @@ internal class GuardedRoom(
             }
             if (at == AppScreen.QUICK_PANEL) panelMillis += dt
             if (session.state.gaze != available) session.onGazeAvailability(available)
+            if (!stays) session.onTick(now)
             if (available == GazeAvailability.Available) read(session, f, millis)
             if (until()) return true
         }

@@ -206,6 +206,9 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             effects += AppEffect.StopSpeech
             speechFailed(text)
         }
+
+        val inDoubt = verticalOnly && !touchOnly && screen == AppScreen.QUICK_PANEL && gaze == CENTER_CHECK
+        if (vertical.panelIsOverInDoubt(nowNanos, inDoubt, speaking != null)) closePanel()
     }
 
     /** Mudou se o olhar está comandando. Até [GazeAvailability.Available] chegar, os quadros são ignorados. */
@@ -323,14 +326,16 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private fun followVertical(sample: GazeSample) {
         when (screen) {
             AppScreen.QUICK_PANEL ->
-                if (vertical.panelIsOver(sample, speaking != null, arbiter.ringPending, arbiter.direction != null, settings.dwellMillis)) {
-                    cancelGaze()
-                    beforeUp = null
-                    goTo(whereTalking())
-                }
+                if (vertical.panelIsOver(sample, speaking != null, arbiter.ringPending, arbiter.direction != null, settings.dwellMillis)) closePanel()
             AppScreen.PAUSE -> vertical.onPauseFrame(sample.tsNanos, arbiter.direction != null)
             else -> Unit
         }
+    }
+
+    private fun closePanel() {
+        cancelGaze()
+        beforeUp = null
+        goTo(whereTalking())
     }
 
     private val verticalOnly: Boolean get() = settings.directionMode == DirectionMode.TWO_VERTICAL
@@ -611,6 +616,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         /** Na pausa CIMA não disputa com nenhuma escolha: o extra menor deixa a campainha a ≤ 3 s, já com o atraso do estimador. */
         const val PAUSE_GESTURE_EXTRA_MILLIS: Long = 700L
 
+        private val CENTER_CHECK = GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK)
         private val SAFE_MODE = GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE)
 
         private const val YES = "Sim"

@@ -301,13 +301,14 @@ Não atende, com o centro certo (48 h por linha), por hora, antes → depois; "v
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
 | TV de lado | três lados | 0,1 | 0,1 | 0,0 | 100% | 0% |
 | TV de lado | só cima e baixo, se o painel não fechasse | 46,0 | 46,0 | 0,0 | 100% | 0% |
-| TV de lado | **só cima e baixo, como o app faz** | 4,8 | 0,8 | 0,0 | 1% | 33% |
+| TV de lado | **só cima e baixo, como o app faz** | 4,8 | 0,7 | 0,0 | 1% | 33% |
 | TV acima | três lados | 20,2 | 20,2 | 20,1 | 100% | 0% |
 | TV acima | só cima e baixo, se o painel não fechasse | 57,9 | 57,9 | 57,4 | 100% | 0% |
-| TV acima | **só cima e baixo, como o app faz** | **56,4** | 56,4 | **57,4** | 97% | 0% |
+| TV acima | **só cima e baixo, como o app faz** | 8,8 | 8,8 | **57,0** | 24% | 0% |
 
-- **Com a TV acima o prazo quase não ajuda:** cada volta ao meio vira outro "Sim", que recomeça o prazo, e entre eles o olhar fica parado na conferência do
-  centro, que não conta. Contando também esse tempo, daria 2,3 falas e as mesmas 57,5 campainhas por hora: experimento, **não está no app**. Nas campainhas o painel não mexe.
+- **O prazo conta também enquanto o app confere o centro:** contando só com o olhar valendo, a TV acima dava 56,4 falas por hora, porque cada volta ao meio
+  vira outro "Sim", que recomeça o prazo, e entre eles o olhar fica parado na conferência.
+- **As campainhas não mudam com o prazo:** com a TV acima, CIMA sustentado chama de qualquer tela, e no modo quase o triplo de vezes dos três lados.
 - Num terço das meias horas com a TV de lado a pessoa acaba na Pausa pelo item das frases, calada, com a campainha valendo.
 
 - **A conta dos pedidos não recomeça a cada olhada curta:** recomeçando, as falas da voz eram 25, 25 e 34. O preço: "ao acaso" troca o centro certo 0,21 vez por

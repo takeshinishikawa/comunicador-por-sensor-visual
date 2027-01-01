@@ -35,11 +35,12 @@ class VerticalTvTest {
 
     private fun List<GuardedRoom>.speeches() = sumOf { it.speeches.size }
 
-    /** A TV de lado deixa o olhar lido como meio, e aí o prazo corta quase tudo. Com a TV acima ele não ajuda: a tabela diz por quê. */
+    /** A TV de lado deixa o olhar lido como meio, e aí o prazo corta quase tudo. Com a TV acima, só porque a conferência do centro também conta. */
     @Test
-    fun withTheTvAsideTheDeadlineCutsMostOfTheFalseAnswers() {
-        val look = tvs.getValue("TV de lado")
-        assertTrue(rooms(look, Mode.CLOSES).speeches() * 4 < rooms(look, Mode.NEVER_CLOSES).speeches())
+    fun theDeadlineCutsMostOfTheFalseAnswers() {
+        for ((name, look) in tvs) {
+            assertTrue(rooms(look, Mode.CLOSES).speeches() * 4 < rooms(look, Mode.NEVER_CLOSES).speeches(), name)
+        }
     }
 
     /** `REPOUSO_TABELA=1`: 48 h por linha. */
