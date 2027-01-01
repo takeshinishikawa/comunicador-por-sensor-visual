@@ -40,6 +40,7 @@ import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
 import io.github.takeshinishikawa.comunicador.interaction.TalkSession
 import io.github.takeshinishikawa.comunicador.safety.DevicePort
+import io.github.takeshinishikawa.comunicador.safety.FailureHistory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -75,6 +76,7 @@ interface CameraPort : FeatureSource {
  *
  * @param learnedWords o que o teclado aprendeu; com [background], onde o dicionário é lido, é tudo do [WordMemory].
  * @param drafts onde o texto ainda não falado espera o app voltar; é tudo da [DraftMemory].
+ * @param failures a marca de "na tela" e o que ela conta da última vez.
  * @param device bateria, tomada, calor e volume da campainha; é tudo dos [DeviceAlerts], que só falam com o canal livre.
  */
 class AppController(
@@ -91,6 +93,7 @@ class AppController(
     drafts: DraftRepository,
     background: CoroutineContext,
     device: DevicePort,
+    private val failures: FailureHistory,
 ) {
     private val predictor = WordPredictor()
     private val session = TalkSession(phrases.tree.value, settings.settings.value, GroupedKeyboard(predictor))
@@ -130,6 +133,9 @@ class AppController(
     val alerts = DeviceAlerts(device, background, visible, clock, scope, log) { text, onEnd ->
         if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
     }
+    private val restart = RestartNotice(failures.reopened) { text, onEnd ->
+        if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
+    }
     private val words = WordMemory(predictor, learnedWords, background, scope, log) { feed { onWordsChanged() } }
     private val draft = DraftMemory(drafts, scope, log) { saved -> feed { onUnspoken(saved) } }
 
@@ -158,7 +164,10 @@ class AppController(
         scope.launch { settings.settings.collect { saved -> if (!settingsTouched) feed { onSettings(saved) } } }
         scope.launch {
             bell.state.collect { now ->
-                if (now.isActive) alerts.hush()
+                if (now.isActive) {
+                    alerts.hush()
+                    restart.hush()
+                }
                 feed { onBell(now) }
             }
         }
@@ -180,6 +189,7 @@ class AppController(
     /** O app está à frente. Fora dela a câmera desliga; voz e campainha seguem. */
     fun onVisible(isVisible: Boolean) {
         visible.value = isVisible
+        failures.onScreen(isVisible)
         guarded {
             tracking.onForeground(isVisible)
             if (isVisible && estimator == null) key?.let(::load)
@@ -253,6 +263,7 @@ class AppController(
                 publishCalibration()
                 repeatWeakWarning()
             }
+            guarded { if (visible.value) restart.onTick(clock.nowNanos() / NANOS_PER_MILLI) }
             feed { onTick(clock.nowNanos()) }
             if (++ticks % MEASURE_TICKS == 0 && session.state.screen == AppScreen.PACE) measured.value = meter.summary()
         }
@@ -542,7 +553,7 @@ class AppController(
                 CueKind.SELECTED -> desk.beep(Beep.SELECTED)
                 // Com a campainha tocando ninguém ouviria, e a ordem atrapalha quem espera ajuda.
                 // O aviso do aparelho não segura o olhar: o pedido o corta, e ele sai inteiro depois.
-                CueKind.LOOK_AT_CENTER -> if (!desk.isSpeakingPhrase && (!desk.isGuiding || alerts.isSpeaking) && !bell.state.value.isActive) {
+                CueKind.LOOK_AT_CENTER -> if (!desk.isSpeakingPhrase && (!desk.isGuiding || alerts.isSpeaking || restart.isSpeaking) && !bell.state.value.isActive) {
                     guard.doubtCenter()
                     refreshAvailability()
                 }

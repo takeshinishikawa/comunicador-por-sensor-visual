@@ -27,10 +27,10 @@ class ReopenWiringTest {
     }
 
     private val kept = Disk()
-    private var now = 1_798_000_000_000L
+    private val failures = FakeFailureFile()
 
     /** Um processo; o fim do bloco é a queda: nada é avisado. */
-    private fun process(body: suspend AppRig.() -> Unit) = appTest(drafts = StoredDraftRepository(kept) { now }, body = body)
+    private fun process(body: suspend AppRig.() -> Unit) = appTest(drafts = StoredDraftRepository(kept) { failures.now }, failures = failures, body = body)
 
     private fun AppRig.type(word: String) = word.forEach { app.act(UiAction.SelectItem("tecla:$it")) }
 
@@ -56,12 +56,12 @@ class ReopenWiringTest {
             type("a")
             pass(20)
         }
-        now += StoredDraftRepository.MAX_AGE_MILLIS - 1
+        failures.now += StoredDraftRepository.MAX_AGE_MILLIS - 1
         process {
             open()
             assertEquals("Água fria", draft())
         }
-        now += 1
+        failures.now += 1
         process {
             open()
             assertEquals("", draft())
@@ -89,6 +89,104 @@ class ReopenWiringTest {
         process {
             open()
             assertEquals("", draft())
+        }
+    }
+
+    private fun AppRig.warnings() = voice.texts.count { it == RestartNotice.REOPENED }
+
+    private fun AppRig.assertNoTwoVoices() = voice.said.zipWithNext { a, b ->
+        assertTrue((a.toMillis ?: Long.MAX_VALUE) <= b.fromMillis, "\"${a.text}\" por cima de \"${b.text}\"")
+    }
+
+    /** À vista, a queda é dita uma vez, com som; fora da tela, o Android encerrar o app não é falha. */
+    @Test
+    fun onlyAFailureInFrontIsAnnouncedWhenTheAppComesBack() {
+        process {
+            open()
+            pass(60_000)
+            assertEquals(0, warnings(), "primeira abertura")
+        }
+        process {
+            open()
+            pass(3_000)
+            assertEquals(1, warnings())
+            assertEquals(1, voice.attentions)
+            pass(60_000)
+            assertEquals(1, warnings())
+            app.onVisible(false)
+            pass(5_000)
+        }
+        process {
+            open()
+            pass(60_000)
+            assertEquals(0, warnings())
+            app.onVisible(false)
+            app.onVisible(true) // de volta à frente, a marca também volta
+        }
+        process {
+            open()
+            pass(3_000)
+            assertEquals(1, warnings())
+        }
+    }
+
+    @Test
+    fun theWarningNeverTalksOverAPhraseNorTheBell() {
+        process { open() }
+        process {
+            app.act(UiAction.SelectItem("agua"))
+            open()
+            pass(6_000)
+            assertEquals(listOf("Quero água", RestartNotice.REOPENED), voice.texts)
+            assertNoTwoVoices()
+        }
+        process {
+            bell.ring() // retomada
+            open()
+            pass(60_000)
+            assertEquals(0, warnings())
+            bell.silence()
+            pass(4_000)
+            assertEquals(1, warnings())
+            assertNoTwoVoices()
+        }
+        process {
+            open(permission = false)
+            pass(100)
+            assertTrue(voice.attentions == 1 || warnings() == 1)
+            bell.ring() // tocou no meio do aviso: ele se cala e sai inteiro depois
+            pass(20_000)
+            assertTrue(voice.said.all { it.toMillis != null })
+            val cut = warnings()
+            bell.silence()
+            pass(10_000)
+            assertEquals(cut + 1, warnings())
+        }
+    }
+
+    @Test
+    fun aWarningAlwaysCutGivesUpAfterThreeTriesAndAVoiceThatNeverEndsIsReleased() {
+        process { open() }
+        process {
+            open(permission = false)
+            repeat(12) {
+                passUntil(8_000) { voice.attentions > it }
+                app.act(UiAction.SelectItem("agua")) // corta
+                pass(20)
+            }
+            pass(10_000)
+            // Cada frase também é uma fala, mas sem som de atenção: os sons são só os do aviso.
+            assertEquals(3, voice.attentions)
+        }
+        process {
+            voice.hangs = true
+            open(permission = false)
+            pass(90_000)
+            assertEquals(3, warnings())
+            voice.hangs = false
+            app.act(UiAction.SelectItem("agua"))
+            pass(4_000)
+            assertEquals(null, state.speaking)
         }
     }
 

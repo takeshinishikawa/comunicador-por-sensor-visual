@@ -14,6 +14,7 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 | `wiring/VoiceChain` | voz do sistema → texto e bipe; refaz o motor que morreu e mantém cada motor na thread dele |
 | `wiring/WordMemory` | dicionário (lido em `Dispatchers.Default`) e aprendizado do teclado; só grava depois de ler (se a leitura falhou, tenta de novo a cada fala), e esquecer ganha de uma leitura em curso |
 | `wiring/DraftMemory` | o texto do teclado ainda não falado, no disco por menos de 12 h: uma leitura, depois uma gravação por vez, só do último. Falado ou vazio, sai do disco; o que a pessoa já escreveu ganha do que o disco trouxer |
+| `wiring/RestartNotice` | fala "O comunicador reiniciou." quando a `FailureHistory` de `:safety` diz que a última vez acabou em falha: só com o canal livre, até 3 tentativas |
 | `wiring/VisibleScreens` | app à frente = alguma Activity à frente, em qualquer ordem de `onStart`/`onStop` |
 | `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM; conta nas frases, no sim ou não e na pausa, não no teclado; vertical a partir do centro calibrado e o que o app usou, igual com a correção do descanso desligada; abertura do olho e `eyeBlink` da calibração e no mais fechado visto, em médias de 1 s, nunca por quadro); convites da abertura e textos da medição |
 | `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo, montadas só pela `MainActivity`; exceção que ninguém tratou, com a tela à vista: `APP_CRASHED` e encerra calado |

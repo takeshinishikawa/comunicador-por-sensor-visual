@@ -17,6 +17,8 @@ Avisos do aparelho: bateria, carregador, calor e campainha sem som. Reabrir depo
 - `DeviceAlertRules` (comum): `DeviceReading` + tempo → o que mostrar (`shown`) e o que falar (`toSay`/`said`/`cut`). Uma fala por ocorrência,
   nunca a mesma em menos de 5 min; cortada, tenta de novo após 20 s, no máximo 3 vezes ao todo. Causa que some e volta
   só recomeça o aviso (topo e fechado) 5 min depois do começo anterior, e oscilar não empurra esse prazo; o ciclo inteiro está no KDoc. `unwatched()` ao voltar à frente: cabo tirado em segundo plano não é avisado. Campainha sem som é só visual. Os textos estão em `AlertKind`.
+- `FailureHistory` (comum) e `openFailureHistory(context)` (Android): a marca "na tela", num arquivo próprio e gravada na hora. Quem abre e a encontra
+  conta uma falha (`reopened`), seja qual for a causa; `onScreen(false)` a apaga. Criar já marca: uma por processo, antes das outras peças.
 - `ReopenBrake` (comum): a conta da tela-vigia; nega na 6ª reabertura em 5 min, até `release()`.
 - `AndroidDevice` (`DevicePort`, Android): a leitura e `raiseAlarmVolume()`, sem permissão nenhuma. Campo que falha vem `null`.
 
