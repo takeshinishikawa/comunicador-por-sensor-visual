@@ -1,6 +1,7 @@
 package io.github.takeshinishikawa.comunicador.gaze
 
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
@@ -16,6 +17,8 @@ import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
  * - **Lado fraco** (na leitura de [Config.variant]) é refeito sozinho uma vez. Se sobrar só o de baixo, a calibração já vale
  *   ([Output.calibrated]) e a tela oferece refazer por [Config.choiceMillis]; outro lado fraco é falha, e o que valia antes continua valendo. Estourar um
  *   limite enquanto só o de baixo é refeito dá no mesmo que ele sair fraco de novo: a coleta já completa não se perde.
+ * - **Só vertical** ([DirectionMode.TWO_VERTICAL] em [start]): pede só meio, cima e baixo. Aí BAIXO é metade do que a pessoa tem: fraco, é
+ *   falha, também quando um limite estoura.
  * - **Celular baixo, alto, de lado ou torto** ([PhoneAdvice]): dito uma vez, antes do primeiro alvo, com um tempo curto para
  *   arrumar ([Config.adviceMillis]). Só orienta: com o celular como estava, a calibração segue. Bem posto, não gasta tempo nenhum.
  * - **Sem a posição do rosto a calibração não vale:** é a referência de [PositionGuard]. O meio é refeito, e depois falha com motivo.
@@ -72,6 +75,7 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
     private enum class Phase { IDLE, SPEAKING, ADVISING, BEFORE_TARGET, WAITING_FACE, COLLECTING, CHOOSING, FAILED }
 
     private var phase = Phase.IDLE
+    private var mode = DEFAULT_MODE
     private var collector = DirectionCalibrationCollector(config.collector)
     private val redone = HashSet<Direction>()
     private var startedAt = 0L
@@ -97,8 +101,9 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
 
     val isActive: Boolean get() = phase != Phase.IDLE
 
-    /** Começa do zero, mesmo com outra coleta em curso. */
-    fun start(nowNanos: Long) {
+    /** Começa do zero, mesmo com outra coleta em curso. Vale para [mode] até o próximo [start]; só [DirectionMode.TWO_VERTICAL] muda o roteiro. */
+    fun start(nowNanos: Long, mode: DirectionMode = DEFAULT_MODE) {
+        this.mode = mode
         advised = false
         begin(nowNanos, "Vamos calibrar.")
     }
@@ -112,11 +117,11 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
         }
     }
 
-    /** Refaz um lado e mantém o resto. Sem coleta terminada para aproveitar, ou para o centro, começa do zero. */
+    /** Refaz um lado e mantém o resto. Sem coleta terminada para aproveitar, ou para o centro ou um lado que o modo não colhe, começa do zero. */
     fun redo(side: Direction, nowNanos: Long) {
         val waitingDecision = phase == Phase.CHOOSING || phase == Phase.FAILED
-        if (!waitingDecision || collector.state != DirectionCalibrationCollector.State.DONE || side == Direction.CENTER) {
-            start(nowNanos)
+        if (!waitingDecision || collector.state != DirectionCalibrationCollector.State.DONE || side == Direction.CENTER || side !in collector.targets) {
+            start(nowNanos, mode)
             return
         }
         startedAt = nowNanos
@@ -208,7 +213,7 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
     }
 
     private fun begin(nowNanos: Long, opening: String) {
-        collector = DirectionCalibrationCollector(config.collector)
+        collector = DirectionCalibrationCollector(config.collector.copy(verticalOnly = mode == DirectionMode.TWO_VERTICAL))
         redone.clear()
         voiceHung = false
         startedAt = nowNanos
@@ -298,13 +303,14 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
                 collector.redo(again)
                 prompt(nowNanos, "De novo.")
             }
-            weak == ONLY_DOWN -> acceptWithoutDown(calibration, nowNanos)
+            isUsable(weak, mode) -> acceptWithoutDown(calibration, nowNanos)
             else -> fail("Alguns lados ficaram fracos. Olhe bem para a borda da tela.", weak, nowNanos)
         }
     }
 
+    /** Os lados fracos entre os que o modo usa. */
     private fun weakSidesOf(calibration: DirectionCalibration): Set<Direction> =
-        calibration.weakSides(config.variant ?: calibration.primaryVariant, config.collector.estimator)
+        calibration.weakSides(config.variant ?: calibration.primaryVariant, config.collector.estimator).usedIn(mode)
 
     private fun acceptWithoutDown(calibration: DirectionCalibration, nowNanos: Long) {
         phase = Phase.CHOOSING
@@ -323,7 +329,7 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
     /** Um limite estourou no meio desta coleta. Se ela já tinha terminado e só faltava melhorar o lado de baixo, vale. */
     private fun giveUp(message: String, nowNanos: Long) {
         val collected = collector.result
-        if (collected != null && weakSidesOf(collected) == ONLY_DOWN) acceptWithoutDown(collected, nowNanos)
+        if (collected != null && weakSidesOf(collected).let { it == ONLY_DOWN && isUsable(it, mode) }) acceptWithoutDown(collected, nowNanos)
         else fail(message, nowNanos)
     }
 
@@ -354,12 +360,26 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
         private const val MIN_POSES = 5
         private val ONLY_DOWN = setOf(Direction.DOWN)
 
-        /** Uma calibração com estes lados fracos ainda vale? Só sem nenhum, ou só com o de baixo (com aviso). */
-        fun isUsable(weakSides: Set<Direction>): Boolean = weakSides.isEmpty() || weakSides == ONLY_DOWN
+        /** O roteiro de sempre, com os quatro lados. */
+        private val DEFAULT_MODE = DirectionMode.THREE
+        private val SIDEWAYS = setOf(Direction.LEFT, Direction.RIGHT)
 
-        /** Esta calibração, recém-colhida ou guardada, serve para o app? Também precisa da posição do rosto, sem a qual não há [PositionGuard]. */
-        fun isUsable(calibration: DirectionCalibration): Boolean =
-            isUsable(AppDirectionReading.weakSides(calibration)) && calibration.neutralPose?.isUsable == true
+        private fun Set<Direction>.usedIn(mode: DirectionMode) = if (mode == DirectionMode.TWO_VERTICAL) this - SIDEWAYS else this
+
+        /**
+         * Uma calibração com estes lados fracos ainda vale em [mode]? Só sem nenhum, ou só com o de baixo (com aviso). Em
+         * [DirectionMode.TWO_VERTICAL], ESQUERDA e DIREITA não importam e BAIXO é obrigatório.
+         */
+        fun isUsable(weakSides: Set<Direction>, mode: DirectionMode = DEFAULT_MODE): Boolean =
+            weakSides.usedIn(mode).let { it.isEmpty() || (it == ONLY_DOWN && mode != DirectionMode.TWO_VERTICAL) }
+
+        /**
+         * Esta calibração, recém-colhida ou guardada, serve para o app em [mode]? Também precisa da posição do rosto, sem a qual não há
+         * [PositionGuard]. A só vertical não serve para quatro lados; a de quatro lados que serve para [DirectionMode.TWO_VERTICAL] ainda
+         * lê os lados: passe-a por [DirectionCalibration.verticalOnly] antes de usar.
+         */
+        fun isUsable(calibration: DirectionCalibration, mode: DirectionMode = DEFAULT_MODE): Boolean =
+            isUsable(AppDirectionReading.weakSides(calibration), mode) && calibration.neutralPose?.isUsable == true
 
         private fun instruction(target: Direction): String = when (target) {
             Direction.UP -> "Olhe para cima."

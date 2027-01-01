@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDate
 
 /**
  * As peças de verdade, montadas à mão, **uma vez por processo** ([ComunicadorApp]). Montar só lê o
@@ -91,6 +92,8 @@ class AppGraph(context: Context) {
         background = Dispatchers.Default,
         device = AndroidDevice(context),
         failures = failures,
+        copyFiles = AndroidCopyFiles(context.contentResolver),
+        today = { LocalDate.now().toString() },
     )
 
     init {

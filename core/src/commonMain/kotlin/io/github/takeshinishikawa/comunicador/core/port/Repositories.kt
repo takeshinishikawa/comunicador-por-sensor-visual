@@ -38,8 +38,14 @@ enum class PhraseStorage(val canEdit: Boolean) {
 interface SettingsRepository {
     val settings: StateFlow<AppSettings>
 
-    /** Publica em [settings] e grava. */
-    suspend fun update(settings: AppSettings)
+    /**
+     * Volta quando a leitura terminou. `false` = o disco falhou, e [settings] tem o padrão no lugar do que pode estar lá. O disco pode travar:
+     * chame com tempo-limite.
+     */
+    suspend fun awaitLoaded(): Boolean
+
+    /** Publica em [settings] e grava; `false` se não gravou: vale só até fechar o app. */
+    suspend fun update(settings: AppSettings): Boolean
 }
 
 /** Calibração do olhar, uma por [CalibrationKey]. Só agregados: ver [StoredCalibration]. */

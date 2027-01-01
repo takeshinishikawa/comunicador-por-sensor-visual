@@ -230,7 +230,7 @@ não depende de `:communication`: mudou a árvore lá, mude em `KeyTree`). Por h
 
 ## Trava de posição (só em `jvmTest`)
 `PositionGuardSessionTest`: quadros → `PositionGuard` → estimador do app → `TalkSession`, com voz de duração parecida com a do aparelho. Trava na CI que
-mover o suporte para os quatro lados, com o centro lido andando para qualquer lado, não fala nem toca a campainha (sem a trava, fala). Tabelas:
+mover o suporte para os quatro lados, com o centro lido andando para qualquer lado, não fala nem toca a campainha (sem a trava, fala). Só com o vertical, idem, e quem atende volta sem mãos. Tabelas:
 `REPOUSO_TABELA=1` e `--tests '*PositionGuardSessionTest*'` no comando abaixo. **Tudo simulado.**
 
 Parado, 48 h por linha. Tremor da pose: 98% dos quadros a ±1° do próprio centro, de 27/12/2026, no suporte; deriva AR(1) de 60 s em volta do

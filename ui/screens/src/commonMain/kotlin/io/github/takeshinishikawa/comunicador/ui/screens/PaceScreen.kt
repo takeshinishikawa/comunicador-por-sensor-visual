@@ -51,6 +51,7 @@ internal fun PaceContent(
     settings: AppSettings,
     version: String,
     pin: ScreenPin?,
+    copy: PhraseFile?,
     measurement: TestMeasurement?,
     onCredits: (() -> Unit)?,
     onAction: (UiAction) -> Unit,
@@ -114,6 +115,7 @@ internal fun PaceContent(
         }
         Text(yesNoLabel(settings.yesNo), style = MaterialTheme.typography.bodyLarge)
         if (pin != null) Pinning(pin, button)
+        if (copy != null) PhraseFileSection(copy, settings, button)
         ForgetWords(button) { onAction(UiAction.ForgetWords) }
         BarButton("Calibrar o olhar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
         Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)

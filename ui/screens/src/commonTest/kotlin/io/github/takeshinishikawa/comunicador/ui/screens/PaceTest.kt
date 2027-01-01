@@ -1,10 +1,13 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
+import io.github.takeshinishikawa.comunicador.core.model.AccessMode
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PaceTest {
@@ -51,6 +54,33 @@ class PaceTest {
             assertEquals("Sim: ${names[slots["Sim"]]}. Não: ${names[slots["Não"]]}.", yesNoLabel(mapping))
         }
         assertEquals(listOf(YesNoMapping.UP_YES, YesNoMapping.LEFT_YES), YES_NO_OPTIONS.map { it.mapping })
+    }
+
+    /** Nenhum ajuste muda calado ao restaurar. */
+    @Test
+    fun everyAdjustThatRestoringChangesIsSaidInWords() {
+        val now = AppSettings()
+        val changed = listOf(
+            now.copy(dwellMillis = 1_500) to "Tempo olhando para escolher: de 1,0 s para 1,5 s.",
+            now.copy(speechRate = 1.2f) to "Velocidade da voz: de normal para 1,2 ×.",
+            now.copy(speechPitch = 0.8f) to "Tom da voz: de normal para mais grave −2.",
+        )
+        for ((file, words) in changed) {
+            assertEquals(listOf(words), restoreChanges(now, file))
+            assertNull(restoreWarning(now, file))
+        }
+        val swapped = now.copy(yesNo = YesNoMapping.DOWN_YES)
+        assertEquals(emptyList(), restoreChanges(now, swapped))
+        assertEquals(
+            "Atenção: o lugar do Sim e do Não muda. Hoje é Sim: em cima. Não: embaixo. Com o arquivo fica Sim: embaixo. Não: em cima. Mostre à pessoa.",
+            restoreWarning(now, swapped),
+        )
+        // Estes ficam como estão no app (`PhraseBackup.settingsOver`): dizer que mudam seria falso.
+        val kept = now.copy(directionMode = DirectionMode.FOUR, accessMode = AccessMode.TOUCH_ONLY, bellHoldMillis = 2_000, bellCapMinutes = 5)
+        assertEquals(emptyList(), restoreChanges(now, kept))
+        assertNull(restoreWarning(now, kept))
+        // Campo novo em AppSettings precisa de uma linha aqui e, se vier do arquivo, no resumo.
+        assertEquals(AppSettings().toString().count { it == '=' }, changed.size + 1 + 4)
     }
 
     @Test

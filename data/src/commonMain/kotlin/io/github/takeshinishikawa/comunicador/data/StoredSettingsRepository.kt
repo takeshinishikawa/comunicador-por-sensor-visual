@@ -21,10 +21,15 @@ class StoredSettingsRepository(private val store: KeyValueStore, scope: Coroutin
     private val disk = Mutex()
     private var updated = false
 
+    /** [current] é o que está no disco, e não o padrão no lugar do que não deu para ler. */
+    private var known = false
+
     init {
         scope.launch {
             try {
-                val saved = orNull { store.read(KEY) }?.let(SettingsCodec::decode)
+                val text = orNull { store.read(KEY).orEmpty() }
+                if (text != null) known = true
+                val saved = text?.let(SettingsCodec::decode)
                 // Quem mexeu num ajuste antes de a leitura terminar não o perde.
                 memory.withLock { if (saved != null && !updated) current.value = saved }
             } finally {
@@ -33,16 +38,22 @@ class StoredSettingsRepository(private val store: KeyValueStore, scope: Coroutin
         }
     }
 
-    /** Volta quando a leitura do disco terminou, bem ou mal. O disco pode travar: chame com tempo-limite. */
-    suspend fun awaitLoaded(): Unit = loaded.await()
+    override suspend fun awaitLoaded(): Boolean {
+        loaded.await()
+        return known
+    }
 
-    override suspend fun update(settings: AppSettings) {
+    override suspend fun update(settings: AppSettings): Boolean {
         memory.withLock {
             updated = true
             current.value = settings
         }
         // Grava o valor mais novo, não o recebido: com duas chamadas juntas, o disco termina igual à memória.
-        disk.withLock { orNull { store.write(KEY, SettingsCodec.encode(current.value)) } }
+        return disk.withLock {
+            val saved = orNull { store.write(KEY, SettingsCodec.encode(current.value)) } != null
+            if (saved) known = true
+            saved
+        }
     }
 
     internal companion object {

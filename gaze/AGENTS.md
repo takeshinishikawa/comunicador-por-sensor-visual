@@ -11,8 +11,8 @@ se vê num arquivo só.
 | Tipo | Contrato |
 | :--- | :--- |
 | `DirectionSignals`, `EyeClosure` | sinais brutos sem calibração (`NaN` = indisponível) e critério de olho fechado |
-| `DirectionCalibrationCollector` → `DirectionCalibration` | coleta guiada (centro, cima, baixo, esquerda, direita); só agregados. `weakSides()` = lados que quem coleta refaz (`redo`) |
-| `CalibrationGuide`, `DirectionCalibrationCodec` | o roteiro por voz da calibração do **app** (≤ 20 s, toda espera com limite, lado fraco refeito uma vez, decidido por `Config.variant`: a leitura que quem usa vai usar) e a ida e volta para `StoredCalibration`, só agregados |
+| `DirectionCalibrationCollector` → `DirectionCalibration` | coleta guiada (centro, cima, baixo, esquerda, direita; com `Config.verticalOnly`, só os três primeiros); só agregados. `verticalOnly()` desliga o horizontal de uma completa; `weakSides()` = lados que quem coleta refaz (`redo`) |
+| `CalibrationGuide`, `DirectionCalibrationCodec` | o roteiro por voz da calibração do **app** (≤ 20 s, toda espera com limite, lado fraco refeito uma vez, decidido por `Config.variant`: a leitura que quem usa vai usar; `start(…, mode)` e `isUsable(…, mode)`: só `TWO_VERTICAL` muda algo, o padrão é quatro lados) e a ida e volta para `StoredCalibration`, só agregados |
 | `PositionGuard` (`PositionLimits`, `PositionChange`) | a trava do **app**: fora do lugar da calibração o olhar para (`suspended`), a voz avisa, e um olhar no meio + um em cima + a volta ao meio refazem só o centro (`CenterReading`), em RAM; longe demais, chama o cuidador e guia com `PhoneGuide`. De volta ao lugar, sem passar pelo meio (`doubtCenter`) ou depois de > 3 s sem ser vista (`unwatched`), fica **em dúvida** (`checkingCenter`) até o olho mostrar o centro (`CenterCheck`) |
 | `AppDirectionReading` | como o **app** lê o olhar, num lugar só: `IRIS_ONLY`, limiares, olho fechado na dúvida, sem compensação de pose; o motivo medido está no KDoc. O lab não usa |
 | `CalibratedDirectionEstimator` | um por `SignalVariant`; `update(FaceFeatures)` → `GazeSample`. Filtros (`Filters.kt`) e compensação de pose opcionais, desligados por padrão |
@@ -40,6 +40,9 @@ se vê num arquivo só.
 - **Uma calibração por rotação da tela** (o neutro muda com a posição da câmera); quem guarda escolhe pela rotação atual.
 - **Olhar para baixo abaixa a pálpebra e sobe `eyeBlink` sem ser piscada.** Com calibração, olho fechado é relativo ao
   neutro, e na piscada longa também ao BAIXO calibrado; limite fixo só sem essa referência.
+- **Só vertical = eixo horizontal desligado** (`AxisCalibration.isOff`: extremos iguais ao neutro e sem MAD; cabe no `SCHEMA` de hoje). Desligado não
+  é fraco: não conta na distância, na deriva nem no "olhar parado" do acerto da trava, e nunca sai ESQUERDA nem DIREITA. Quem divide pelo tamanho de
+  um lado ou soma ao eixo trata `isOff` antes. Nele BAIXO fraco reprova; calibração só vertical não serve para quatro lados.
 - **Ruído do neutro (MAD) é o piso:** lado calibrado com menos de 3 MAD não conta. "A menos de 3 MAD do neutro é centro"
   vale só na `CenterStabilityPolicy` (início do alvo e diagnóstico do centro no teste guiado); direção, acerto e erro seguem
   o sinal calibrado.
@@ -90,7 +93,7 @@ se vê num arquivo só.
 ## Regras
 - Depende só de `:core`. Aritmética pura, sem alocação por amostra no caminho quente. Uma thread por vez em cada objeto.
 - Nunca recebe quadros nem landmarks.
-- Fora deste recorte: inclinação da cabeça para o ombro (roll) na compensação, compensação na grade, "melhor olho", modos 2/3 e só vertical.
+- Fora deste recorte: inclinação da cabeça para o ombro (roll) na compensação, compensação na grade, "melhor olho" e só horizontal.
 
 ## Armadilhas
 - A maioria em janela (`MajorityWindow`) conta por quadros e **soma** latência aos 150 ms de permanência: entra no tempo de

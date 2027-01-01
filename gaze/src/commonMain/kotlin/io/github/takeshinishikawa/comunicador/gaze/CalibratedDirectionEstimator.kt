@@ -47,7 +47,10 @@ import kotlin.math.abs
  * - **Olho fechado na dúvida, opcional (TK-224), desligado por padrão:** [Config.closedEyes] troca o critério de cima pelo de
  *   [ClosedEyes]: com a leitura para BAIXO, um sinal só basta e um fechamento longo pede prova de olho aberto.
  *
- * Fora deste recorte: modos 2/3 e só vertical.
+ * - **Só vertical:** com o horizontal da calibração desligado ([AxisCalibration.isOff]), ESQUERDA e DIREITA nunca saem, por mais que o
+ *   olho ande para os lados.
+ *
+ * Fora deste recorte: só horizontal.
  * Uma thread por vez; sem alocação além do [GazeSample] devolvido.
  */
 class CalibratedDirectionEstimator(

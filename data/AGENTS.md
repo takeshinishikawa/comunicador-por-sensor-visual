@@ -12,7 +12,8 @@ Frases padrão, ajustes, calibração, palavras aprendidas e o texto não falado
   que é código. Disco que falhou ao ler não é "sem frases": tenta de novo, e até conseguir `save` não grava. Som, campainha, teclado e item fixo
   nunca vêm do disco. Item fixo novo pede versão nova do formato. A **ordem da raiz** importa (Dor, Respirar, Algo errado, Chamar ajuda e Escrever a 2 seleções): leia o KDoc antes de mexer.
 - `KeyValueStore`: textos por chave; é o único contato com o disco, e pode lançar. Quem trata são os repositórios.
-- `StoredSettingsRepository(store, scope)`: lê ao ser criado; `awaitLoaded()` volta quando a leitura terminou, bem ou mal.
+- `StoredSettingsRepository(store, scope)`: lê ao ser criado; `awaitLoaded()` volta quando a leitura terminou (`false` = o disco falhou: o que está na memória é o padrão).
+- `PhraseBackupCodec`, `PhraseBackup`: o arquivo da cópia das frases e dos ajustes, em bytes. Lista fechada do que entra; `read` é tudo ou nada e não confia no arquivo; `settingsOver` escolhe os ajustes que restaurar troca. Mudou `PhrasesCodec`, `SettingsCodec` ou a tela inicial? Um arquivo antigo tem de continuar legível (`PhraseBackupTest`).
 - `StoredLearnedWordsRepository(store)` (contagens, nunca a frase; `load` `null` = disco falhou agora, não grave por cima), `StoredCalibrationRepository(store)` e `StoredBellSession(store)` (`BellSessionStore`).
 - `StoredDraftRepository(store, wallClockMillis)`: o texto do teclado ainda não falado, com a hora da última mudança; com 12 h ou ilegível, não volta, e é `load` (uma por abertura do app) que o apaga, não o relógio.
 

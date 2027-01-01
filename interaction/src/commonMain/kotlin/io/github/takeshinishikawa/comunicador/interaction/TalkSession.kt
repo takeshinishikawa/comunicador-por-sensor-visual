@@ -238,7 +238,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         }
     }
 
-    /** Ajustes lidos do disco. Não devolver aqui os que saíram em [AppEffect.SaveSettings]: a sessão já os aplicou. */
+    /** Ajustes lidos do disco ou de uma cópia em arquivo. Não devolver aqui os que saíram em [AppEffect.SaveSettings]: a sessão já os aplicou. */
     fun onSettings(settings: AppSettings): List<AppEffect> = input {
         if (settings != this@TalkSession.settings) {
             arbiter.cancel()
@@ -246,7 +246,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         }
     }
 
-    /** Outra árvore de frases, lida do disco: volta à raiz. Não devolver aqui as que saíram em [AppEffect.SavePhrases]. */
+    /** Outra árvore de frases, lida do disco ou de uma cópia em arquivo: volta à raiz. Não devolver aqui as que saíram em [AppEffect.SavePhrases]. */
     fun onPhrases(tree: PhraseTree): List<AppEffect> = input {
         if (tree != this@TalkSession.tree) {
             editor.reset()

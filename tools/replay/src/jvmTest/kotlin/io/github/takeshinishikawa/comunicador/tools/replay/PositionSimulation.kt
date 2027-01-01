@@ -42,8 +42,10 @@ internal class GuardedRoom(
     config: PositionGuard.Config = PositionGuard.Config(),
     /** Para onde olha, dado o que a trava pede; `null` = descansa. */
     private val gaze: (Long, Direction?) -> GazeTarget? = { _, asked -> obey(asked) },
+    /** O modo só vertical: a mesma pessoa, com o horizontal da calibração desligado. */
+    verticalOnly: Boolean = false,
 ) : PositionGuard.Output {
-    val calibration: DirectionCalibration = restCalibration.copy(neutralPose = POSE)
+    val calibration: DirectionCalibration = restCalibration.copy(neutralPose = POSE).let { if (verticalOnly) it.verticalOnly() else it }
     val guard = PositionGuard(this, config).also { it.watch(calibration) }
     private var estimator = AppDirectionReading.estimator(calibration)
     private val session = sessionAt(screen, AppSettings())

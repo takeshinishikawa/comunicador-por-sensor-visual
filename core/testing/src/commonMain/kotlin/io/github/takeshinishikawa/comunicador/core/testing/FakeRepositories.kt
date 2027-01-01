@@ -51,9 +51,12 @@ class FakeSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRep
     override val settings: MutableStateFlow<AppSettings> = MutableStateFlow(initial)
     val saved: MutableList<AppSettings> = mutableListOf()
 
-    override suspend fun update(settings: AppSettings) {
+    override suspend fun awaitLoaded(): Boolean = true
+
+    override suspend fun update(settings: AppSettings): Boolean {
         saved += settings
         this.settings.value = settings
+        return true
     }
 }
 
