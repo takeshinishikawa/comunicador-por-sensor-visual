@@ -91,7 +91,8 @@ internal fun DirectionBoard(
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (hasUp) card(Direction.UP, Modifier.fillMaxWidth().weight(1f))
-        Row(Modifier.fillMaxWidth().weight(if (landscape) 1.9f else if (vertical) 0.5f else 1.7f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val middle = if (vertical) (if (landscape) 1.5f else 0.5f) else if (landscape) 1.9f else 1.7f
+        Row(Modifier.fillMaxWidth().weight(middle), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!vertical) card(Direction.LEFT, Modifier.weight(1f).fillMaxHeight())
             Column(
                 modifier = Modifier.weight(if (landscape) 0.8f else 0.6f).fillMaxHeight(),

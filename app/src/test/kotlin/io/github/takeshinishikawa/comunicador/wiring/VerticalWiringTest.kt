@@ -13,7 +13,6 @@ import io.github.takeshinishikawa.comunicador.data.DefaultPhrases
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** O modo só vertical com as peças de verdade: câmera → roteiro → trava → estimador → sessão → voz, campainha e disco (TK-240). */
@@ -166,8 +165,8 @@ class VerticalWiringTest {
             choose(DirectionMode.TWO_VERTICAL)
             app.act(UiAction.Back)
             answersUpAndDown()
-            look(Direction.LEFT, 4_000) // o lado não existe mais: nada enche nem escolhe
-            assertNull(state.progress.direction)
+            look(Direction.LEFT, 2_000) // o lado não existe mais: é lido como o meio
+            assertTrue(state.progress.armed)
             assertEquals(full, disk.stored.values.single())
             choose(DirectionMode.THREE)
             look(Direction.CENTER, 3_000)

@@ -7,6 +7,7 @@ import io.github.takeshinishikawa.comunicador.core.model.BellState
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
+import io.github.takeshinishikawa.comunicador.core.model.GazeSample
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
@@ -153,6 +154,16 @@ class VerticalAccessTest {
             }
             assertTrue(AppEffect.RingBell in out, "aos $wait, força $strength: $out")
         }
+    }
+
+    /** Hoje a resposta que CIMA dá no caminho já recomeça o prazo; a regra vale também sem ela. */
+    @Test
+    fun theDeadlineWaitsForTheBellEvenWithoutAnAnswerOnTheWay() {
+        val access = VerticalAccess()
+        var now = 0L
+        fun over(ringing: Boolean) = access.panelIsOver(GazeSample(now.also { now += FRAME_NANOS }, Direction.UP, 1f), speaking = false, ringing, choosing = false, 1_000)
+        repeat(600) { assertFalse(over(ringing = true)) }
+        assertTrue(over(ringing = false))
     }
 
     @Test
