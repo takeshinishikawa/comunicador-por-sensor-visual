@@ -1,0 +1,22 @@
+name: Prova telas de voz
+on: { push: { branches: ["prova/voz-sistema"] } }
+permissions: { contents: read }
+jobs:
+  telas:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { api: [26, 30, 33, 36] } }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
+          IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          sdkmanager --install emulator "$IMG" </dev/null 2>&1 | tr "\r" "\n" | tail -1
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
+          echo no | avdmanager create avd -n t -k "$IMG" -d pixel_4 >/dev/null
+          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -gpu swiftshader_indirect -change-locale pt-BR >emu.log 2>&1 &
+          E=$!; sleep 15; kill -0 $E || { cat emu.log; exit 1; }
+          timeout 120 adb wait-for-device; timeout 480 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done' || { tail -20 emu.log; exit 1; }
+          sleep 20; timeout 500 python3 -u prova/telas.py
