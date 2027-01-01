@@ -19,6 +19,8 @@ import io.github.takeshinishikawa.comunicador.core.testing.FakePhraseRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakeSettingsRepository
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.safety.DevicePort
+import io.github.takeshinishikawa.comunicador.safety.DeviceReading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -203,6 +205,27 @@ class FakeDisk : CalibrationRepository {
     override suspend fun clearAll() = stored.clear()
 }
 
+/** Aparelho de mentira: na tomada, com carga, frio e com som. */
+class FakeDevice : DevicePort {
+    var reading = DeviceReading(batteryPercent = 80, plugged = true, overheated = false, alarmMuted = false, totalSilence = false)
+    var failure: (() -> Throwable)? = null
+
+    /** `false` = o volume não sai do lugar, como com o Não Perturbe calando os alarmes. */
+    var obeys = true
+    var reads = 0
+
+    override fun read(): DeviceReading {
+        reads++
+        failure?.let { throw it() }
+        return reading
+    }
+
+    override fun raiseAlarmVolume() {
+        failure?.let { throw it() }
+        if (obeys) reading = reading.copy(alarmMuted = false)
+    }
+}
+
 /** O app inteiro sem Android: [AppController] com câmera, voz, disco e campainha de mentira. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppRig(
@@ -218,6 +241,7 @@ class AppRig(
     val clock = Clock { (1_000_000L + test.testScheduler.currentTime) * 1_000_000L }
     val camera = FakeCamera(clock)
     val voice = FakeVoice(clock)
+    val device = FakeDevice()
     val events = mutableListOf<EventCode>()
     val uncaught = mutableListOf<Throwable>()
     private val log = object : SafeLog {
@@ -226,7 +250,7 @@ class AppRig(
     val scope = CoroutineScope(
         SupervisorJob() + StandardTestDispatcher(test.testScheduler) + CoroutineExceptionHandler { _, e -> uncaught += e },
     )
-    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log, words, background ?: StandardTestDispatcher(test.testScheduler))
+    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log, words, background ?: StandardTestDispatcher(test.testScheduler), device)
     val state: AppUiState get() = app.state.value
 
     fun open(permission: Boolean = true) {

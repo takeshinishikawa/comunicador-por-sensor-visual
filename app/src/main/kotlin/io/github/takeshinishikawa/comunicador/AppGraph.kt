@@ -17,6 +17,7 @@ import io.github.takeshinishikawa.comunicador.data.StoredLearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.data.StoredPhraseRepository
 import io.github.takeshinishikawa.comunicador.data.StoredSettingsRepository
 import io.github.takeshinishikawa.comunicador.data.openKeyValueStore
+import io.github.takeshinishikawa.comunicador.safety.AndroidDevice
 import io.github.takeshinishikawa.comunicador.safety.androidBell
 import io.github.takeshinishikawa.comunicador.wiring.AppController
 import io.github.takeshinishikawa.comunicador.wiring.VisibleScreens
@@ -61,6 +62,7 @@ class AppGraph(context: Context) {
         log = log,
         learnedWords = StoredLearnedWordsRepository(store),
         background = Dispatchers.Default,
+        device = AndroidDevice(context),
     )
 
     init {

@@ -92,7 +92,7 @@ fun StatusStrip(line: StatusLine, fraction: Float, onClick: (() -> Unit)?, modif
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        GazeMark(line.gazeOn, line.tone)
+        if (line.aboutGaze) GazeMark(line.gazeOn, line.tone)
         FitText(line.text, line.tone, Modifier.weight(1f).fillMaxHeight(), maxSp = 16, textAlign = TextAlign.Start)
     }
 }

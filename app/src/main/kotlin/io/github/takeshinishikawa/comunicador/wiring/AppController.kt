@@ -38,6 +38,7 @@ import io.github.takeshinishikawa.comunicador.gaze.PositionGuard
 import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
 import io.github.takeshinishikawa.comunicador.interaction.TalkSession
+import io.github.takeshinishikawa.comunicador.safety.DevicePort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -72,6 +73,7 @@ interface CameraPort : FeatureSource {
  * sessão, e [position] diz o que mostrar. O toque e a campainha não passam por ela. É dela também o pedido de olhar para o meio.
  *
  * @param learnedWords o que o teclado aprendeu; com [background], onde o dicionário é lido, é tudo do [WordMemory].
+ * @param device bateria, tomada, calor e volume da campainha; é tudo dos [DeviceAlerts], que só falam com o canal livre.
  */
 class AppController(
     private val phrases: PhraseRepository,
@@ -85,6 +87,7 @@ class AppController(
     private val log: SafeLog,
     learnedWords: LearnedWordsRepository,
     background: CoroutineContext,
+    device: DevicePort,
 ) {
     private val predictor = WordPredictor()
     private val session = TalkSession(phrases.tree.value, settings.settings.value, GroupedKeyboard(predictor))
@@ -119,6 +122,11 @@ class AppController(
     private var weakUnheard: DirectionCalibration? = null
     private val tracking = TrackingController(camera, { camera.isFailing }, clock, scope, log, ::onFrame)
     private val visible = MutableStateFlow(false)
+
+    /** O que o aparelho precisa que alguém faça antes de o app parar. */
+    val alerts = DeviceAlerts(device, background, visible, clock, scope, log) { text, onEnd ->
+        if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
+    }
     private val words = WordMemory(predictor, learnedWords, background, scope, log) { feed { onWordsChanged() } }
 
     /** Mexeram nos ajustes nesta abertura: o que o disco ainda trouxer é mais velho. */
@@ -144,7 +152,12 @@ class AppController(
         scope.launch { phrases.tree.collect { tree -> if (!phrasesTouched) feed { onPhrases(tree) } } }
         scope.launch { phrases.storage.collect { now -> feed { onPhraseStorage(now) } } }
         scope.launch { settings.settings.collect { saved -> if (!settingsTouched) feed { onSettings(saved) } } }
-        scope.launch { bell.state.collect { now -> feed { onBell(now) } } }
+        scope.launch {
+            bell.state.collect { now ->
+                if (now.isActive) alerts.hush()
+                feed { onBell(now) }
+            }
+        }
         scope.launch { tickForever() }
         words.start()
     }
@@ -210,8 +223,11 @@ class AppController(
         refreshAvailability()
     }
 
-    /** Aberto de novo, e não só de volta à frente ou refeito num giro: a correção do descanso volta ao padrão. */
-    fun onReopened() = setRestCorrection(REST_CORRECTION)
+    /** Aberto de novo, e não só de volta à frente ou refeito num giro: a correção do descanso volta ao padrão, e o aviso dispensado, à tela. */
+    fun onReopened() {
+        setRestCorrection(REST_CORRECTION)
+        alerts.reopened()
+    }
 
     // endregion
 
@@ -432,6 +448,13 @@ class AppController(
         guard.guidanceSpeaking = weakVoice?.isActive == true
     }
 
+    /** Para um aviso do aparelho, que nunca corta ninguém. No meio de um acerto da trava ele tiraria a pessoa do ponto que ela olha. */
+    private fun voiceIsFree(): Boolean {
+        val look = guard.scene?.look
+        val adjusting = look != null && (guard.locked || look == Direction.UP)
+        return !desk.isSpeakingPhrase && !desk.isGuiding && !guide.isActive && !adjusting && !bell.state.value.isActive
+    }
+
     private fun publishPosition() {
         val shown = session.state.gaze == OUT_OF_PLACE || session.state.gaze == CENTER_CHECK
         shownPosition.value = guard.scene?.takeIf { shown }?.let { scene ->
@@ -512,7 +535,8 @@ class AppController(
             is AppEffect.Cue -> when (effect.kind) {
                 CueKind.SELECTED -> desk.beep(Beep.SELECTED)
                 // Com a campainha tocando ninguém ouviria, e a ordem atrapalha quem espera ajuda.
-                CueKind.LOOK_AT_CENTER -> if (!desk.isSpeakingPhrase && !desk.isGuiding && !bell.state.value.isActive) {
+                // O aviso do aparelho não segura o olhar: o pedido o corta, e ele sai inteiro depois.
+                CueKind.LOOK_AT_CENTER -> if (!desk.isSpeakingPhrase && (!desk.isGuiding || alerts.isSpeaking) && !bell.state.value.isActive) {
                     guard.doubtCenter()
                     refreshAvailability()
                 }

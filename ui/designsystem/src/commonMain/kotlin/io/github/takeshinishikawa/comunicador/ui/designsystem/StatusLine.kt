@@ -3,8 +3,8 @@ package io.github.takeshinishikawa.comunicador.ui.designsystem
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 
-/** O que a faixa de estado mostra. @property gazeOn muda o desenho ao lado do texto (cheio ou riscado). */
-data class StatusLine(val text: String, val tone: Tone, val gazeOn: Boolean)
+/** O que a faixa de estado mostra. @property gazeOn muda o desenho ao lado do texto (cheio ou riscado), que só existe se [aboutGaze]. */
+data class StatusLine(val text: String, val tone: Tone, val gazeOn: Boolean, val aboutGaze: Boolean = true)
 
 /** Gesto da campainha primeiro, porque exige resposta imediata; depois o olhar indisponível; por fim a campainha. */
 fun statusLine(gaze: GazeAvailability, holdingBell: Boolean, bellActive: Boolean): StatusLine = when {

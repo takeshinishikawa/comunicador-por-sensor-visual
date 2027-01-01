@@ -4,6 +4,7 @@
 
 ## Responsabilidade
 Campainha: `BellPort` e a retomada da chamada depois de reabrir o app (`BellSessionStore`).
+Avisos do aparelho: bateria, carregador, calor e campainha sem som.
 
 ## API pública
 - `BellController` (`BellPort`, comum): toca 10 s a cada 30 s até `silence()` ou o teto; `resume()` retoma, uma vez por
@@ -13,6 +14,10 @@ Campainha: `BellPort` e a retomada da chamada depois de reabrir o app (`BellSess
 - `androidBell(context, scope, store, capMinutes)` (Android): monta o `BellController` com som de alarme e `BellService`.
   Uma vez por processo, com o escopo do app.
 - `AttentionSound().play()` (Android): som curto, no volume da voz, das frases com `alertCaregiver`. Não é a campainha.
+- `DeviceAlertRules` (comum): `DeviceReading` + tempo → o que mostrar (`shown`) e o que falar (`toSay`/`said`/`cut`). Uma fala por ocorrência,
+  nunca a mesma em menos de 5 min; cortada, tenta de novo após 20 s, no máximo 3 vezes ao todo. Causa que some e volta
+  só recomeça o aviso (topo e fechado) 5 min depois do começo anterior, e oscilar não empurra esse prazo; o ciclo inteiro está no KDoc. `unwatched()` ao voltar à frente: cabo tirado em segundo plano não é avisado. Campainha sem som é só visual. Os textos estão em `AlertKind`.
+- `AndroidDevice` (`DevicePort`, Android): a leitura e `raiseAlarmVolume()`, sem permissão nenhuma. Campo que falha vem `null`.
 
 ## Regras
 - **O som é do processo, não do serviço.** `BellService` só mantém o processo vivo e mostra a notificação com "Silenciar";
