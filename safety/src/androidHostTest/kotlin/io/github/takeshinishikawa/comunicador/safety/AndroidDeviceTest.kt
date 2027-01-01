@@ -71,10 +71,26 @@ class AndroidDeviceTest {
     fun readsAMutedAlarmAndRaisesIt() {
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 0, 0)
         assertEquals(true, device().read().alarmMuted)
-        device().raiseAlarmVolume()
+        device().raiseMutedVolumes()
         val raised = audio.getStreamVolume(AudioManager.STREAM_ALARM)
         assertTrue(raised >= 0.7 * audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), "$raised")
         assertEquals(false, device().read().alarmMuted)
+    }
+
+    @Test
+    fun readsAMutedVoiceAndRaisesOnlyWhatIsSilent() {
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 1, 0)
+        assertEquals(false, device().read().voiceMuted, "baixa não é sem som")
+        device().raiseMutedVolumes()
+        assertEquals(1, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        val silent = device().read()
+        assertEquals(listOf<Boolean?>(true, false), listOf(silent.voiceMuted, silent.alarmMuted))
+        device().raiseMutedVolumes()
+        assertTrue(audio.getStreamVolume(AudioManager.STREAM_MUSIC) >= 0.7 * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+        assertEquals(1, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+        assertEquals(false, device().read().voiceMuted)
     }
 
     @Test
@@ -91,8 +107,9 @@ class AndroidDeviceTest {
         val reading = device(battery(9, 0), Context.AUDIO_SERVICE, Context.POWER_SERVICE).read()
         assertEquals(9, reading.batteryPercent)
         assertNull(reading.alarmMuted)
+        assertNull(reading.voiceMuted)
         assertNull(reading.overheated)
         assertEquals(false, reading.totalSilence)
-        device(null, Context.AUDIO_SERVICE).raiseAlarmVolume()
+        device(null, Context.AUDIO_SERVICE).raiseMutedVolumes()
     }
 }

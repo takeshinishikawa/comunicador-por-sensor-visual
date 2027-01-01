@@ -15,6 +15,7 @@ import io.github.takeshinishikawa.comunicador.safety.AlertKind.BATTERY_CRITICAL
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.BATTERY_LOW
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.OVERHEATED
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.SILENT_BELL
+import io.github.takeshinishikawa.comunicador.safety.AlertKind.SILENT_VOICE
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.UNPLUGGED
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
@@ -75,6 +76,121 @@ class DeviceAlertsWiringTest {
         app.alerts.raiseVolume()
         pass(20)
         assertNull(alert)
+    }
+
+    /** A frase sai muda: a faixa fica, um som no canal de alarme chama uma vez, e o toque conserta. */
+    @Test
+    fun theSilentVoiceIsShownCallsOnceOnTheAlarmChannelAndATouchFixesIt() = appTest {
+        open()
+        device.reading = device.reading.copy(voiceMuted = true)
+        pass(5_000)
+        assertEquals(SILENT_VOICE.text, alert?.text)
+        assertEquals(1, voice.alarmCalls.size)
+        pass(20 * 60_000)
+        assertTrue(alert!!.onTop)
+        assertEquals(1, voice.alarmCalls.size)
+        assertTrue(voice.said.isEmpty() && voice.attentions == 0)
+        app.alerts.raiseVolume()
+        pass(20)
+        assertNull(alert)
+    }
+
+    @Test
+    fun theVoiceMutedAgainSoonIsShownAtOnceButCallsOnlyAfterFiveMinutes() = appTest {
+        open()
+        for (round in 0 until 400) { // muda e volta a cada 2 s, por uns 13 min
+            device.reading = device.reading.copy(voiceMuted = round % 2 == 0)
+            pass(2_000)
+            assertEquals(SILENT_VOICE.takeIf { round % 2 == 0 }, alert?.kind)
+        }
+        assertEquals(3, voice.alarmCalls.size)
+        voice.alarmCalls.zipWithNext { a, b -> assertTrue(b - a >= 5 * 60_000, "$a e $b") }
+    }
+
+    @Test
+    fun closingTheDoNotDisturbStripDoesNotCloseTheSilentVoiceNobodySaw() = appTest {
+        device.reading = device.reading.copy(alarmMuted = true, voiceMuted = true, totalSilence = true)
+        open()
+        pass(5_000)
+        assertEquals(SILENT_BELL, alert?.kind)
+        app.alerts.dismiss(SILENT_BELL)
+        pass(60_000)
+        assertNull(alert)
+        device.reading = device.reading.copy(alarmMuted = false, totalSilence = false)
+        pass(5_000)
+        assertEquals(SILENT_VOICE.text, alert?.text)
+        assertEquals(1, voice.alarmCalls.size)
+    }
+
+    @Test
+    fun closingAStripThatOnlyNamedTheBellDoesNotCloseTheSilentVoice() = appTest {
+        open()
+        device.obeys = false
+        device.reading = device.reading.copy(alarmMuted = true)
+        pass(5_000)
+        app.alerts.raiseVolume()
+        pass(20)
+        device.reading = device.reading.copy(voiceMuted = true)
+        pass(5_000)
+        assertTrue(alert!!.text.contains("aumente o alarme"), alert?.text)
+        app.alerts.dismiss(SILENT_BELL)
+        pass(5_000)
+        assertEquals(SILENT_VOICE, alert?.kind)
+        device.reading = device.reading.copy(alarmMuted = false)
+        pass(5_000)
+        assertEquals(SILENT_VOICE, alert?.kind)
+        assertEquals(1, voice.alarmCalls.size)
+    }
+
+    @Test
+    fun withBothSilentThereIsOneStripNoCallAndClosingClosesBoth() = appTest {
+        device.reading = device.reading.copy(alarmMuted = true, voiceMuted = true)
+        open()
+        pass(60_000)
+        assertEquals(SILENT_BELL, alert?.kind)
+        assertEquals("Campainha e voz sem som. Toque aqui para aumentar o volume.", alert?.text)
+        app.alerts.dismiss(alert!!.kind)
+        pass(60_000)
+        assertNull(alert)
+        assertTrue(voice.alarmCalls.isEmpty())
+        app.onReopened()
+        app.alerts.raiseVolume()
+        pass(5_000)
+        assertNull(alert)
+    }
+
+    /** O som espera a campainha e a frase; cortado pela campainha, não se repete. */
+    @Test
+    fun theCallNeverSoundsOverTheBellNorThePhrase() {
+        appTest {
+            open()
+            app.act(UiAction.RingBell)
+            pass(100)
+            device.reading = device.reading.copy(voiceMuted = true)
+            pass(10_000)
+            assertEquals(SILENT_VOICE, alert?.kind)
+            assertTrue(voice.alarmCalls.isEmpty())
+            app.act(UiAction.SilenceBell)
+            pass(5_000)
+            assertEquals(1, voice.alarmCalls.size)
+        }
+        appTest {
+            open()
+            voice.hangs = true
+            app.act(UiAction.SelectItem("agua"))
+            device.reading = device.reading.copy(voiceMuted = true)
+            pass(10_000)
+            assertTrue(voice.alarmCalls.isEmpty())
+            app.act(UiAction.StopSpeech)
+            passUntil(5_000) { voice.alarmCalls.isNotEmpty() }
+            assertTrue(app.alerts.isSpeaking)
+            app.act(UiAction.RingBell)
+            pass(60)
+            assertFalse(app.alerts.isSpeaking)
+            app.act(UiAction.SilenceBell)
+            pass(60_000)
+            assertEquals(1, voice.alarmCalls.size)
+        }
     }
 
     @Test

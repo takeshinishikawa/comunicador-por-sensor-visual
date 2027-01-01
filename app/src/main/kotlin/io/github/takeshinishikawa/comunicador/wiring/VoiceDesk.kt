@@ -24,6 +24,9 @@ interface VoiceOutput {
     /** Som curto que chama quem cuida. */
     suspend fun attention()
 
+    /** O mesmo som no canal de alarme, para quando o da voz está sem som. */
+    suspend fun attentionOnAlarm()
+
     /** Não bloqueia. */
     fun beep(beep: Beep)
 }
@@ -67,6 +70,9 @@ class VoiceDesk(
             onEnd(safely { output.say(text, (rate() * GUIDE_SPEEDUP).coerceIn(AppSettings.SPEECH_RATE)) } ?: false)
         }.also { guide = it }
     }
+
+    /** Sai em outro canal: não corta fala nem é cortado por ela. Cancelar o cala. */
+    fun attentionOnAlarm(): Job = scope.launch { safely { output.attentionOnAlarm() } }
 
     fun beep(beep: Beep) {
         if (isSpeakingPhrase) return

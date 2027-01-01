@@ -1,6 +1,7 @@
 package io.github.takeshinishikawa.comunicador
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -12,6 +13,7 @@ import android.view.WindowManager
 import android.widget.TextView
 import io.github.takeshinishikawa.comunicador.safety.AttentionSound
 import io.github.takeshinishikawa.comunicador.safety.ReopenBrake
+import io.github.takeshinishikawa.comunicador.safety.openReopenBrake
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,11 +25,14 @@ import kotlinx.coroutines.launch
  * processo do app morre com a tela à vista, seja qual for o motivo, o Android mostra a de baixo, e ela abre a principal de novo. É
  * tela à vista abrindo outra: não pede permissão nenhuma.
  *
- * Nada do app é montado neste processo: nem [ComunicadorApp.graph], nem disco, câmera ou voz. Transparente, só aparece quando o
+ * Nada do app é montado neste processo: nem [ComunicadorApp.graph], nem câmera, voz ou o disco do app, só o arquivo do freio. Transparente, só aparece quando o
  * [ReopenBrake] segura: o texto grande e o som chamam quem cuida, e o toque tenta de novo.
  */
 class GuardActivity : Activity() {
     private lateinit var brake: ReopenBrake
+
+    /** Refeita pela principal que esta conta já tinha aberto: abrir de novo não é outra queda. */
+    private var counted = false
 
     /** Até quando chamar quem cuida; `null` = o freio está solto. */
     private var callUntil: Long? = null
@@ -35,7 +40,8 @@ class GuardActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        brake = ReopenBrake(savedInstanceState?.getLongArray(TIMES) ?: LongArray(0))
+        brake = openReopenBrake(this)
+        counted = savedInstanceState == null && intent.getBooleanExtra(COUNTED, false)
     }
 
     /** Também vem de a tela apagar e acender: parada, só o toque a solta. */
@@ -43,6 +49,10 @@ class GuardActivity : Activity() {
         super.onResume()
         when {
             callUntil != null -> call()
+            counted -> {
+                counted = false
+                open()
+            }
             brake.mayOpen(SystemClock.elapsedRealtime()) -> open()
             else -> stopHere()
         }
@@ -51,11 +61,6 @@ class GuardActivity : Activity() {
     override fun onPause() {
         calling?.cancel()
         super.onPause()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putLongArray(TIMES, brake.times)
-        super.onSaveInstanceState(outState)
     }
 
     private fun open() {
@@ -85,7 +90,7 @@ class GuardActivity : Activity() {
         calling?.cancel()
         calling = CoroutineScope(Dispatchers.Main).launch {
             while (SystemClock.elapsedRealtime() < until) {
-                AttentionSound().play()
+                AttentionSound(onAlarm = true).play() // no canal da campainha: a mídia pode estar sem som
                 delay(CALL_EVERY_MILLIS)
             }
         }
@@ -105,6 +110,15 @@ class GuardActivity : Activity() {
         const val STOPPED = "O comunicador parou de funcionar. Toque aqui para tentar de novo."
         const val CALL_EVERY_MILLIS = 30_000L
         const val CALL_MILLIS = 10 * 60_000L
-        private const val TIMES = "aberturas"
+        private const val COUNTED = "contada"
+
+        /**
+         * Refaz a tarefa com a vigia embaixo, e ela abre a principal de novo.
+         *
+         * @param counted a vigia que se perdeu já tinha contado esta abertura.
+         */
+        fun restore(context: Context, counted: Boolean): Intent = Intent(context, GuardActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            .putExtra(COUNTED, counted)
     }
 }

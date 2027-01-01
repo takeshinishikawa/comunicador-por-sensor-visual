@@ -130,7 +130,7 @@ class AppController(
     private val visible = MutableStateFlow(false)
 
     /** O que o aparelho precisa que alguém faça antes de o app parar. */
-    val alerts = DeviceAlerts(device, background, visible, clock, scope, log) { text, onEnd ->
+    val alerts = DeviceAlerts(device, background, visible, clock, scope, log, { if (voiceIsFree()) desk.attentionOnAlarm() else null }) { text, onEnd ->
         if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
     }
 
@@ -258,7 +258,7 @@ class AppController(
 
     /**
      * Aberto de novo, e não só de volta à frente ou refeito num giro: a correção do descanso volta ao padrão, e o aviso dispensado, à
-     * tela. Do modo seguro, sai se as falhas já são antigas.
+     * tela. Do modo seguro, sai sozinho só aqui, se as falhas já são antigas.
      */
     fun onReopened() {
         setRestCorrection(REST_CORRECTION)
