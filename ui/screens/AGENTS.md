@@ -16,7 +16,7 @@ dentro de `ComunicadorTheme`.
 | `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
 | `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app` |
 | `PaceScreen` + `Pace` | ritmo e voz (velocidade e tom) do cuidador e lugar do sim e não; fixar o app na tela (`ScreenPin`, quem fixa é `:app`); os três prontos partem do padrão de `AppSettings` |
-| `PhraseFileSection` | a cópia das frases em arquivo, no Ritmo (`PhraseFile`): resposta e resumo vêm à vista sozinhos; sim e não trocados e olhar desligado, em destaque |
+| `PhraseFileSection` | a cópia das frases em arquivo, no Ritmo (`PhraseFile`): resposta e resumo vêm à vista sozinhos; sim e não trocados, em destaque |
 | `PhraseEditorScreen` | editor de frases de quem cuida: lista e formulário, como vêm em `PhraseEditorUi`. Com o teclado do Android aberto, a campainha fica à vista. "Mudaram de lugar" e "não conseguiu guardar" ficam embaixo, fora do que rola |
 
 O único estado guardado aqui: se o aviso inteiro está à mostra (nunca por cima do formulário), o texto digitado no editor (em `ComunicadorScreen`, para girar não o perder) e a confirmação de "Esquecer palavras aprendidas" (Ritmo).

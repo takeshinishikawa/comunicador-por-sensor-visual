@@ -6,7 +6,14 @@ import io.github.takeshinishikawa.comunicador.core.model.PhraseText
 import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
 
 /** O que um arquivo de cópia guarda. Sem `toString` de dados: as frases são da pessoa e não podem parar em log. @property date AAAA-MM-DD. */
-class PhraseBackup(val date: String, val phrases: PhraseTree, val settings: AppSettings)
+class PhraseBackup(val date: String, val phrases: PhraseTree, val settings: AppSettings) {
+    /**
+     * Os ajustes depois de restaurar: do arquivo, só os que o Ritmo muda. Os outros ficam como estão em [now]: não têm botão no app, e quem cuida
+     * não teria como desfazer o que um arquivo mudado à mão trouxesse.
+     */
+    fun settingsOver(now: AppSettings): AppSettings =
+        now.copy(dwellMillis = settings.dwellMillis, yesNo = settings.yesNo, speechRate = settings.speechRate, speechPitch = settings.speechPitch)
+}
 
 /** O que saiu de um arquivo escolhido. */
 sealed interface BackupReading {
@@ -32,8 +39,9 @@ sealed interface BackupReading {
  * **Lista fechada:** só isto entra. Calibração, palavras aprendidas, texto não falado e campainha nunca; qualquer outro bloco torna o arquivo
  * ilegível. Mudou o sentido de um bloco, ou entrou outro? Suba [VERSION].
  *
- * **O arquivo não é confiável:** outro app ou uma pessoa pode tê-lo mudado. [read] é tudo ou nada, e só aceita o que o editor de frases e o
- * Ritmo poderiam ter feito. Aceita o que um editor de texto ou app de mensagens põe sem querer: marca no começo (BOM), CRLF e linha no fim.
+ * **O arquivo não é confiável:** outro app ou uma pessoa pode tê-lo mudado. [read] é tudo ou nada: só aceita frases que o editor poderia ter
+ * feito e ajustes dentro da faixa, e destes o app só usa os de [PhraseBackup.settingsOver]. Aceita o que um editor de texto ou app de mensagens
+ * põe sem querer: marca no começo (BOM), CRLF e linha no fim.
  */
 object PhraseBackupCodec {
     /** Uma cópia cheia não passa de algumas dezenas de KB. */
@@ -86,14 +94,18 @@ object PhraseBackupCodec {
         return BackupReading.Copy(PhraseBackup(head[2], phrases, settings))
     }
 
-    /** Quantas frases quem cuida criou, mudou ou ocultou. */
+    /** Quantas frases quem cuida criou, mudou, ocultou ou pôs em outro lugar. Na troca de duas, as duas contam. */
     fun ownPhrases(tree: PhraseTree): Int {
-        var count = 0
+        val own = mutableSetOf<String>()
         tree.root.visit { node ->
             val default = DefaultPhrases.TREE.find(node.id)
-            if (default == null || node.label != default.label || node.spoken != default.spoken || node.hidden != default.hidden) count++
+            if (default == null || node.label != default.label || node.spoken != default.spoken || node.hidden != default.hidden) own += node.id
+            // Só entre as que já vinham no grupo: uma frase nova no meio não muda as outras de lugar.
+            val now = node.children.map { it.id }
+            val before = default?.children.orEmpty().map { it.id }.filter { it in now }
+            now.filter { it in before }.forEachIndexed { i, id -> if (id != before[i]) own += id }
         }
-        return count
+        return own.size
     }
 
     private fun fieldsOf(text: String) = text.removeSuffix("#").split(';').drop(1).map { it.substringBefore('=') to it.substringAfter('=', "") }

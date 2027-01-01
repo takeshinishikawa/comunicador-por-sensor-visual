@@ -20,8 +20,8 @@ data class PhraseCopyUi(
  * O que restaurar vai mudar. Só números e ajustes: nenhuma frase.
  *
  * @property date dia da cópia, AAAA-MM-DD.
- * @property inFile frases criadas, mudadas ou ocultas no arquivo; [today], no app.
+ * @property inFile frases criadas, mudadas, ocultas ou em outro lugar, no arquivo; [today], no app.
  * @property samePhrases as frases são as mesmas.
- * @property settings os do arquivo; os de hoje estão em [AppUiState.settings].
+ * @property settings os do arquivo; os de hoje estão em [AppUiState.settings]. Restaurar só troca os que o Ritmo muda.
  */
 data class PhraseCopySummary(val date: String, val inFile: Int, val today: Int, val samePhrases: Boolean, val settings: AppSettings)

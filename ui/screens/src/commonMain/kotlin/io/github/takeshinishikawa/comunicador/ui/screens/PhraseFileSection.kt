@@ -20,9 +20,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import io.github.takeshinishikawa.comunicador.core.model.AccessMode
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
-import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopySummary
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopyUi
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
@@ -67,15 +65,16 @@ internal fun PhraseFileSection(file: PhraseFile, settings: AppSettings, button: 
 @Composable
 private fun Summary(summary: PhraseCopySummary, settings: AppSettings, file: PhraseFile, button: Modifier) {
     Line("Cópia de ${summary.date.split('-').reversed().joinToString("/")}. Nada mudou ainda.")
-    restoreWarnings(settings, summary.settings).forEach { Line(it, Tone.WARNING) }
+    val warning = restoreWarning(settings, summary.settings)
+    warning?.let { Line(it, Tone.WARNING) }
     if (summary.samePhrases) {
         Line("As frases são as mesmas de hoje.")
     } else {
-        Line("Frases criadas, mudadas ou ocultas: ${summary.inFile} no arquivo, ${summary.today} hoje no app.")
+        Line("Frases criadas, mudadas, ocultas ou em outro lugar: ${summary.inFile} no arquivo, ${summary.today} hoje no app.")
         Line("Restaurar troca todas as frases de hoje pelas do arquivo. Não junta.")
     }
     val changes = restoreChanges(settings, summary.settings)
-    if (settings == summary.settings) Line("Os ajustes são os mesmos de hoje.")
+    if (warning == null && changes.isEmpty()) Line("Os ajustes são os mesmos de hoje.")
     if (changes.isNotEmpty()) Line("Ajustes que mudam:")
     changes.forEach { Line(it) }
     BarButton("Restaurar agora", file.onConfirm, button, Tone.REGION)
@@ -83,14 +82,11 @@ private fun Summary(summary: PhraseCopySummary, settings: AppSettings, file: Phr
 }
 
 /** O que muda o que a pessoa consegue dizer: em destaque, antes de tudo. */
-internal fun restoreWarnings(now: AppSettings, file: AppSettings): List<String> = listOfNotNull(
+internal fun restoreWarning(now: AppSettings, file: AppSettings): String? =
     "Atenção: o lugar do Sim e do Não muda. Hoje é ${yesNoLabel(now.yesNo)} Com o arquivo fica ${yesNoLabel(file.yesNo)} Mostre à pessoa."
-        .takeIf { now.yesNo != file.yesNo },
-    (if (file.accessMode == AccessMode.TOUCH_ONLY) "Atenção: o olhar deixa de escolher. Fica só o toque." else "O olhar volta a escolher.")
-        .takeIf { now.accessMode != file.accessMode },
-)
+        .takeIf { now.yesNo != file.yesNo }
 
-/** Os outros ajustes que mudam, um por linha. */
+/** Os outros ajustes que mudam, um por linha: só os que o Ritmo muda vêm do arquivo. */
 internal fun restoreChanges(now: AppSettings, file: AppSettings): List<String> {
     fun line(name: String, of: (AppSettings) -> Any, label: (AppSettings) -> String) =
         "$name: de ${label(now)} para ${label(file)}.".takeIf { of(now) != of(file) }
@@ -98,17 +94,7 @@ internal fun restoreChanges(now: AppSettings, file: AppSettings): List<String> {
         line("Tempo olhando para escolher", { it.dwellMillis }) { dwellLabel(it.dwellMillis) },
         line("Velocidade da voz", { it.speechRate }) { rateLabel(it.speechRate) },
         line("Tom da voz", { it.speechPitch }) { pitchLabel(it.speechPitch) },
-        line("Direções do olhar", { it.directionMode }) { directionsLabel(it.directionMode) },
-        line("Tempo olhando para cima até a campainha", { it.bellHoldMillis }) { secondsLabel(it.bellHoldMillis) },
-        line("Campainha toca por até", { it.bellCapMinutes }) { "${it.bellCapMinutes} min" },
     )
-}
-
-private fun directionsLabel(mode: DirectionMode) = when (mode) {
-    DirectionMode.TWO_VERTICAL -> "cima e baixo"
-    DirectionMode.TWO_HORIZONTAL -> "esquerda e direita"
-    DirectionMode.THREE -> "três"
-    DirectionMode.FOUR -> "quatro"
 }
 
 @Composable

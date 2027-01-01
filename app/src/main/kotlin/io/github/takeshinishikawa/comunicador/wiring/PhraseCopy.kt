@@ -38,6 +38,8 @@ interface CopyFiles {
  *   com a tela de arquivos aberta: a resposta chega a um app recém-aberto, e espera a leitura.
  * - **"Salvo" só depois de reler** o arquivo e achar os mesmos bytes.
  * - **Restaurar é em dois tempos:** ler e conferir tudo, que não muda nada, e [confirm].
+ * - **O que está à vista vale para as frases de agora:** dá para ir ao editor com o pedido em curso, e cada mudança refaz a resposta
+ *   ([phrasesChanged]). Nos ajustes, quem compara com os de agora é a tela.
  *
  * @param restore põe a cópia no app, na hora, e responde se o celular a guardou.
  * @param showPace leva à tela Ritmo, onde a resposta aparece, se não está nela.
@@ -57,6 +59,9 @@ class PhraseCopy(
 
     /** O arquivo do resumo à mostra. */
     private var pending: PhraseBackup? = null
+
+    /** Refaz a resposta à mostra, se ela depende das frases do app. */
+    private var describe: (() -> PhraseCopyUi)? = null
 
     val fileName: String get() = "frases-${today()}.comunicador"
 
@@ -88,7 +93,11 @@ class PhraseCopy(
             files.write(place, bytes)
             files.read(place, bytes.size + 1).contentEquals(bytes)
         } == true
-        if (saved) PhraseCopyUi(message = "Salvo. Conferi o arquivo, e ele está inteiro.") else failed(NOT_SAVED)
+        if (!saved) return@work failed(NOT_SAVED)
+        val adjustsToo = settings.settings.value == backup.settings
+        described {
+            if (adjustsToo && phrases.tree.value == backup.phrases) PhraseCopyUi(message = "Salvo. Conferi o arquivo, e ele está inteiro.") else failed(SAVED_BEFORE)
+        }
     }
 
     fun openFrom(place: String) = work("Lendo o arquivo…", UNREADABLE) {
@@ -99,20 +108,27 @@ class PhraseCopy(
             BackupReading.Unreadable -> return@work failed(UNREADABLE)
         }
         if (!isDiskRead()) return@work failed(NOT_READ)
-        val now = phrases.tree.value
-        val same = backup.phrases == now
-        if (same && backup.settings == settings.settings.value) {
-            return@work PhraseCopyUi(message = "Este arquivo é igual ao que já está no app. Nada mudou.")
-        }
+        val inFile = withContext(background) { PhraseBackupCodec.ownPhrases(backup.phrases) }
         pending = backup
-        val (inFile, today) = withContext(background) { PhraseBackupCodec.ownPhrases(backup.phrases) to PhraseBackupCodec.ownPhrases(now) }
-        PhraseCopyUi(summary = PhraseCopySummary(backup.date, inFile, today, same, backup.settings))
+        described {
+            val now = phrases.tree.value
+            val same = backup.phrases == now
+            if (same && backup.settingsOver(settings.settings.value) == settings.settings.value) {
+                PhraseCopyUi(message = "Este arquivo é igual ao que já está no app. Nada mudou.")
+            } else {
+                PhraseCopyUi(summary = PhraseCopySummary(backup.date, inFile, PhraseBackupCodec.ownPhrases(now), same, backup.settings))
+            }
+        }
+    }
+
+    /** Quem cuida mudou as frases, e o repositório já as tem. */
+    fun phrasesChanged() {
+        describe?.let { current.value = it() }
     }
 
     /** Troca tudo pelo que o resumo mostrou. Um segundo toque não acha mais o que restaurar. */
     fun confirm() {
-        val backup = pending ?: return
-        pending = null
+        val backup = pending?.takeIf { current.value.summary != null } ?: return
         val stored = restore(backup)
         work("Restaurando…", NOT_STORED) {
             if (withTimeoutOrNull(STORE_LIMIT_MILLIS) { stored.await() } == true) {
@@ -138,7 +154,6 @@ class PhraseCopy(
                 showPace()
                 done = block()
             } finally {
-                if (done.summary == null) pending = null
                 current.value = done
             }
         }
@@ -164,8 +179,12 @@ class PhraseCopy(
         }
     }
 
+    /** A última coisa de um pedido: daqui até a resposta aparecer, nada suspende. */
+    private fun described(by: () -> PhraseCopyUi): PhraseCopyUi = by().also { describe = by }
+
     private fun show(ui: PhraseCopyUi) {
         pending = null
+        describe = null
         current.value = ui
     }
 
@@ -181,6 +200,7 @@ class PhraseCopy(
         const val NOT_READ = "Não consegui ler o que está guardado no celular. Nada mudou no app. Feche o app, abra de novo e tente outra vez."
         const val LEFTOVER = "Se o arquivo apareceu no celular, ele não serve: apague."
         const val NOT_SAVED = "Não salvei. $LEFTOVER Veja se falta espaço e tente de novo."
+        const val SAVED_BEFORE = "O arquivo foi salvo, mas sem o que você mudou depois de tocar em Salvar. Salve de novo."
         const val UNREADABLE = "Não consegui ler o arquivo. Nada mudou."
         const val NOT_STORED = "As frases e os ajustes do arquivo estão no app, mas o celular não conseguiu guardar: valem só até fechar o app. Veja se falta espaço no celular."
     }

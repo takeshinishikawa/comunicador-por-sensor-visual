@@ -1,7 +1,9 @@
 package io.github.takeshinishikawa.comunicador.wiring
 
+import io.github.takeshinishikawa.comunicador.core.model.AccessMode
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.LearnedWords
 import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
@@ -408,6 +410,117 @@ class PhraseCopyWiringTest {
                 pass(200)
                 assertEquals(AppSettings(), state.settings)
             }
+        }
+    }
+
+    /** Vai ao editor com o pedido em curso e volta com "Banho" salvo; [late] = a resposta chegou com o editor ainda aberto, antes de salvar. */
+    private fun AppRig.editMeanwhile(late: Boolean) {
+        pass(1_000)
+        assertNotNull(ui.busy)
+        listOf(UiAction.OpenPhraseEditor, UiAction.OpenPhraseGroup("banheiro"), UiAction.NewPhrase).forEach(app::act)
+        if (late) pass(20_000)
+        assertEquals(!late, ui.busy != null)
+        listOf(UiAction.SavePhrase(null, "Banho", "Quero tomar banho."), UiAction.Back, UiAction.Back).forEach(app::act)
+        assertEquals(AppScreen.PACE, state.screen)
+        if (!late) pass(20_000) // e, se já respondeu, nem um instante: o que está à vista já é o certo
+    }
+
+    /** O arquivo só muda os ajustes, e uma frase nasce enquanto ele é lido: o resumo tem de dizer que ela vai embora. */
+    @Test
+    fun aPhraseMadeWhileTheFileIsReadIsInTheSummary() {
+        opened(Disk()) {
+            open()
+            adjust { it.copy(dwellMillis = 1_500) }
+            save()
+        }
+        for (late in listOf(false, true)) opened(Disk()) {
+            open()
+            files.delayMillis = 8_000
+            app.copy.openFrom(FILE)
+            editMeanwhile(late)
+            assertEquals(listOf(0, 1, false), ui.summary?.run { listOf(inFile, today, samePhrases) }, "late=$late")
+            app.copy.dismiss()
+            app.copy.confirm()
+            pass(200)
+            assertEquals("Quero tomar banho.", touch("minha-1"))
+        }
+    }
+
+    /** "É igual" e "Salvo" também são sobre as frases, e também envelhecem. */
+    @Test
+    fun theOtherAnswersFollowAPhraseMadeMeanwhile() {
+        for (late in listOf(false, true)) opened(Disk()) {
+            open()
+            files.delayMillis = 0
+            save()
+            files.delayMillis = 4_000
+            app.copy.openFrom(FILE)
+            editMeanwhile(late)
+            assertEquals(listOf(0, 1, false), ui.summary?.run { listOf(inFile, today, samePhrases) }, "late=$late")
+            app.copy.saveTo(FILE)
+            pass(1_000)
+            app.act(UiAction.OpenPhraseEditor)
+            app.act(UiAction.OpenPhraseGroup("banheiro"))
+            if (late) pass(20_000)
+            app.act(UiAction.HidePhrase("minha-1", hidden = true))
+            pass(20_000)
+            assertFailed("salvar, late=$late", "foi salvo, mas sem o que você mudou", "Salve de novo")
+        }
+    }
+
+    /** Ajuste mudado no Ritmo com o pedido em curso ou com o resumo à vista. */
+    @Test
+    fun anAdjustMadeMeanwhileIsNeitherLostNorHidden() {
+        opened(Disk()) {
+            open()
+            adjust { it.copy(dwellMillis = 1_500) }
+            save()
+            files.delayMillis = 4_000
+            app.copy.saveTo(FILE)
+            pass(1_000)
+            adjust { it.copy(dwellMillis = 2_000) }
+            pass(20_000)
+            assertFailed("salvar", "foi salvo, mas sem o que você mudou")
+            app.copy.openFrom(FILE)
+            pass(1_000)
+            adjust { it.copy(dwellMillis = 1_500) }
+            pass(20_000)
+            assertEquals("Este arquivo é igual ao que já está no app. Nada mudou.", ui.message)
+            app.copy.openFrom(FILE)
+            pass(1_000)
+            adjust { it.copy(yesNo = YesNoMapping.DOWN_YES) }
+            pass(20_000)
+            assertEquals(AppSettings(dwellMillis = 1_500), ui.summary?.settings) // a tela o compara com os de agora
+            adjust { it.copy(speechPitch = 0.8f) }
+            app.copy.confirm()
+            assertEquals(AppSettings(dwellMillis = 1_500), state.settings)
+        }
+    }
+
+    /** Arquivo mudado à mão com ajustes que não têm botão no app: não entram, nem na sessão nem no disco. */
+    @Test
+    fun adjustsWithoutAButtonStayAsTheyAre() {
+        savedFile()
+        val good = files.files.getValue(FILE).decodeToString()
+        val bad = good.replace("accessMode=GAZE", "accessMode=TOUCH_ONLY").replace("directionMode=THREE", "directionMode=TWO_HORIZONTAL").replace("bellCapMinutes=10", "bellCapMinutes=1")
+        assertEquals(good.length + 14, bad.length)
+        files.files[FILE] = bad.encodeToByteArray()
+        val disk = Disk()
+        val expected = AppSettings(dwellMillis = 1_500, speechRate = 1.2f, yesNo = YesNoMapping.DOWN_YES)
+        assertEquals(DirectionMode.THREE to AccessMode.GAZE, expected.directionMode to expected.accessMode)
+        opened(disk) {
+            open()
+            openFile()
+            app.copy.confirm()
+            pass(200)
+            assertEquals(expected, state.settings)
+            openFile()
+            assertEquals("Este arquivo é igual ao que já está no app. Nada mudou.", ui.message)
+        }
+        opened(disk) {
+            open()
+            pass(200)
+            assertEquals(expected, state.settings)
         }
     }
 

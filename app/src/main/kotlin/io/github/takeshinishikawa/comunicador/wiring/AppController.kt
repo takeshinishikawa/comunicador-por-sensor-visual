@@ -221,18 +221,19 @@ class AppController(
     }
 
     /**
-     * Troca as frases e os ajustes pelos da cópia, já na sessão, como se quem cuida os tivesse mudado. As duas gravações começam antes das de
-     * qualquer toque seguinte, e cada uma grava o valor mais novo.
+     * Troca as frases e os ajustes do Ritmo pelos da cópia, já na sessão, como se quem cuida os tivesse mudado. As duas gravações começam antes
+     * das de qualquer toque seguinte, e cada uma grava o valor mais novo.
      */
     private fun restore(backup: PhraseBackup): Deferred<Boolean> {
         phrasesTouched = true
         settingsTouched = true
         val before = session.state.settings
+        val adjusts = backup.settingsOver(before)
         feed { onPhrases(backup.phrases) }
-        feed { onSettings(backup.settings) }
+        feed { onSettings(adjusts) }
         sampleIfVoiceChanged(before)
-        return scope.async {
-            val adjusted = async(start = CoroutineStart.UNDISPATCHED) { settings.update(backup.settings) }
+        return scope.async(start = CoroutineStart.UNDISPATCHED) {
+            val adjusted = async(start = CoroutineStart.UNDISPATCHED) { settings.update(adjusts) }
             phrases.save(backup.phrases)
             adjusted.await() && phrases.storage.value == PhraseStorage.READY
         }
@@ -642,7 +643,9 @@ class AppController(
             is AppEffect.SaveSettings -> save(effect.settings)
             is AppEffect.SavePhrases -> {
                 phrasesTouched = true
-                scope.launch { phrases.save(effect.tree) }
+                // Sem esperar a vez: o repositório já tem as frases novas quando a cópia em arquivo as confere.
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { phrases.save(effect.tree) }
+                copy.phrasesChanged()
             }
             is AppEffect.LearnPhrase -> words.learn(effect.text)
             AppEffect.ForgetWords -> words.forget()
@@ -650,7 +653,7 @@ class AppController(
     }
 
     private fun save(new: AppSettings) {
-        scope.launch { settings.update(new) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { settings.update(new) }
     }
 
     private inline fun guarded(block: () -> Unit) {

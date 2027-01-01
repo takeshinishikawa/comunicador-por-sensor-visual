@@ -1,6 +1,8 @@
 package io.github.takeshinishikawa.comunicador.data
 
+import io.github.takeshinishikawa.comunicador.core.model.AccessMode
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.PhraseNode
 import io.github.takeshinishikawa.comunicador.core.model.PhraseText
 import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
@@ -51,6 +53,29 @@ class PhraseBackupTest {
         }
         assertEquals(0, PhraseBackupCodec.ownPhrases(DefaultPhrases.TREE))
         assertEquals(3, PhraseBackupCodec.ownPhrases(edited))
+    }
+
+    /** Mudar de lugar também é de quem cuida, e se perderia; uma frase nova no meio não tira as outras do lugar. */
+    @Test
+    fun phrasesMovedInsideAGroupAreCounted() {
+        fun count(change: (List<PhraseNode>) -> List<PhraseNode>) = PhraseBackupCodec.ownPhrases(DefaultPhrases.TREE.with("banheiro") { it.copy(children = change(it.children)) })
+        val new = PhraseNode("minha-1", "Oi", "Oi")
+        assertEquals(2, count { it.reversed() })
+        assertEquals(3, count { it.reversed() + new })
+        assertEquals(1, count { listOf(new) + it })
+        assertEquals(2, count { (go, change) -> listOf(change.copy(hidden = true), go) })
+        assertEquals(0, count { it.drop(1) })
+    }
+
+    /** Os que não têm botão no app ficam como estão: quem cuida não teria como desfazê-los. */
+    @Test
+    fun onlyTheAdjustsOfThePaceScreenComeFromTheFile() {
+        val now = AppSettings(
+            directionMode = DirectionMode.FOUR, accessMode = AccessMode.TOUCH_ONLY, bellHoldMillis = 2_000, bellCapMinutes = 7, dwellMillis = 700, speechRate = 0.9f,
+        )
+        val file = settings.copy(directionMode = DirectionMode.TWO_HORIZONTAL)
+        val expected = now.copy(dwellMillis = 1_500, yesNo = YesNoMapping.DOWN_YES, speechRate = 1.2f, speechPitch = 0.8f)
+        assertEquals(expected, copy(file(settings = file)).settingsOver(now))
     }
 
     /** Cheio até o limite do editor, ainda cabe. */
