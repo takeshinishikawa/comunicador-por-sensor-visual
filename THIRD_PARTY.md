@@ -103,13 +103,13 @@ feito em 01/01/2027 pelos textos que restam no binário. Ele prova o que aparece
 biblioteca (o binário é uma compilação interna do Google): as licenças foram lidas na versão que o MediaPipe 0.10.35 fixa no `WORKSPACE` dele
 ou, sem isso, no ramo principal do projeto.
 
+Versão nova do MediaPipe: a CI reprova até a versão mudar também em `componentes.txt`. Refaça o inventário antes de mudá-la.
+
 ### Falta conferir
 
 - **libyuv**, dentro do `libimage_processing_util_jni.so` (`androidx.camera:camera-core` 1.7.0): BSD-3-Clause, pelo POM e pelo `build.gradle` do
   `camera-core`. Falta ler o aviso de copyright na fonte (chromium.googlesource.com). Até lá, a tela diz que ele falta e mostra o modelo geral
   da licença (`text/BSD-3-Clause.txt`, github.com/spdx/license-list-data, commit `67703f3a37fea2bb626dd88c4ac8adb7f8113209`).
-
-Versão nova do MediaPipe: a CI reprova até a versão mudar também em `componentes.txt`. Refaça o inventário antes de mudá-la.
 
 ## Arquivos copiados de outros projetos
 
