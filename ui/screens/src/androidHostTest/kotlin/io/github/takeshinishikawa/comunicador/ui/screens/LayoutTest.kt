@@ -434,7 +434,7 @@ class LayoutTest : UiHostTest() {
     fun paceIsWholeWithTheVoiceMissing() = paceIsWholeWith(
         VoiceSetup(
             noVoice + "Toque em Baixar a voz e, na lista, escolha português (Brasil). Precisa de internet só para baixar.",
-            missing = true, action = "Abrir os ajustes de voz", asked = 1,
+            missing = true, action = "Abrir os ajustes de voz", asked = 0,
         ) {},
     )
 

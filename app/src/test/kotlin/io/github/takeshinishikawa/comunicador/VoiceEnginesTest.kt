@@ -5,7 +5,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioManager
 import android.os.Bundle
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -24,6 +23,10 @@ import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.safety.AlertKind
+import io.github.takeshinishikawa.comunicador.safety.AndroidDevice
+import io.github.takeshinishikawa.comunicador.voice.SystemTtsEngine
+import io.github.takeshinishikawa.comunicador.voice.SystemVoiceChoice
+import io.github.takeshinishikawa.comunicador.voice.SystemVoiceStatus
 import io.github.takeshinishikawa.comunicador.wiring.GOOGLE_VOICE
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
 import io.github.takeshinishikawa.comunicador.wiring.VoiceState
@@ -66,7 +69,7 @@ class VoiceEnginesTest {
     fun start() {
         FakeEngines.reset()
         application.guardRestored = true
-        application.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_MUSIC, 1, 0)
+        AndroidDevice(application).raiseMutedVolumes() // mudo de fábrica neste Android simulado
     }
 
     private fun AndroidComposeUiTest<MainActivity>.passUntil(what: String, condition: () -> Boolean) {
@@ -80,6 +83,20 @@ class VoiceEnginesTest {
     }
 
     private fun AndroidComposeUiTest<MainActivity>.nextScreen(): Intent? = shadowOf(assertNotNull(activity)).nextStartedActivity
+
+    /** Sem voz nenhuma, o motor respondeu; e sabe-se de quem mais dá para tentar. */
+    @Test
+    fun anEngineWithoutVoicesStillAnswers() {
+        FakeEngines.voices = mapOf(FakeEngines.DEFAULT to emptyList(), GOOGLE_VOICE to emptyList())
+        TextToSpeech(application) {}.run {
+            assertEquals(TextToSpeech.SUCCESS, setOnUtteranceProgressListener(null))
+            assertEquals(emptySet(), voices)
+            assertEquals(2, engines.size)
+        }
+        val status = runBlocking { SystemTtsEngine(application).awaitStatus() }
+        val installed = listOf(FakeEngines.DEFAULT, GOOGLE_VOICE)
+        assertEquals(SystemVoiceStatus(FakeEngines.DEFAULT, installed, SystemVoiceChoice.NoPortuguese, applied = false, answered = true), status)
+    }
 
     @Test
     fun theVoiceOfAnotherInstalledEngineSpeaksWhenTheDefaultHasNone() {
