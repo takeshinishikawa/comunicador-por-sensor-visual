@@ -23,7 +23,6 @@ class SystemVoiceStartTest {
     @Test
     fun aVoiceThatAnswersDuringItsConstructionIsUsed() {
         HastyTextToSpeech.answer = TextToSpeech.SUCCESS
-        ShadowTextToSpeech.addVoice(Voice("pt-BR-teste", Locale.forLanguageTag("pt-BR"), Voice.QUALITY_NORMAL, Voice.LATENCY_NORMAL, false, emptySet()))
         assertEquals(true, isReady())
     }
 
@@ -33,7 +32,11 @@ class SystemVoiceStartTest {
         assertEquals(false, isReady())
     }
 
-    private fun isReady() = runBlocking { SystemTtsEngine(RuntimeEnvironment.getApplication()).awaitReady() }
+    /** Há sempre uma voz que serve: o que muda é a resposta. */
+    private fun isReady(): Boolean {
+        ShadowTextToSpeech.addVoice(Voice("pt-BR-teste", Locale.forLanguageTag("pt-BR"), Voice.QUALITY_NORMAL, Voice.LATENCY_NORMAL, false, emptySet()))
+        return runBlocking { SystemTtsEngine(RuntimeEnvironment.getApplication()).awaitReady() }
+    }
 }
 
 @Implements(TextToSpeech::class)
