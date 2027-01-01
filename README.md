@@ -13,7 +13,7 @@ Este software é uma ferramenta de comunicação. **Não é um dispositivo médi
 - Gratuito e sem limite de uso.
 - Funciona sem internet: o app não pede permissão de internet.
 - Privacidade: imagens da câmera e pontos do rosto ficam só na memória e nunca são gravados.
-- Usa a voz em português do Brasil instalada no celular, sem internet. Sem ela, o app mostra o texto na tela e toca um som, mas não fala.
+- Usa a voz em português do Brasil instalada no celular, sem internet. Sem ela, o app mostra o texto na tela e toca um som, mas não fala. Nesse caso, avisa e mostra a quem cuida como instalar a voz.
 - O toque do cuidador sempre funciona.
 - Meta: rodar bem em celulares de entrada. Ainda não foi testado em um.
 

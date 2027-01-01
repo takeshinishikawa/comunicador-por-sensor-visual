@@ -213,6 +213,10 @@ class FakeEngines {
         listener.onInit(TextToSpeech.SUCCESS)
     }
 
+    /** O de verdade procuraria o serviço de voz e responderia que não há. */
+    @Implementation
+    fun initTts(): Int = TextToSpeech.SUCCESS
+
     @Implementation
     fun getDefaultEngine(): String = DEFAULT
 
