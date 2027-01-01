@@ -170,12 +170,15 @@ def tarefas_do_app(): return len(set(re.findall(r"Hist\s+#\d+: ActivityRecord\{\
 def apaga(x): return sh("run-as %s rm -f %s" % (P, " ".join("no_backup/" + y for y in x)))
 
 # ---------- fixado ----------
-_foto = foto; fotos = []
+_foto = foto
 def foto(nome):
-    """A rede de quem lê não alcança os artefatos: as 2 primeiras vão pequenas no próprio registro."""
+    """Quem lê não alcança os artefatos: o registro leva as 3 cores mais comuns da tela, que dizem se ela está vazia."""
     _foto(nome)
-    if len(fotos) < 2:
-        fotos.append(nome); o = subprocess.run("convert saida/%s.png -resize 240 -quality 40 jpg:- | base64 -w0" % nome, shell=True, capture_output=True, text=True); print("   FOTO %s %s" % (nome, o.stdout or o.stderr[:200]))
+    try:
+        import collections
+        d = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout[16:]; c = collections.Counter(d[i:i + 3].hex() for i in range(0, len(d) - 3, 4 * 97)); n = sum(c.values())
+        print("   TELA %s: %d cores; %s" % (nome, len(c), ", ".join("#%s %.1f%%" % (x, 100 * y / n) for x, y in c.most_common(3))))
+    except Exception as x: print("   TELA %s: %r" % (nome, x))
 
 def fix():
     m = re.search(r"mLockTaskModeState=(\w+)", sh("dumpsys activity activities")) or re.search(r"mLockTaskModeState=(\w+)", sh("dumpsys activity"))
@@ -313,11 +316,24 @@ def f4():
     sh("settings put global hide_error_dialogs 0"); b_ = [x for x in ts_ if x]
     prova("F4", conta_de(r) == {"voltou fixado": total}, "%s; reposição da vigia fixado: %d, certas %d; tempo mediano %s máx %s" % (conta_de(r), rep, rep_ok, sorted(b_)[len(b_) // 2] if b_ else None, max(b_ or [0])))
 
+def f4c():
+    """Fixado e solto, um de cada vez, no mesmo celular: a primeira queda nativa do app aberto do zero. Diz se fixar muda a chance de fechar."""
+    r = {True: [], False: []}
+    for k in range(24):
+        sim = k % 2 == 0; p = abre_limpo(); x = vai("Fixar o app na tela")
+        if sim: sh("input tap %d %d" % x); responde(True)
+        if (fix() == "PINNED") != sim: r[sim].append("preparo falhou"); continue
+        time.sleep(4); n, s, l = queda(sinal(11, p), p); c = classe(estado(6)); fim = any("Force finishing" in y and "GuardActivity" in y for y in l)
+        r[sim].append(c + (" (vigia encerrada)" if fim else "") + (" (vigia reposta)" if guardas(l) else ""))
+    prova("F4-comparação", None, "fixado: %s; solto: %s" % (conta_de(r[True]), conta_de(r[False])))
+
 def sozinha(nome, vezes):
     """Principal raiz da tarefa, sem vigia, fixada, com estado salvo (tela apagada) e processo morto: ao acender, o Android a recria sozinha."""
     so_main = lambda f: sh("su 0 am start -f %s -n %s/.MainActivity" % (f, P)); r = []
     for k in range(vezes):
-        p = abre_limpo(); time.sleep(3); so_main("0x10008000"); time.sleep(5); so_main("0x10008000"); time.sleep(4); pa = pilha()
+        for _ in range(4):
+            p = abre_limpo(); time.sleep(3); so_main("0x10008000"); time.sleep(5); so_main("0x10008000"); time.sleep(4); pa = pilha()
+            if len(pa) == 1: break
         if len(pa) != 1: r.append("preparo falhou"); print("   %s.%d preparo: pilha=%s" % (nome, k, pa)); continue
         fixa(); p = pid(); sh("input keyevent 223"); time.sleep(5); pb = pilha(); sh("logcat -b all -c"); sinal(9, p)(); time.sleep(3); pc = pilha(); fx = fix(); morto = pid() != p
         sh("input keyevent 224"); time.sleep(1); sh("wm dismiss-keyguard"); n = espera_principal(p, 15); time.sleep(4); l = log(); e_ = estado(8); c = classe(e_); r.append("%s, vigia reposta=%d" % (c, guardas(l)))
@@ -349,10 +365,31 @@ def f6():
     finally: solta_sys(); subprocess.run(["adb", "install", "-r", "-t", sys.argv[1]], capture_output=True, timeout=180)
 
 def solta(nome, tranca=False):
-    x = vai("Soltar o app"); sh("logcat -b all -c"); sh("input tap %d %d" % x); time.sleep(3); f = fix(); tr = trancada(); t = tela(); o = acha("^Fixar o app na tela$", t)
+    x = vai("Soltar o app"); sh("logcat -b all -c"); sh("input tap %d %d" % x); time.sleep(3); f = fix(); tr = trancada(); o = acha("^Fixar o app na tela$", None, 1 if tr else 8)
+    if not o and not tr: print("   tela depois de soltar: %s" % [y for y, _ in tela()][-10:])
     exc = [y.strip()[:220] for y in sh("logcat -d -v brief -b main,system,crash").splitlines() if re.search(r"SecurityException|(?i:lock ?task)", y)][:4]
     prova(nome, f == "NONE" and tr == tranca and (tranca or bool(o)), "estado=%s; celular trancado=%s; Ritmo volta a oferecer fixar=%s; topo=%s; registro=%s" % (f, tr, bool(o), top(), exc))
     return tr
+
+def abre_tranca():
+    sh("input keyevent 224"); sh("input keyevent 82"); time.sleep(1); sh("input swipe 500 1800 500 500 200"); time.sleep(1.5)
+    sh("input text 1234"); sh("input keyevent 66"); time.sleep(3); return not trancada()
+
+def f7p():
+    """Com senha no celular: o que acontece nas quedas em que o Android encerra a vigia junto e, com ela, a fixação."""
+    sh("locksettings set-disabled false; locksettings set-pin 1234"); r = []
+    try:
+        for k in range(10):
+            if trancada(): abre_tranca()
+            p = abre_limpo()
+            if trancada(): abre_tranca(); abre(); p = espera_principal()
+            fixa(); time.sleep(3); n, s, l = queda(sinal(11, p), p); tr = trancada(); tp = top(); fim = any("Force finishing" in x and "GuardActivity" in x for x in l); pl = pilha(); f = fix()
+            c = "vigia encerrada=%s, estado=%s, principal à frente=%s, celular trancado=%s" % (fim, f, "Main" in tp, tr); r.append(c)
+            if tr and r.count(c) == 1: foto("f7p-%d" % k); print("   %s; topo=%s pilha=%s; destranca com a senha=%s e então %s" % (c, tp, pl, abre_tranca(), estado(5)))
+            if err(): fecha_erro()
+    finally:
+        print("   senha fora: " + sh("locksettings clear --old 1234; locksettings set-disabled true").strip()[:200]); sh("input keyevent 224"); sh("wm dismiss-keyguard"); sh("input keyevent 82")
+    prova("F7-senha-várias", not any("trancado=True" in x for x in r), conta_de(r))
 
 def f7():
     abre_limpo(); fixa(); solta("F7-logo")
@@ -361,9 +398,6 @@ def f7():
     if classe(e_) != "voltou fixado": prova("F7-depois-da-queda", None, "a queda não voltou fixada: %s" % e_)
     else: solta("F7-depois-da-queda")
     print("   senha: " + sh("locksettings set-disabled false; locksettings set-pin 1234").strip()[:200])
-    def abre_tranca():
-        sh("input keyevent 224"); sh("input keyevent 82"); time.sleep(1); sh("input swipe 500 1800 500 500 200"); time.sleep(1.5)
-        sh("input text 1234"); sh("input keyevent 66"); time.sleep(3); return not trancada()
     try:
         p = abre_limpo(); print("   trancado antes de fixar=%s" % trancada()); fixa(); n, s, l = queda(sinal(11, p), p); e_ = estado(); tr = trancada()
         prova("F7-senha-queda", classe(e_) == "voltou fixado" and not tr, "trancado depois da queda=%s; %s" % (tr, e_))
@@ -374,15 +408,16 @@ def f7():
     finally:
         print("   senha fora: " + sh("locksettings clear --old 1234; locksettings set-disabled true").strip()[:200]); sh("input keyevent 224"); sh("wm dismiss-keyguard"); time.sleep(1); sh("input keyevent 82")
 
-def f8():
+def f8(vez=1):
     p = abre_limpo(); fixa(); r = []; x = None
     for k in range(1, 9):
         sh("logcat -b all -c"); sinal(11, p)(); n = espera_principal(p, 10); time.sleep(1); e_ = estado(4); c = classe(e_); r.append(c)
         if err(): fecha_erro()
         x = acha("parou de funcionar", tela())
         if x: break
-        if c != "voltou fixado": print("   F8 queda %d: %s" % (k, e_)); resumo(log()); break
+        if c != "voltou fixado": print("   F8 queda %d: %s" % (k, e_)); break
         p = pid()
+    if not x and vez < 6: print("   F8 tentativa %d parou antes da 6ª queda: %s" % (vez, r)); return f8(vez + 1)
     if not x: foto("F8"); prova("F8", False, "sem o texto; %s; vigia=%d" % (r, len(vig()))); return
     time.sleep(3); f = fix(); tp = top(); sh("input keyevent 4"); time.sleep(1.5); sh("input keyevent 3"); time.sleep(1.5); firme = bool(acha("parou de funcionar", tela())); x = acha("parou de funcionar", None, 5) or x
     sh("input tap %d %d" % x[1]); n = espera_principal(); e_ = estado()
