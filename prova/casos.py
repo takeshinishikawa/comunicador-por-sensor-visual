@@ -423,6 +423,30 @@ def f8(vez=1):
     sh("input tap %d %d" % x[1]); n = espera_principal(); e_ = estado()
     prova("F8", k == 6 and f == "PINNED" and firme and classe(e_) == "voltou fixado", "texto na %dª queda, estado=%s topo=%s; resiste a Voltar e Início=%s; toque reabriu=%s: %s" % (k, f, tp, firme, bool(n), e_))
 
+def f8r():
+    """O toque no texto "parou de funcionar" reabre sempre? Fixado com Voltar e Início antes, fixado sem, e solto."""
+    r = {}; ruim = 0
+    for k in range(12):
+        v = ("fixado+teclas", "fixado", "solto")[k % 3]; p = abre_limpo()
+        if v != "solto": fixa()
+        x = None
+        for q in range(1, 8):
+            sinal(11, p)(); n = espera_principal(p, 7); time.sleep(1.5)
+            if err(): fecha_erro()
+            if not n: x = acha("parou de funcionar", None, 5); break
+            p = pid()
+        if not x: r.setdefault(v, []).append("fechou antes do texto"); continue
+        if v == "fixado+teclas": sh("input keyevent 4"); time.sleep(1.5); sh("input keyevent 3"); time.sleep(1.5)
+        sh("logcat -b all -c"); sh("input tap %d %d" % x[1]); t0 = time.time(); n = espera_principal(t=30); c = "reabriu" if n and util(6) else "NÃO reabriu em 30 s"; r.setdefault(v, []).append(c)
+        if c != "reabriu":
+            ruim += 1; print("   F8r.%d %s %s: fix=%s topo=%s pilha=%s principal=%r vigia=%r janela=%s" % (k, v, c, fix(), top(), pilha(), pid(), pid(True), err())); foto("f8r-%d" % k)
+            if ruim <= 2:
+                for y in [y for y in sh("logcat -d -v epoch -b main,system,crash").splitlines() if (P in y or "omunicador" in y or re.search(r"ActivityT?a?s?k?Manager", y))][:40]: print("      " + y.strip()[:260])
+                print("      processos: " + " / ".join(y for y in sh("ps -A -o PID,STAT,WCHAN,NAME").splitlines() if P in y))
+            time.sleep(30); print("   +30 s: pilha=%s" % pilha()); sh("input tap %d %d" % x[1]); time.sleep(4); print("   outro toque: pilha=%s" % pilha())
+            sh("input keyevent 223"); time.sleep(3); sh("input keyevent 224"); time.sleep(1); sh("wm dismiss-keyguard"); n = espera_principal(t=12); print("   apagar e acender a tela: voltou=%s pilha=%s" % (bool(n), pilha()))
+    prova("F8-toque", all("NÃO" not in y for z in r.values() for y in z), {a: conta_de(b) for a, b in r.items()})
+
 API = int(sh("getprop ro.build.version.sdk").strip())
 r = subprocess.run(["adb", "install", "-r", "-t", sys.argv[1]], capture_output=True, text=True, timeout=180); print(r.stdout.strip(), r.stderr.strip()[:300])
 sh("settings put system accelerometer_rotation 0"); sh("locksettings set-disabled true"); sh("svc power stayon true")
