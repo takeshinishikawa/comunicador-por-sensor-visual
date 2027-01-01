@@ -88,6 +88,20 @@ class StoredSettingsRepositoryTest {
         assertEquals(next, open(store).settings.value)
     }
 
+    /** Quem salva uma cópia precisa saber se o que está na memória é o do disco ou só o padrão, e quem restaura, se ficou guardado. */
+    @Test
+    fun saysIfTheDiskWasReadAndIfItKeptTheChange() = runTest {
+        assertEquals(true, StoredSettingsRepository(MemoryStore(), backgroundScope).awaitLoaded())
+        val store = stored(SettingsCodec.encode(custom)).apply { failReads = true; failWrites = true }
+        val repository = StoredSettingsRepository(store, backgroundScope)
+        assertEquals(false, repository.awaitLoaded())
+        assertEquals(false, repository.update(custom))
+        assertEquals(false, repository.awaitLoaded())
+        store.failWrites = false
+        assertEquals(true, repository.update(custom))
+        assertEquals(true, repository.awaitLoaded())
+    }
+
     @Test
     fun changeMadeWhileLoadingIsNotOverwrittenByTheOldFile() = runTest {
         val gate = CompletableDeferred<Unit>()
