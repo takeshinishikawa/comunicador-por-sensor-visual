@@ -428,7 +428,7 @@ class AppController(
         mode = session.state.settings.directionMode
         val measured = guide.verticalOfFailed?.takeIf { mode == DirectionMode.TWO_VERTICAL }
         if (measured != null) key?.let { keep(it, measured) }
-        if (ready || measured != null) use(key?.let(known::get)) // senão, quem ainda lê o disco a usa
+        if (ready) use(key?.let(known::get)) // senão, quem ainda lê o disco a usa
         if (guide.isCollecting) startCalibration() else guide.cancel()
         publishCalibration()
         refreshAvailability()
