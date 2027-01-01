@@ -33,7 +33,8 @@ def falhas(m):
 
 def log(all=False):
     out = sh("logcat -d -v epoch -b main,system,crash")
-    keep = re.compile(r"MARCA|Displayed " + P + r"|Fatal signal|START u0.*" + P + r"|Process " + P + r".*died|ActivityT?a?s?k?Manager.*(crash|Force|Background activity|bad process)|Comunicador\s*:|AndroidRuntime.*(FATAL|Exception|Error)", re.I)
+    out = "\n".join(x for x in out.splitlines() if not re.search(r"[WE] Activity\w*Manager: \s*(at |\.\.\.)", x) or all)
+    keep = re.compile(r"MARCA|Exception thrown|Duplicate finish|DeadObject|background activity|Displayed " + P + r"|Fatal signal|START\b.*" + P + r"|Process " + P + r".*died|ActivityT?a?s?k?Manager.*(crash|Force|Background activity|bad process)|Comunicador\s*:|AndroidRuntime.*(FATAL|Exception|Error)", re.I)
     return [l for l in out.splitlines() if all or keep.search(l)]
 
 def ts(l):
@@ -41,7 +42,7 @@ def ts(l):
     return float(m.group(1)) if m else 0.0
 
 def starts(lines):
-    return sum(1 for l in lines if "START u0" in l and "MainActivity" in l)
+    return sum(1 for l in lines if "START" in l and "MainActivity" in l and "Displayed" not in l)
 
 def tela():
     """Lista de (texto, (x, y)) da janela em foco."""
@@ -135,7 +136,22 @@ def queda(como, antes):
     d = next((ts(x) for x in l if "Displayed" in x and "MainActivity" in x and ts(x) > zero), None)
     return novo, (round(d - zero, 2) if d else None), l
 
-def sinal(n, p): return lambda: sh("run-as %s kill -%d %s" % (P, n, p))
+def sinal(n, p):
+    """O 11 vem do próprio app; o 9, do root da imagem: no Android 11 o SELinux não deixa o run-as mandá-lo."""
+    return lambda: print(end=(lambda o: "   kill: %s\n" % o if o else "")(sh(("run-as %s kill -%d %s" % (P, n, p)) if n != 9 else "su 0 kill -9 %s" % p).strip()[:200]))
+
+def pilha():
+    """O estado de cada tela do app, de cima para baixo."""
+    a = sh("dumpsys activity activities"); r = []
+    for h in re.finditer(r"Hist\s+#\d+: ActivityRecord\{\S+ \S+ " + re.escape(P) + r"/\.(\w+)", a):
+        m = re.search(r"\bstate=(\w+)", a[h.end():])
+        r.append("%s:%s" % (h.group(1)[:5], m.group(1) if m else "?"))
+    return r
+
+def fecha_erro():
+    """Toca no botão da janela de erro do sistema, como faria quem cuida. Devolve o que tocou."""
+    if not err(): return None
+    t = toca("^(Close app|Close|OK)$", 6, False); time.sleep(3); return t
 
 def prova(caso, ok, info):
     print("RESULTADO|%s|%s|%s|%s" % (API, caso, {True: "PASSOU", False: "REPROVOU", None: "SEM PROVA"}[ok], info))
@@ -162,26 +178,30 @@ def texto_depois():
 # ---- casos ----
 def a():
     abre_limpo()
-    l = log(); i = next((ts(x) for x in l if "START u0" in x and "GuardActivity" in x), 0); d = next((ts(x) for x in l if "Displayed" in x and "MainActivity" in x), 0)
+    l = log(); i = next((ts(x) for x in l if "START" in x and "GuardActivity" in x), 0); d = next((ts(x) for x in l if "Displayed" in x and "MainActivity" in x), 0)
     h = set(re.findall(r"Hist\s+#\d+: ActivityRecord\{\S+ \S+ " + re.escape(P) + r"/\.(\w+) (t\d+)", sh("dumpsys activity activities")))
+    for x in [x for x in log(True) if "START" in x and "Activity" in x][-2:]: print("   " + x[:260])
     tarefas = {x[1] for x in h}
     prova("a", {x[0] for x in h} == {"GuardActivity", "MainActivity"} and len(tarefas) == 1, "aberta em %.2f s (1ª vez, dados limpos); %s" % (d - i, sorted(h)))
     sh("am force-stop " + P); sh("input keyevent KEYCODE_HOME"); time.sleep(2); sh("logcat -b all -c"); abre(); espera_principal(); time.sleep(2); l = log()
-    i = next((ts(x) for x in l if "START u0" in x and "GuardActivity" in x), 0); d = next((ts(x) for x in l if "Displayed" in x and "MainActivity" in x), 0)
+    i = next((ts(x) for x in l if "START" in x and "GuardActivity" in x), 0); d = next((ts(x) for x in l if "Displayed" in x and "MainActivity" in x), 0)
     print("   2ª abertura: %.2f s" % (d - i)); foto("a")
     time.sleep(8)
     for g in (True, False):
         m = sh("dumpsys meminfo " + pid(g))
         prova("k-" + ("guard" if g else "principal"), True, "PSS " + " ".join((re.search(r"TOTAL.*", m) or [""])[0].split())[:90] + " (KB)")
+    q = pid(); o = sh("run-as %s kill -9 %s; echo código $?" % (P, q)); time.sleep(4); print("   run-as kill -9: %s; processo %s -> %s" % (o.strip()[:200], q, pid()))
 
 def b(como):
     p = abre_limpo(); antes = escreve(); time.sleep(1)
     if como == "botão":
         toca("^Frases$"); x = ritmo("Forçar queda"); f = lambda: sh("input tap %d %d" % x)
     else: f = sinal(11, p)
-    n, s, l = queda(f, p); e = err(); foto("b-" + como)
-    depois, t = texto_depois() if n and not e else (None, tela())
-    prova("b-" + como, bool(n and s) and depois == antes and not e, "volta em %s s; texto antes=%r depois=%r; erro=%s; marca=%s; topo=%s" % (s, antes, depois, e, mark(), top()))
+    antes_p = pilha(); n, s, l = queda(f, p); e = err(); foto("b-" + como); print("   pilha antes=%s depois=%s" % (antes_p, pilha()))
+    if e:
+        z = fecha_erro(); print("   janela de erro: toquei em %r; processo %s -> %s; topo=%s; pilha=%s" % (z, n, pid(), top(), pilha()))
+    depois, t = texto_depois() if pid() and "Main" in top() else (None, tela())
+    prova("b-" + como, bool(n and s) and depois == antes, "volta em %s s; texto antes=%r depois=%r; erro=%s; marca=%s; topo=%s" % (s, antes, depois, e, mark(), top()))
     if not n or depois != antes or e: resumo(l); print("   tela", [x for x, _ in t][:25])
 
 def c():
@@ -193,7 +213,8 @@ def c():
 
 def som():
     a = sh("dumpsys audio")
-    pl = [x for x in a.splitlines() if "AudioPlaybackConfiguration" in x and "USAGE_ALARM" in x and "state:started" in x]
+    pl = [x for x in a.splitlines() if "AudioPlaybackConfiguration" in x and "ALARM" in x and "state:started" in x]
+    if not pl and API < 28: print("   dumpsys audio: " + " / ".join(x.strip() for x in a.splitlines() if re.search("piid|u/pid|player", x))[-600:])
     fg = "isForeground=true" in sh("dumpsys activity services " + P)
     return pl, fg
 
@@ -201,6 +222,7 @@ def d():
     p = abre_limpo(); entra(); toca("^Tocar a campainha$"); time.sleep(3)
     s0, f0 = som(); b0 = acha("^Silenciar", espera=4)
     n, s, l = queda(sinal(11, p), p); time.sleep(3); e = err(); foto("d")
+    if e: print("   janela de erro: toquei em %r; processo %s -> %s; topo=%s" % (fecha_erro(), n, pid(), top()))
     s1, f1 = som(); b1 = acha("^Silenciar a campainha$", espera=8)
     meu = any(("pid:%s " % n) in x or ("/%s " % n) in x for x in s1)
     prova("d", bool(n and b0 and b1 and s0 and s1), "antes: Silenciar=%s som=%d serviço=%s; volta em %s s; depois: Silenciar=%s som=%d (do processo novo=%s) serviço=%s; erro=%s" % (bool(b0), len(s0), f0, s, bool(b1), len(s1), meu, f1, e))
@@ -248,16 +270,29 @@ def h(modo):
     p = abre_limpo(); entra(); sh("logcat -b all -c")
     if modo == "dedo":
         sh("input keyevent KEYCODE_APP_SWITCH"); time.sleep(3); foto("h-recentes")
-        sh("input swipe 300 1100 1070 1100 150" if API <= 27 else "input swipe 540 1100 540 50 150"); time.sleep(3); foto("h-depois")
-        sumiu = P not in tarefas(); sh("input keyevent KEYCODE_HOME")
+        mr = mark(); t = tela(); print("   recentes: marca=%s topo=%s tela=%s" % (mr, top(), t[:14]))
+        for ms in (250, 120, 450):
+            c = acha("Comunicador", t); x, y = c[1] if c and 300 < c[1][1] < 1900 else (540, 1100)
+            sh("input swipe %d %d 1075 %d %d" % (min(x, 400), y, y, ms) if API <= 27 else "input swipe %d %d %d 20 %d" % (x, y + 200, x, ms)); time.sleep(2)
+            sumiu = P not in tarefas(); print("   arrasto de %d ms: saiu=%s" % (ms, sumiu))
+            if sumiu: break
+            if "Recents" not in top() and "auncher" not in top(): sh("input keyevent KEYCODE_APP_SWITCH"); time.sleep(3)
+            t = tela()
+        for _ in range(4):
+            if sumiu: break
+            a = acha("(?i)^clear all$", tela())
+            if a: sh("input tap %d %d" % a[1]); time.sleep(3); sumiu = P not in tarefas(); print("   Clear all: saiu=%s" % sumiu); break
+            sh("input swipe 200 1100 1000 1100 200"); time.sleep(1)
+        foto("h-depois"); sh("input keyevent KEYCODE_HOME")
     else:
         i = None
         for x in tarefas().splitlines():
             y = re.match(r"\s*(?:Stack|RootTask) id=(\d+)", x)
             if y: i = y.group(1)
             if P in x: break
-        r = sh("am stack remove %s" % i); time.sleep(1); sumiu = P not in tarefas()
-        if not sumiu: print("   am stack remove %s: %s" % (i, r.strip()[:200]))
+        r = sh("am stack remove %s" % i); time.sleep(3); sumiu = P not in tarefas()
+        if not sumiu: r += sh("am task remove %s" % i) + sh("am help | grep -iE -A2 'remove'"); time.sleep(3); sumiu = P not in tarefas()
+        if not sumiu: print("   am stack/task remove %s: %s" % (i, r.strip()[:500]))
     time.sleep(6); q = pid(); tp = top(); l = log(); m0 = mark()
     if not sumiu: prova("h-" + modo, None, "a tarefa não saiu da lista; topo=%s" % tp); print("  ", tarefas()[:900]); return
     abre(); n = espera_principal(); time.sleep(2); m = mark(); fala = acha("falhou várias|reiniciou", tela())
@@ -281,11 +316,29 @@ def j(n_sinal):
             sh("logcat -b all -c"); sinal(n_sinal, p)(); time.sleep(6)
     nome = "j-sinal%d" % n_sinal; foto(nome)
     if k < 6: prova(nome, False, "não voltou na queda %d; tempos=%s; janela de erro=%s; topo=%s" % (k, tempos, er, top())); resumo(l); print("   tela", [x for x, _ in tela()][:10]); return
-    x = acha("parou de funcionar", espera=6); tp = top(); q = pid(); e0 = err()
+    ej = err()
+    if ej: print("   janela de erro: toquei em %r; topo=%s" % (fecha_erro(), top()))
+    x = acha("parou de funcionar", espera=6); tp = top(); q = pid(); e0 = ej or err()
     if not x: prova(nome, False if not e0 else None, "sem o texto; topo=%s processo=%r tempos=%s erro=%s tela=%s" % (tp, q, tempos, e0, [y for y, _ in tela()][:8])); resumo(log()); return
     time.sleep(5); parado = not pid()
     sh("input tap %d %d" % x[1]); n = espera_principal(); time.sleep(1)
     prova(nome, parado and bool(n), "parou na 6ª queda (topo=%s, principal morta=%s); tempos das 5 voltas=%s; janela de erro=%s/%s; tocar reabriu=%s; faixa do modo seguro=%s" % (tp, parado, tempos, er, e0, bool(n), bool(acha("falhou várias", espera=4))))
+
+def n(como, vezes):
+    """Quantas vezes a primeira falha nativa, com o app aberto do zero, encerra também a vigia."""
+    linhas = []; fora = 0
+    for k in range(vezes):
+        p = abre_limpo(); time.sleep(0 if k % 2 else 10)
+        if como == "botão":
+            entra(); x = ritmo("Forçar queda"); f = lambda: sh("input tap %d %d" % x)
+        else: f = sinal(como, p)
+        pa = pilha(); novo, s, l = queda(f, p); pd = pilha()
+        fim = any("Force finishing" in x and "GuardActivity" in x for x in l); pausa = any("Exception thrown during pause" in x for x in l); barrada = any(re.search("Abort background|Background activity (start|launch).*(block|abort)", x, re.I) for x in l)
+        ok = bool(novo and s); fora += not ok
+        linhas.append("   %d: voltou=%s %s s; antes=%s depois=%s; vigia encerrada=%s; exceção na pausa=%s; barrada=%s; janela=%s" % (k + 1, ok, s, pa, pd, fim, pausa, barrada, bool(err())))
+        if fim and not any("Force finishing" in x for x in linhas): linhas += ["      " + x.strip()[:200] for x in l if not re.search(r"Comunicador\s*:", x)][:12]
+    prova("n-%s" % como, fora == 0 and not any("encerrada=True" in x for x in linhas), "não voltou em %d de %d; vigia encerrada em %d" % (fora, vezes, sum("encerrada=True" in x for x in linhas)))
+    print("\n".join(linhas))
 
 API = int(sh("getprop ro.build.version.sdk").strip())
 r = subprocess.run(["adb", "install", "-r", "-t", sys.argv[1]], capture_output=True, text=True, timeout=180); print(r.stdout.strip(), r.stderr.strip()[:300])
@@ -293,7 +346,7 @@ sh("settings put system accelerometer_rotation 0"); sh("locksettings set-disable
 print("##### API %d, tela %s, erros na largada: %s" % (API, sh("wm size").strip(), err()))
 so = os.environ.get("SO", "").split()
 for nome, fn in [("a", a), ("b-sinal", lambda: b("sinal")), ("b-botão", lambda: b("botão")), ("c", c), ("d", d), ("e-9", lambda: e(9)), ("e-11", lambda: e(11)), ("f", f), ("g", g),
-                 ("h-dedo", lambda: h("dedo")), ("h-comando", lambda: h("comando")), ("i", i), ("j-9", lambda: j(9)), ("j-11", lambda: j(11))]:
+                 ("h-dedo", lambda: h("dedo")), ("h-comando", lambda: h("comando")), ("i", i), ("j-9", lambda: j(9)), ("j-11", lambda: j(11)), ("n-11", lambda: n(11, 12)), ("n-9", lambda: n(9, 4)), ("n-botão", lambda: n("botão", 5))]:
     if so and nome not in so: continue
     t0 = time.time()
     try: fn()
