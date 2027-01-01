@@ -134,7 +134,7 @@ class KeyboardSessionTest {
             driver(AppSettings(directionMode = DirectionMode.TWO_HORIZONTAL)),
         )
         for (d in cases) {
-            assertEquals(listOf("a", "b"), d.state.regions.flatMap { it.items }.map { it.id })
+            assertEquals(listOf("a", "b"), d.state.regions.flatMap { it.items }.map { it.id } - "@pausa") // só vertical, a Pausa é um item
             d.touch(UiAction.OpenKeyboard)
             d.touch(UiAction.SelectItem("escrever"))
             assertEquals(AppScreen.PHRASES, d.state.screen)

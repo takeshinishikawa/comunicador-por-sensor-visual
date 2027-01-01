@@ -26,6 +26,7 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 | `GazeStrength` | olhar forte: média ≥ 0,75 do extremo calibrado (`confidence` do estimador de `:gaze`) |
 | `GlobalCommandLayer` | cima sustentado, também no Ritmo, na lista do editor de frases (com o formulário aberto, só a campainha) e entre repetições da campainha: Painel rápido em permanência + 1 s, campainha `bellHoldMillis` depois; na pausa, permanência + 0,7 s + `bellHoldMillis`. O olhar que já falou algo no caminho ("Sim", uma frase) precisa de mais 1,0 s |
 | `YesNoMapper` | direções do Painel rápido |
+| `VerticalAccess` | **tudo** o que o modo só vertical (`TWO_VERTICAL`) muda aqui: painel só com Sim e Não, que fecha em 15 s sem resposta; item "Pausa" no fim da raiz das frases (`DirectionNavigator(last = …)`, fora da árvore gravada); retomar com BAIXO duas vezes. Mudou uma dessas regras, mude só nele |
 
 ## Quem liga precisa
 - Chamar `onTick` a cada 100–250 ms, também sem câmera, com o mesmo relógio de `onAction`.
@@ -33,6 +34,13 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 - `Cue(LOOK_AT_CENTER)` é suspeita, não fala: 4 s sem armar. `:app` o entrega à trava de `:gaze`, que para o olhar, confere o centro e pede. Nunca sai com a
   campainha a caminho, porque a pararia. Mudou a disponibilidade, o intervalo recomeça aqui: quem espaça os pedidos dali em diante é a trava.
 - Devolver em `onSpeech` só a fala de `AppEffect.Speak`, nunca a voz de `Cue`.
+
+## Modo só vertical
+- **Prazo do painel:** conta só quadro com o olhar valendo e lido; para na fala e recomeça a cada resposta. Não corta CIMA a caminho da campainha, e espera a
+  resposta que já enche, com limite. **Lacuna:** quem olha para cima sem atender "responde" antes do prazo, e o painel não fecha (tabela em `tools/replay/AGENTS.md`).
+- **Retomar:** a segunda olhada precisa começar em 5 s; `progress` fica em 0,5 à espera dela. Toque, olhar perdido e troca de tela esquecem a primeira.
+- **Pausa tem uma entrada e uma saída** em `TalkSession`: `pause()` e `resume()`. Outro gesto que pause ou retome liga ali.
+- Os dois valores (15 s e 5 s) são de partida: falta medir no aparelho.
 
 ## A medir no aparelho
 - **`MIN_STRENGTH` = 0,75:** quem só sustenta 0,74 do extremo calibrado nunca escolhe pelo olhar; o progresso para em 0,99, sem

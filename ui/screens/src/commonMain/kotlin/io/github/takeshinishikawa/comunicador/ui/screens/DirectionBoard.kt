@@ -35,6 +35,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
  *
  * @param askCenter mostra "Olhe para o meio" (o olhar ainda não vale).
  * @param position o olhar está travado: o meio mostra o que fazer. O ponto a olhar é de [ComunicadorScreen].
+ * @param vertical só cima e baixo têm função: os dois cartões ganham a altura que os lados deixam, e o meio, a largura.
  * @param draft o que está escrito, no meio: olhar para ele não escolhe nada. Não nulo = teclado, com a forma dele ([KEYBOARD_PORTRAIT]).
  */
 @Composable
@@ -45,6 +46,7 @@ internal fun DirectionBoard(
     landscape: Boolean,
     onAction: (UiAction) -> Unit,
     modifier: Modifier = Modifier,
+    vertical: Boolean = false,
     draft: String? = null,
     position: PositionUi? = null,
 ) {
@@ -63,8 +65,9 @@ internal fun DirectionBoard(
                 onSelect = { onAction(slot.action) },
                 onItem = { onAction(UiAction.SelectItem(it)) },
                 modifier = cardModifier,
-                wide = if (keyboard) landscape || direction.isVertical else landscape && direction.isVertical,
-                dense = keyboard,
+                wide = if (keyboard) landscape || direction.isVertical else (landscape || vertical) && direction.isVertical,
+                // Deitado e com dois lados, são até sete itens numa faixa baixa: numa linha só, como as letras.
+                dense = keyboard || (vertical && landscape && slot.items.size > ONE_ROW_ITEMS),
             )
         }
     }
@@ -88,16 +91,16 @@ internal fun DirectionBoard(
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (hasUp) card(Direction.UP, Modifier.fillMaxWidth().weight(1f))
-        Row(Modifier.fillMaxWidth().weight(if (landscape) 1.9f else 1.7f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            card(Direction.LEFT, Modifier.weight(1f).fillMaxHeight())
+        Row(Modifier.fillMaxWidth().weight(if (landscape) 1.9f else if (vertical) 0.5f else 1.7f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!vertical) card(Direction.LEFT, Modifier.weight(1f).fillMaxHeight())
             Column(
                 modifier = Modifier.weight(if (landscape) 0.8f else 0.6f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Center(askCenter, landscape, Modifier.fillMaxWidth().weight(1f), position)
+                Center(askCenter, landscape || vertical, Modifier.fillMaxWidth().weight(1f), position)
                 if (downInMiddle) card(Direction.DOWN, Modifier.fillMaxWidth().height(SMALL_HEIGHT))
             }
-            card(Direction.RIGHT, Modifier.weight(1f).fillMaxHeight())
+            if (!vertical) card(Direction.RIGHT, Modifier.weight(1f).fillMaxHeight())
         }
         if (down != null && !downInMiddle) {
             val height = if (down.small) Modifier.height(SMALL_HEIGHT) else Modifier.weight(1f)
@@ -115,12 +118,10 @@ private class KeyboardShape(val up: Float, val row: Float, val down: Float, val 
 private val KEYBOARD_PORTRAIT = KeyboardShape(up = 100f, row = 272f, down = 116f, left = 130f, middle = 88f, right = 110f)
 private val KEYBOARD_LANDSCAPE = KeyboardShape(up = 60f, row = 128f, down = 60f, left = 232f, middle = 130f, right = 198f)
 
-private val Direction.isVertical get() = this == Direction.UP || this == Direction.DOWN
-
-/** Ponto de referência parado no centro. O pedido fica acima dele, ou abaixo se há [draft] em cima: o ponto não muda de lugar. */
+/** Ponto de referência parado no centro. O pedido fica acima dele, ou abaixo se há [draft] em cima: o ponto não muda de lugar. [wide] = o meio é mais largo que alto. */
 @Composable
-private fun Center(ask: Boolean, landscape: Boolean, modifier: Modifier, position: PositionUi?, draft: String? = null) {
-    if (position != null) return OutOfPlace(position, landscape, modifier)
+private fun Center(ask: Boolean, wide: Boolean, modifier: Modifier, position: PositionUi?, draft: String? = null) {
+    if (position != null) return OutOfPlace(position, wide, modifier)
     Box(modifier.testTag(CENTER_TAG), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(20.dp)) {
             val stroke = 2.dp.toPx()
@@ -130,7 +131,7 @@ private fun Center(ask: Boolean, landscape: Boolean, modifier: Modifier, positio
         if (ask || draft != null) {
             val half = Modifier.fillMaxWidth()
             val request = @Composable { place: Modifier ->
-                if (ask) FitText("Olhe para o meio", Tone.SCREEN, place, maxSp = if (landscape) 18 else 16) else Spacer(place)
+                if (ask) FitText("Olhe para o meio", Tone.SCREEN, place, maxSp = if (wide) 18 else 16) else Spacer(place)
             }
             Column(Modifier.fillMaxSize()) {
                 when {
@@ -147,8 +148,8 @@ private fun Center(ask: Boolean, landscape: Boolean, modifier: Modifier, positio
 
 /** Com ponto a olhar, só a mensagem, na metade de baixo: o ponto está mais em cima. Sem ele, o guia do celular e a mensagem. */
 @Composable
-private fun OutOfPlace(position: PositionUi, landscape: Boolean, modifier: Modifier) {
-    val message = @Composable { place: Modifier -> FitText(position.message, Tone.SCREEN, place, maxSp = if (landscape) 18 else 16) }
+private fun OutOfPlace(position: PositionUi, wide: Boolean, modifier: Modifier) {
+    val message = @Composable { place: Modifier -> FitText(position.message, Tone.SCREEN, place, maxSp = if (wide) 18 else 16) }
     val shape = modifier.testTag(CENTER_TAG)
     if (position.look != null) {
         Column(shape) {
@@ -156,7 +157,7 @@ private fun OutOfPlace(position: PositionUi, landscape: Boolean, modifier: Modif
             Spacer(Modifier.height(24.dp))
             message(Modifier.fillMaxWidth().weight(1f))
         }
-    } else if (landscape) { // a altura é curta
+    } else if (wide) { // a altura é curta
         Row(shape, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             PlaceGuide(position.mold, position.outline, position.arrow, Modifier.weight(0.7f).fillMaxHeight())
             message(Modifier.weight(1f).fillMaxHeight())
@@ -172,3 +173,6 @@ private fun OutOfPlace(position: PositionUi, landscape: Boolean, modifier: Modif
 internal const val CENTER_TAG = "centro"
 internal const val DRAFT_TAG = "rascunho"
 private val SMALL_HEIGHT = 56.dp
+
+/** O que a grade comum põe numa linha. */
+private const val ONE_ROW_ITEMS = 4

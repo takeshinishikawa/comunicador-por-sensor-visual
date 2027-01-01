@@ -1,6 +1,7 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import kotlin.math.roundToInt
 
@@ -25,6 +26,13 @@ internal val YES_NO_OPTIONS: List<YesNoOption> = listOf(
     YesNoOption("Em cima e embaixo", YesNoMapping.UP_YES, YesNoMapping.DOWN_YES),
     YesNoOption("Nos lados", YesNoMapping.LEFT_YES, YesNoMapping.RIGHT_YES),
 )
+
+/** As direções do olhar que quem cuida escolhe, na ordem da tela. */
+internal val DIRECTION_OPTIONS: List<Pair<String, DirectionMode>> = listOf("Três lados" to DirectionMode.THREE, "Só cima e baixo" to DirectionMode.TWO_VERTICAL)
+
+/** Sempre junto do botão que liga o modo: com ele, o olhar para os lados deixa de ser visto. */
+internal const val VERTICAL_WARNING = "Use só se a pessoa não move os olhos para os lados."
+internal const val VERTICAL_NO_KEYBOARD = "Com só cima e baixo, Escrever não aparece."
 
 /** "Sim: esquerda. Não: direita." */
 internal fun yesNoLabel(mapping: YesNoMapping): String = when (mapping) {

@@ -1,6 +1,8 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
+import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
@@ -27,8 +29,11 @@ internal data class Slot(
 internal fun slotsFor(state: AppUiState): List<Slot> = when (state.screen) {
     AppScreen.PHRASES -> phraseSlots(state)
     AppScreen.KEYBOARD -> keyboardSlots(state)
-    AppScreen.QUICK_PANEL -> quickPanelSlots(state.settings.yesNo)
-    AppScreen.PAUSE -> pauseSlots()
+    AppScreen.QUICK_PANEL -> quickPanelSlots(state.settings.yesNo).let { all ->
+        // Só com cima e baixo: o que sobra não tem lado, e fica na barra.
+        if (state.settings.isVertical) quickPanelSlots(state.settings.panelYesNo).filter { it.direction.isVertical } else all
+    }
+    AppScreen.PAUSE -> if (state.settings.isVertical) verticalPauseSlots(state.regions) else pauseSlots()
     AppScreen.CALIBRATION, AppScreen.PACE, AppScreen.PHRASE_EDITOR -> emptyList()
 }
 
@@ -91,6 +96,16 @@ internal fun pauseSlots(): List<Slot> = listOf(
     Slot(Direction.RIGHT, "Retomar", UiAction.Resume),
 )
 
+/** Só com cima e baixo: o que falta fazer para retomar quem diz é a sessão, no nome da região. O toque retoma na hora. */
+private fun verticalPauseSlots(regions: List<Region>): List<Slot> =
+    pauseSlots().filter { it.direction == Direction.UP } +
+        Slot(Direction.DOWN, regions.firstOrNull { it.direction == Direction.DOWN }?.title ?: "Retomar", UiAction.Resume)
+
+/** O modo só vertical: nada na tela fica à esquerda nem à direita, nem pede para olhar para lá. */
+internal val AppSettings.isVertical: Boolean get() = directionMode == DirectionMode.TWO_VERTICAL
+
+internal val Direction.isVertical: Boolean get() = this == Direction.UP || this == Direction.DOWN
+
 private fun opposite(direction: Direction): Direction = when (direction) {
     Direction.UP -> Direction.DOWN
     Direction.DOWN -> Direction.UP
@@ -99,10 +114,10 @@ private fun opposite(direction: Direction): Direction = when (direction) {
     Direction.CENTER, Direction.UNKNOWN -> error("$direction não tem oposto")
 }
 
-/** Botões da barra fixa ao lado da campainha, que está em todas as telas. */
-internal fun barActions(screen: AppScreen): List<Pair<String, UiAction>> = when (screen) {
+/** Botões da barra fixa ao lado da campainha, que está em todas as telas. [vertical] = só com cima e baixo, onde o Painel rápido não tem lado para sair nem pausar. */
+internal fun barActions(screen: AppScreen, vertical: Boolean = false): List<Pair<String, UiAction>> = when (screen) {
     AppScreen.PHRASES -> listOf("Sim ou não" to UiAction.OpenQuickPanel, "Pausa" to UiAction.Pause, "Ritmo" to UiAction.OpenPace)
-    AppScreen.QUICK_PANEL -> listOf("Ritmo" to UiAction.OpenPace)
+    AppScreen.QUICK_PANEL -> listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause).filter { vertical } + ("Ritmo" to UiAction.OpenPace)
     AppScreen.KEYBOARD -> listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause)
     AppScreen.PAUSE -> emptyList()
     AppScreen.PACE -> listOf("Voltar às frases" to UiAction.Back)

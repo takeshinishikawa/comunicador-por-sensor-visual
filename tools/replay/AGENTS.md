@@ -293,6 +293,23 @@ Não atende, com o centro certo (48 h por linha), por hora, antes → depois; "v
 | TV acima / voltou | 30,7 → 20,2 / 12,3 | 30,4 → 20,1 / 12,3 | 0,00 / 0,00 | 15 → 11 |
 | ao acaso, até 1,3 / voltou | 80,2 → 76,0 / 74,6 | 5,1 → 6,1 / 7,0 | 0,21 / 0,35 | 26 → 27 |
 
+### Só cima e baixo, vendo TV
+`VerticalTvTest` (`REPOUSO_TABELA=1`). **Tudo simulado**, com as mesmas TVs da tabela acima: ninguém atende, o centro está certo e o app começa no Painel rápido;
+48 h por linha, Sim em cima, permanência de 1.000 ms. Em "como o app faz" a sessão fecha o painel em 15 s e a pessoa segue nas frases; nas outras, fica no painel:
+
+| Olha | Modo | Falas falsas/h | delas, no painel | Campainhas falsas/h | Tempo com o painel aberto | Acaba na Pausa |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| TV de lado | três lados | 0,1 | 0,1 | 0,0 | 100% | 0% |
+| TV de lado | só cima e baixo, se o painel não fechasse | 46,0 | 46,0 | 0,0 | 100% | 0% |
+| TV de lado | **só cima e baixo, como o app faz** | 4,8 | 0,8 | 0,0 | 1% | 33% |
+| TV acima | três lados | 20,2 | 20,2 | 20,1 | 100% | 0% |
+| TV acima | só cima e baixo, se o painel não fechasse | 57,9 | 57,9 | 57,4 | 100% | 0% |
+| TV acima | **só cima e baixo, como o app faz** | **56,4** | 56,4 | **57,4** | 97% | 0% |
+
+- **Com a TV acima o prazo quase não ajuda:** cada volta ao meio vira outro "Sim", que recomeça o prazo, e entre eles o olhar fica parado na conferência do
+  centro, que não conta. Contando também esse tempo, daria 2,3 falas e as mesmas 57,5 campainhas por hora: experimento, **não está no app**. Nas campainhas o painel não mexe.
+- Num terço das meias horas com a TV de lado a pessoa acaba na Pausa pelo item das frases, calada, com a campainha valendo.
+
 - **A conta dos pedidos não recomeça a cada olhada curta:** recomeçando, as falas da voz eram 25, 25 e 34. O preço: "ao acaso" troca o centro certo 0,21 vez por
   hora em vez de 0,08, e o torto que não atende fala 0,60 / 1,96 / 0,79 (A / B / C) em vez de 0,53 / 1,77 / 0,66.
 - **Uma só confirmação não basta em dúvida:** com ela, a TV de lado trocava o centro certo 1,2 vez por hora e as falas falsas iam de 0,3 a 7,1.
