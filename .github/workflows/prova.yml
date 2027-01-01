@@ -1,0 +1,30 @@
+name: Prova reinicio
+on: { push: { branches: ["prova/reinicio-emulador"] } }
+permissions: { contents: read }
+jobs:
+  emulador:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { api: [26, 30, 34, 36] } }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: APK
+        run: |
+          set -e
+          BT=$(ls -d $ANDROID_HOME/build-tools/3[4-9]* | sort -V | tail -1); PL=$(ls -d $ANDROID_HOME/platforms/android-3[6-9]* | sort -V | head -1)/android.jar
+          mkdir -p out/c; javac -version; javac --release 11 -cp $PL -d out/c src/*.java
+          $BT/d8 --min-api 26 --lib $PL --output out $(find out/c -name '*.class')
+          $BT/aapt2 link -I $PL --manifest AndroidManifest.xml -o out/a.apk; (cd out && zip -q a.apk classes.dex)
+          $BT/zipalign 4 out/a.apk out/b.apk; keytool -genkeypair -keystore k -storepass prova1 -alias a -dname CN=a -keyalg RSA 2>/dev/null
+          $BT/apksigner sign --ks k --ks-pass pass:prova1 out/b.apk
+      - name: Emulador e casos
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
+          IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          sdkmanager --install emulator "$IMG" </dev/null 2>&1 | tail -3
+          echo no | avdmanager create avd -n t -k "$IMG" >/dev/null
+          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >emu.log 2>&1 &
+          timeout 300 adb wait-for-device; timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done' || { tail -20 emu.log; exit 1; }
+          sleep 10; ./teste.sh out/b.apk | tee saida.txt
+          { echo '```'; cat saida.txt; echo '```'; } >> $GITHUB_STEP_SUMMARY

@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="br.prova" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
+  <application android:debuggable="true" android:name=".App" android:label="prova" android:theme="@android:style/Theme.Material.NoActionBar">
+    <activity android:name=".Guard" android:process=":guard" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".Main" android:exported="true" android:launchMode="singleTask"/>
+  </application>
+</manifest>
