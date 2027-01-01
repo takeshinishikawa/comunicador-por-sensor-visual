@@ -52,6 +52,15 @@ interface CalibrationRepository {
     suspend fun clearAll()
 }
 
+/** O texto do teclado que ainda não foi falado, para voltar depois de o app fechar. Dado pessoal: só aqui, e por pouco tempo. */
+interface DraftRepository {
+    /** O guardado, se é recente; `""` se não há, se está velho (e é apagado) ou se não deu para ler. */
+    suspend fun load(): String
+
+    /** Substitui; `""` apaga. */
+    suspend fun save(draft: String)
+}
+
 /** O que o teclado aprendeu com a pessoa: contagens, nunca as frases. */
 interface LearnedWordsRepository {
     /**

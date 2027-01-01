@@ -79,6 +79,9 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private var navigator = navigatorFor(tree)
     private val editor = PhraseEditor(::navigatorFor)
 
+    /** O texto do teclado que ainda não foi falado ([Keyboard.unspoken]), em qualquer tela. */
+    val unspoken: String get() = desk?.keyboard?.unspoken.orEmpty()
+
     private class Place(val navigator: DirectionNavigator, val keyboard: Keyboard?, val talking: AppScreen)
 
     /** Onde a pessoa estava antes da escolha feita por CIMA que ainda pode virar gesto do Painel rápido. */
@@ -164,6 +167,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             UiAction.CancelCalibration -> if (screen == AppScreen.CALIBRATION) goTo(whereTalking()) else effects += AppEffect.CancelCalibration
             is UiAction.RedoTarget -> effects += AppEffect.RedoTarget(action.direction)
             UiAction.OpenKeyboard -> openKeyboard()
+            UiAction.LeaveSafeMode -> Unit // a câmera é de quem liga; a notícia volta em onGazeAvailability
             UiAction.ForgetWords -> effects += AppEffect.ForgetWords
             UiAction.OpenPhraseEditor -> if (screen == AppScreen.PACE) goTo(AppScreen.PHRASE_EDITOR)
             is UiAction.PhraseEdit -> if (screen == AppScreen.PHRASE_EDITOR) {
@@ -266,6 +270,14 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         val desk = desk ?: return@input
         desk.refresh()
         beforeUp = beforeUp?.let { Place(it.navigator, it.keyboard?.refreshed(), it.talking) }
+    }
+
+    /** O [unspoken] de outra abertura. Só chame se ninguém escreveu nada nesta. */
+    fun onUnspoken(saved: String): List<AppEffect> = input {
+        val desk = desk ?: return@input
+        desk.resume(saved)
+        // O gesto de CIMA em curso, ao desfazer a escolha dele, não pode levar junto o texto que acabou de voltar.
+        beforeUp = beforeUp?.let { Place(it.navigator, desk.keyboard, it.talking) }
     }
 
     // endregion
@@ -507,7 +519,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         progress = if (touchOnly) SelectionProgress() else SelectionProgress(arbiter.direction, arbiter.fraction, arbiter.armed),
         bell = bell,
         bellHold = arbiter.ringFraction?.let(::BellHold),
-        gaze = if (touchOnly) GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY) else gaze,
+        gaze = if (touchOnly && gaze != SAFE_MODE) GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY) else gaze,
         speaking = speaking,
         highlightText = highlight,
         breadcrumb = if (screen == AppScreen.PHRASES) navigator.breadcrumb else emptyList(),
@@ -543,6 +555,8 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
 
         /** Na pausa CIMA não disputa com nenhuma escolha: o extra menor deixa a campainha a ≤ 3 s, já com o atraso do estimador. */
         const val PAUSE_GESTURE_EXTRA_MILLIS: Long = 700L
+
+        private val SAFE_MODE = GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE)
 
         private const val YES = "Sim"
         private const val NO = "Não"

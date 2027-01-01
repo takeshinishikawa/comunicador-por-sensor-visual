@@ -4,7 +4,7 @@
 
 ## Responsabilidade
 Campainha: `BellPort` e a retomada da chamada depois de reabrir o app (`BellSessionStore`).
-Avisos do aparelho: bateria, carregador, calor, campainha e voz sem som.
+Avisos do aparelho: bateria, carregador, calor, campainha e voz sem som. Reabrir depois de uma falha.
 
 ## API pública
 - `BellController` (`BellPort`, comum): toca 10 s a cada 30 s até `silence()` ou o teto; `resume()` retoma, uma vez por
@@ -17,6 +17,9 @@ Avisos do aparelho: bateria, carregador, calor, campainha e voz sem som.
 - `DeviceAlertRules` (comum): `DeviceReading` + tempo → o que mostrar (`shown`) e o que falar (`toSay`/`said`/`cut`). Uma fala por ocorrência,
   nunca a mesma em menos de 5 min; cortada, tenta de novo após 20 s, no máximo 3 vezes ao todo. Causa que some e volta
   só recomeça o aviso (topo e fechado) 5 min depois do começo anterior, e oscilar não empurra esse prazo; o ciclo inteiro está no KDoc. `unwatched()` ao voltar à frente: cabo tirado em segundo plano não é avisado. Campainha sem som (alarme) é só visual; voz sem som (mídia), visual e um som curto pelo alarme; as duas juntas, uma faixa só. Os textos estão em `AlertKind`.
+- `FailureHistory` (comum) e `openFailureHistory(context)` (Android): a marca "na tela", num arquivo próprio e gravada na hora. Quem abre e a encontra
+  conta uma falha (`reopened`; 3 em 5 min = `isRepeating`, até `forgive()`), seja qual for a causa; `onScreen(false)` a apaga. Criar já marca: uma por processo, antes das outras peças.
+- `ReopenBrake` (comum) e `openReopenBrake(context)` (Android): a conta da tela-vigia, num arquivo só do processo dela; nega na 6ª reabertura em 5 min, até `release()`.
 - `AndroidDevice` (`DevicePort`, Android): a leitura e `raiseMutedVolumes()` (só o canal que está sem som), sem permissão nenhuma. Campo que falha vem `null`.
 
 ## Regras

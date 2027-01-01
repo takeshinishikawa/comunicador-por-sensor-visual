@@ -6,7 +6,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -41,7 +45,7 @@ import io.github.takeshinishikawa.comunicador.wiring.InviteKind
 import io.github.takeshinishikawa.comunicador.wiring.inviteFor
 import io.github.takeshinishikawa.comunicador.wiring.lines
 
-/** Única Activity: mostra o estado do [AppGraph], devolve os toques e cuida do que só uma Activity pode (permissão, ajustes). */
+/** A tela do app, aberta pela [GuardActivity]: mostra o estado do [AppGraph], devolve os toques e cuida do que só uma Activity pode (permissão, ajustes). */
 class MainActivity : ComponentActivity() {
     private val graph get() = (application as ComunicadorApp).graph
 
@@ -55,11 +59,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (restoreGuard(savedInstanceState)) return
         if (savedInstanceState == null) graph.app.onReopened()
         enableEdgeToEdge()
         // Quem usa o olhar não toca na tela: sem isto ela apagaria no meio de uma frase.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent { Screen() }
+    }
+
+    /**
+     * Numa falha nativa, o Android 8 e o 11 às vezes encerram a vigia junto, e esta tela volta sozinha: a falha seguinte fecharia o app.
+     * Encerrada no `onCreate`, ela não desenha, não chega ao `onStart` e não toca no [AppGraph]: para ele, só a próxima existe.
+     *
+     * @return se esta tela deu a vez à vigia.
+     */
+    private fun restoreGuard(savedInstanceState: Bundle?): Boolean {
+        val app = application as ComunicadorApp
+        if (!isTaskRoot || app.guardRestored) return false
+        app.guardRestored = true
+        // Sem estado, quem a abriu foi a vigia, que já contou; com estado, foi o Android, e a queda ainda não está na conta.
+        startActivity(GuardActivity.restore(this, counted = savedInstanceState == null))
+        finish()
+        return true
     }
 
     override fun onStart() {
@@ -70,6 +91,12 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         graph.onVisible(this, false, hasCamera())
         super.onStop()
+    }
+
+    /** Qualquer toque, mesmo fora dos botões, diz que há alguém por perto. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) graph.app.onTouched()
+        return super.dispatchTouchEvent(event)
     }
 
     @Composable
@@ -85,7 +112,10 @@ class MainActivity : ComponentActivity() {
         val gazeWorks = state.gaze == GazeAvailability.Available
         LaunchedEffect(gazeWorks) { if (gazeWorks) invited = true }
         val invite = if (invited) null else inviteFor(state, cameraBlocked)
-        BackHandler(enabled = state.screen == AppScreen.PHRASE_EDITOR) { act(UiAction.Back) } // senão fecharia o app no meio da edição
+        BackHandler {
+            // No editor, um passo; no resto, o app vai para trás. Encerrar aqui faria a vigia, que está embaixo, abrir outro.
+            if (state.screen == AppScreen.PHRASE_EDITOR) act(UiAction.Back) else moveTaskToBack(true)
+        }
         Box(Modifier.fillMaxSize()) {
             // Atrás do tema, que é opaco: a imagem não aparece, mas o CameraX precisa dela na tela para mandar quadros.
             preview?.let { view ->
@@ -111,7 +141,7 @@ class MainActivity : ComponentActivity() {
                     },
                     invite = invite?.let { kind -> Invite(kind.message, kind.action, onAccept = { accept(kind) }, onDismiss = { invited = true }) },
                     measurement = remember(measurement, restCorrection) {
-                        TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, graph.app::resetMeasurement)
+                        TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement)
                     },
                 )
             }
@@ -141,5 +171,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Para provar no aparelho que o app volta sozinho; só no APK de teste. */
+    private fun testFailures(): List<Pair<String, () -> Unit>> = if (!BuildConfig.DEBUG) emptyList() else listOf(
+        // Pelo Handler: fora de corrotina, ninguém contém.
+        "Forçar erro" to { Handler(Looper.getMainLooper()).post { throw IllegalStateException() } },
+        "Forçar queda" to { Process.sendSignal(Process.myPid(), SIGSEGV) },
+    )
+
     private fun hasCamera() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private companion object {
+        /** O sinal da falha nativa. */
+        const val SIGSEGV = 11
+    }
 }

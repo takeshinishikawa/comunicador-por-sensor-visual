@@ -1,12 +1,19 @@
 package io.github.takeshinishikawa.comunicador
 
 import android.Manifest
+import android.content.Intent
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.Looper
+import android.os.Process
 import android.view.WindowManager
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,13 +27,21 @@ import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.data.StoredBellSession
+import io.github.takeshinishikawa.comunicador.data.StoredDraftRepository
+import io.github.takeshinishikawa.comunicador.data.openKeyValueStore
+import io.github.takeshinishikawa.comunicador.safety.AndroidDevice
+import io.github.takeshinishikawa.comunicador.safety.openFailureHistory
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
+import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowProcess
+import java.io.File
 import java.time.Duration
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -47,6 +62,15 @@ import kotlin.test.assertTrue
 class MainActivityTest {
     private val application = RuntimeEnvironment.getApplication() as ComunicadorApp
     private val state get() = application.graph.app.state.value
+
+    /**
+     * Estes testes abrem a [MainActivity] sozinha na tarefa. Começam como o processo que já refez a vigia, quando ela abre normal; a
+     * reposição tem testes próprios, que soltam esta marca.
+     */
+    @BeforeTest
+    fun guardAlreadyRestored() {
+        application.guardRestored = true
+    }
 
     /** O Android simulado começa com a mídia em zero, e a faixa de voz sem som estaria em todo teste. */
     @BeforeTest
@@ -70,7 +94,8 @@ class MainActivityTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
             waitForIdle()
         }
-        throw AssertionError("não aconteceu: $what; estado: gaze=${state.gaze} tela=${state.screen} campainha=${state.bell}")
+        val seen = onAllNodes(hasText("", substring = true)).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text) }
+        throw AssertionError("não aconteceu: $what; estado: gaze=${state.gaze} tela=${state.screen} campainha=${state.bell}; na tela: $seen")
     }
 
     @Test
@@ -163,6 +188,169 @@ class MainActivityTest {
         onNodeWithText("Banheiro").performClick()
         onNodeWithText("Banho").performClick()
         passUntil("texto em destaque") { state.highlightText == "Quero tomar banho." }
+    }
+
+    /** Encerrar faria a vigia, que está embaixo, abrir outra tela: fora do editor o Voltar só manda o app para trás. */
+    @Test
+    fun theAndroidBackNeverClosesTheApp() = runAndroidComposeUiTest<MainActivity> {
+        val screen = assertNotNull(activity)
+        for (step in listOf(null, UiAction.Pause, UiAction.OpenPace)) {
+            step?.let(application.graph.app::act)
+            waitForIdle()
+            val before = state.screen
+            screen.onBackPressedDispatcher.onBackPressed()
+            waitForIdle()
+            assertEquals(false, screen.isFinishing)
+            assertEquals(before, state.screen)
+        }
+    }
+
+    /** À vista, encerra calado e quem reabre é a vigia; em segundo plano, o tratador do sistema, como antes. */
+    @Test
+    fun anUnhandledExceptionEndsTheProcessQuietlyOnlyInFront() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        var system = 0
+        Thread.setDefaultUncaughtExceptionHandler { _, _ -> system++ }
+        try {
+            ShadowProcess.clearKilledProcesses()
+            val screen = Robolectric.buildActivity(MainActivity::class.java).create().start()
+            fun crash() = assertNotNull(Thread.getDefaultUncaughtExceptionHandler()).uncaughtException(Thread.currentThread(), RuntimeException())
+            screen.stop()
+            crash()
+            assertEquals(1 to false, system to ShadowProcess.wasKilled(Process.myPid()))
+            screen.start()
+            crash()
+            assertEquals(1 to true, system to ShadowProcess.wasKilled(Process.myPid()))
+            screen.stop()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+            ShadowProcess.clearKilledProcesses()
+        }
+    }
+
+    /**
+     * O app que morreu com a campainha tocando, com o disco, a campainha, a marca e a montagem de verdade: um segundo [AppGraph] é o
+     * processo novo. Ele toca de novo, com o mesmo começo, e traz o texto de volta.
+     */
+    @Test
+    fun aNewProcessRingsAgainAndBringsTheTextBack() = runAndroidComposeUiTest<MainActivity> {
+        val first = application.graph.app
+        first.act(UiAction.OpenKeyboard)
+        "dor".forEach { first.act(UiAction.SelectItem("tecla:$it")) }
+        first.act(UiAction.RingBell)
+        passUntil("campainha tocando") { state.bell.isActive }
+        val disk = openKeyValueStore(application)
+        passUntil("tudo no disco") {
+            runBlocking { StoredBellSession(disk).load() != null && StoredDraftRepository(disk, System::currentTimeMillis).load() == "dor" }
+        }
+        val startedAt = state.bell.startedAtEpochMillis
+
+        val second = AppGraph(application).app
+        second.onVisible(true)
+        try {
+            passUntil("campainha retomada") { second.state.value.bell.isActive }
+            assertEquals(startedAt, second.state.value.bell.startedAtEpochMillis)
+            second.act(UiAction.OpenKeyboard)
+            passUntil("texto de volta") { second.state.value.draft?.text == "Dor" }
+        } finally {
+            second.act(UiAction.SilenceBell)
+            "dor".forEach { _ -> second.act(UiAction.SelectItem("@apagar")) }
+            passUntil("calada") { !second.state.value.bell.isActive }
+            second.onVisible(false)
+        }
+    }
+
+    /**
+     * A queda levou a vigia junto, e o Android trouxe só a principal: ela põe a vigia embaixo sem desenhar nem mexer na marca das
+     * falhas, e a tela seguinte conta a queda uma vez só.
+     */
+    @Test
+    fun aloneInTheTaskItPutsTheGuardBackBeforeAnythingElse() {
+        application.guardRestored = false
+        openFailureHistory(application).onScreen(false)
+        repeat(2) { openFailureHistory(application) } // a próxima abertura é a 2ª falha; contada duas vezes, seria modo seguro
+        val mark = File(application.noBackupFilesDir, "falhas")
+        val before = mark.readText()
+
+        val alone = Robolectric.buildActivity(MainActivity::class.java).create(Bundle())
+        val intent = assertNotNull(shadowOf(alone.get()).nextStartedActivity)
+        assertEquals(GuardActivity::class.java.name, intent.component?.className)
+        val newTask = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        assertEquals(newTask, intent.flags and newTask)
+        assertEquals(true, alone.get().isFinishing)
+        assertEquals(before, mark.readText())
+
+        val guard = Robolectric.buildActivity(GuardActivity::class.java, intent).create().start().resume()
+        assertEquals(MainActivity::class.java.name, shadowOf(guard.get()).nextStartedActivity?.component?.className)
+        val back = Robolectric.buildActivity(MainActivity::class.java).create().start()
+        alone.destroy()
+        assertEquals(false, back.get().isFinishing, "ainda sozinha: não refaz outra vez, para não virar ciclo")
+        assertEquals(null, shadowOf(back.get()).nextStartedActivity)
+        assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze, "à frente, e fora do modo seguro")
+        assertEquals(2, mark.readText().split(',').size, "as duas falhas, uma vez cada")
+        back.stop()
+    }
+
+    /** O mesmo com o processo ainda vivo e a campainha tocando: as peças seguem as mesmas, e ela não para. */
+    @Test
+    fun puttingTheGuardBackDoesNotStopARingingBell() {
+        val graph = application.graph
+        val first = Robolectric.buildActivity(MainActivity::class.java).create().start()
+        graph.app.act(UiAction.RingBell)
+        fun settle() = repeat(20) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        }
+        settle()
+        assertEquals(true, state.bell.isActive)
+        val startedAt = state.bell.startedAtEpochMillis
+        first.stop()
+
+        application.guardRestored = false
+        val alone = Robolectric.buildActivity(MainActivity::class.java).create(Bundle())
+        assertEquals(true, alone.get().isFinishing)
+        val back = Robolectric.buildActivity(MainActivity::class.java).create().start()
+        alone.destroy()
+        settle()
+        assertSame(graph, application.graph)
+        assertEquals(true to startedAt, state.bell.isActive to state.bell.startedAtEpochMillis)
+        assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
+        back.stop()
+    }
+
+    /** A chamada de horas atrás já passou do teto: abrir o app não assusta ninguém. */
+    @Test
+    fun aCallPastItsCapDoesNotRingAgain() {
+        val session = StoredBellSession(openKeyValueStore(application))
+        runBlocking { session.save(System.currentTimeMillis() - 3 * 3_600_000L) }
+        runAndroidComposeUiTest<MainActivity> {
+            var rang = false
+            passUntil("chamada velha apagada") {
+                rang = rang || state.bell.isActive
+                runBlocking { session.load() } == null
+            }
+            assertEquals(false, rang)
+        }
+    }
+
+    /** O arquivo das falhas de verdade: quem sai da tela não conta; três quedas à vista abrem sem a câmera, e a faixa a religa. */
+    @Test
+    fun threeFallsInFrontOpenInSafeModeAndTheStripLeavesIt() {
+        AndroidDevice(application).raiseMutedVolumes() // mudo de fábrica neste Android simulado, e o aviso disso toma a faixa
+        openFailureHistory(application).onScreen(false)
+        repeat(3) { openFailureHistory(application) } // três processos que morreram com a marca; a próxima abertura é a 3ª falha
+        runAndroidComposeUiTest<MainActivity> {
+            assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE), state.gaze)
+            onNodeWithText("Entendi").performClick()
+            val strip = "Olhar desligado: o app falhou várias vezes"
+            passUntil("faixa do modo seguro") { onAllNodesWithText(strip, substring = true).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(strip, substring = true).performClick()
+            assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
+            onNodeWithText("Ritmo").performClick()
+            onNodeWithText("Forçar erro").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Forçar queda").performScrollTo().assertIsDisplayed()
+        }
+        assertEquals(false, openFailureHistory(application).reopened, "fechar a tela apaga a marca")
     }
 
     @Test

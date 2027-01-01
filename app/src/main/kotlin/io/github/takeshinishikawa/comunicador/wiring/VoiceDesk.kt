@@ -60,13 +60,16 @@ class VoiceDesk(
         }
     }
 
-    /** @return esta fala: cancelar cala só ela, e não a orientação que já a tiver trocado. */
-    fun guide(text: String, attention: Boolean = false, onEnd: (heard: Boolean) -> Unit = {}): Job {
+    /**
+     * @param onAlarm o som de [attention] sai pelo canal de alarme: chama mesmo com a voz sem som.
+     * @return esta fala: cancelar cala só ela, e não a orientação que já a tiver trocado.
+     */
+    fun guide(text: String, attention: Boolean = false, onAlarm: Boolean = false, onEnd: (heard: Boolean) -> Unit = {}): Job {
         stopGuide()
         val before = phrase
         return scope.launch {
             before?.join()
-            if (attention) safely { output.attention() }
+            if (attention) safely { if (onAlarm) output.attentionOnAlarm() else output.attention() }
             onEnd(safely { output.say(text, (rate() * GUIDE_SPEEDUP).coerceIn(AppSettings.SPEECH_RATE)) } ?: false)
         }.also { guide = it }
     }

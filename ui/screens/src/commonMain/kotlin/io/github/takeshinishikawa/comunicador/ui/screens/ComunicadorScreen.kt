@@ -201,7 +201,7 @@ private fun NoticeStrip(enabled: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * "Falta calibrar", e o acerto de posição que não deu, viram botão de calibrar, menos na própria calibração, na Pausa, onde só valem Retomar e
+ * O modo seguro vira botão de ligar o olhar, e "Falta calibrar", e o acerto de posição que não deu, viram botão de calibrar; menos na própria calibração, na Pausa, onde só valem Retomar e
  * Campainha, e no editor de frases, onde um toque sem querer jogaria fora o que foi digitado.
  */
 @Composable
@@ -210,6 +210,7 @@ private fun Status(state: AppUiState, position: PositionUi?, alert: AlertNotice?
     val uncalibrated = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED)
     val outOfPlace = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.OUT_OF_PLACE) || state.gaze == CENTER_CHECK
     val touchable = state.screen != AppScreen.CALIBRATION && state.screen != AppScreen.PAUSE && state.screen != AppScreen.PHRASE_EDITOR
+    val safeMode = state.gaze == GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE)
     val recalibrate = outOfPlace && position?.offersCalibration == true && touchable
     val line = when {
         (uncalibrated || outOfPlace) && state.bellHold == null && state.screen == AppScreen.CALIBRATION ->
@@ -218,13 +219,19 @@ private fun Status(state: AppUiState, position: PositionUi?, alert: AlertNotice?
             StatusLine("Olhar desligado: falta calibrar. Toque em Retomar para voltar.", Tone.WARNING, gazeOn = false)
         uncalibrated && state.bellHold == null && state.screen == AppScreen.PHRASE_EDITOR ->
             StatusLine("Olhar desligado: falta calibrar. O botão está no Ritmo.", Tone.WARNING, gazeOn = false)
+        safeMode && state.bellHold == null && !touchable ->
+            StatusLine("Olhar desligado: o app falhou várias vezes. Volte às frases para ligar de novo.", Tone.WARNING, gazeOn = false)
         recalibrate -> StatusLine("Olhar parado. Toque aqui para calibrar de novo ou use só o toque.", Tone.WARNING, gazeOn = false)
         else -> statusLine(state.gaze, holdingBell = state.bellHold != null, bellActive = state.bell.isActive)
     }
     StatusStrip(
         line = line,
         fraction = state.bellHold?.fraction ?: 0f,
-        onClick = if (recalibrate || (uncalibrated && touchable)) ({ onAction(UiAction.StartCalibration) }) else null,
+        onClick = when {
+            safeMode && touchable -> ({ onAction(UiAction.LeaveSafeMode) })
+            recalibrate || (uncalibrated && touchable) -> ({ onAction(UiAction.StartCalibration) })
+            else -> null
+        },
         modifier = modifier,
     )
 }

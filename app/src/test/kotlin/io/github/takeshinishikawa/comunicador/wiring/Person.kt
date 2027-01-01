@@ -9,11 +9,13 @@ import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import io.github.takeshinishikawa.comunicador.core.port.BellPort
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
 import io.github.takeshinishikawa.comunicador.core.port.Clock
+import io.github.takeshinishikawa.comunicador.core.port.DraftRepository
 import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.core.port.SettingsRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakeBell
+import io.github.takeshinishikawa.comunicador.core.testing.FakeDraftRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakeLearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakePhraseRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakeSettingsRepository
@@ -21,6 +23,8 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.safety.DevicePort
 import io.github.takeshinishikawa.comunicador.safety.DeviceReading
+import io.github.takeshinishikawa.comunicador.safety.FailureFile
+import io.github.takeshinishikawa.comunicador.safety.FailureHistory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -234,6 +238,14 @@ class FakeDevice : DevicePort {
     }
 }
 
+/** O arquivo das falhas, que fica de um processo para o outro, e a hora do dia. */
+class FakeFailureFile : FailureFile {
+    var text: String? = null
+    var now = 1_798_000_000_000L
+    override fun read(): String? = text
+    override fun write(text: String) { this.text = text }
+}
+
 /** O app inteiro sem Android: [AppController] com câmera, voz, disco e campainha de mentira. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppRig(
@@ -245,6 +257,8 @@ class AppRig(
     bellPort: BellPort = bell,
     val words: LearnedWordsRepository = FakeLearnedWordsRepository(),
     background: CoroutineContext? = null,
+    drafts: DraftRepository = FakeDraftRepository(),
+    failures: FakeFailureFile = FakeFailureFile(),
 ) {
     val clock = Clock { (1_000_000L + test.testScheduler.currentTime) * 1_000_000L }
     val camera = FakeCamera(clock)
@@ -258,7 +272,7 @@ class AppRig(
     val scope = CoroutineScope(
         SupervisorJob() + StandardTestDispatcher(test.testScheduler) + CoroutineExceptionHandler { _, e -> uncaught += e },
     )
-    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log, words, background ?: StandardTestDispatcher(test.testScheduler), device)
+    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log, words, drafts, background ?: StandardTestDispatcher(test.testScheduler), device, FailureHistory(failures) { failures.now })
     val state: AppUiState get() = app.state.value
 
     fun open(permission: Boolean = true) {
@@ -305,9 +319,11 @@ fun appTest(
     words: LearnedWordsRepository = FakeLearnedWordsRepository(),
     background: CoroutineContext? = null,
     phrases: PhraseRepository = FakePhraseRepository(),
+    drafts: DraftRepository = FakeDraftRepository(),
+    failures: FakeFailureFile = FakeFailureFile(),
     body: suspend AppRig.() -> Unit,
 ) = runTest {
-    val rig = AppRig(this, disk, settings, phrases, bell, bellPort, words, background)
+    val rig = AppRig(this, disk, settings, phrases, bell, bellPort, words, background, drafts, failures)
     try {
         rig.body()
     } finally {

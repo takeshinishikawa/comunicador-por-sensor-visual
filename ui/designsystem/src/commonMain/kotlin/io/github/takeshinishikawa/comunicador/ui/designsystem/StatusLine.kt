@@ -17,6 +17,8 @@ fun statusLine(gaze: GazeAvailability, holdingBell: Boolean, bellActive: Boolean
 
 /** O motivo e o que fazer. O toque segue valendo em todos, e o texto diz isso. */
 fun unavailableText(reason: GazeUnavailableReason): String = when (reason) {
+    GazeUnavailableReason.SAFE_MODE ->
+        "Olhar desligado: o app falhou várias vezes. Toque aqui para ligar de novo ou use o toque."
     GazeUnavailableReason.NO_PERMISSION ->
         "Olhar desligado: falta permitir a câmera. Libere nos ajustes do celular ou use o toque."
     GazeUnavailableReason.CAMERA_ERROR ->

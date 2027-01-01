@@ -1,5 +1,6 @@
 package io.github.takeshinishikawa.comunicador
 
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import org.junit.runner.RunWith
@@ -17,7 +18,7 @@ class ManifestTest {
     private val app = RuntimeEnvironment.getApplication()
     private val info = app.packageManager.getPackageInfo(
         app.packageName,
-        PackageManager.GET_PERMISSIONS or PackageManager.GET_CONFIGURATIONS,
+        PackageManager.GET_PERMISSIONS or PackageManager.GET_CONFIGURATIONS or PackageManager.GET_ACTIVITIES,
     )
 
     @Test
@@ -34,6 +35,20 @@ class ManifestTest {
         assertEquals(0, app.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
         assertEquals(mapOf("full-backup-content" to DOMAINS), excluded(R.xml.full_backup_content))
         assertEquals(mapOf("cloud-backup" to DOMAINS, "device-transfer" to DOMAINS), excluded(R.xml.data_extraction_rules))
+    }
+
+    /** O ícone, a lista de recentes e a notificação da campainha abrem a vigia; só ela abre a principal. */
+    @Test
+    fun theIconIsTheGuardInItsOwnProcess() {
+        assertEquals(GuardActivity::class.java.name, app.packageManager.getLaunchIntentForPackage(app.packageName)?.component?.className)
+        val screens = info.activities.orEmpty().associateBy { it.name }
+        val guard = screens.getValue(GuardActivity::class.java.name)
+        val main = screens.getValue(MainActivity::class.java.name)
+        assertEquals("${app.packageName}:guard", guard.processName)
+        assertEquals(ActivityInfo.LAUNCH_MULTIPLE, guard.launchMode)
+        assertEquals(app.packageName, main.processName)
+        assertEquals(false, main.exported)
+        assertEquals(guard.taskAffinity, main.taskAffinity)
     }
 
     /** Seção do arquivo → domínios excluídos por inteiro. Um `<include>` apareceria como seção e reprovaria. */

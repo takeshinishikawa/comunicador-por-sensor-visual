@@ -297,4 +297,30 @@ class GroupedKeyboardTest {
         reachable(keyboard)
         assertEquals("Me" to regions, keyboard.text to keyboard.regions)
     }
+
+    /** Com palavra fechada, palavra pela metade, ou as duas: escrever e apagar continuam como se nada tivesse acontecido. */
+    @Test
+    fun theUnspokenTextIsRebuiltWithTheHalfWrittenWord() {
+        val closed = empty.accept(empty.labels(RIGHT).single())
+        for (before in listOf(closed, empty.type("agu"), closed.type("agu"))) {
+            val after = assertNotNull(empty.resumed(before.unspoken))
+            assertEquals(before.text, after.text)
+            assertEquals(before.regions, after.regions)
+            assertEquals(before.type("a").text, after.type("a").text)
+            assertEquals(before.tap("@apagar").text, after.tap("@apagar").text)
+            assertFalse(after.spoken)
+        }
+        assertEquals("", empty.unspoken)
+        assertNotNull(empty.resumed(""))
+        listOf("  ", " a", "a  b", "Dor", "dor\n", "x;y").forEach { assertNull(empty.resumed(it), "[$it]") }
+    }
+
+    /** Falar completa o acento antes de a voz sair: na queda no meio da fala, volta a palavra como foi digitada. */
+    @Test
+    fun onlyASpokenTextHasNothingToKeep() {
+        val speaking = empty.type("voce").tap("@falar")
+        assertEquals("voce", speaking.unspoken)
+        assertEquals("", speaking.markSpoken().unspoken)
+        assertEquals("voc", speaking.markSpoken().tap("@apagar").unspoken)
+    }
 }

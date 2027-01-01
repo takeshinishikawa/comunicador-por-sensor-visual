@@ -5,7 +5,7 @@ import io.github.takeshinishikawa.comunicador.core.port.KeyStep
 import io.github.takeshinishikawa.comunicador.core.port.Keyboard
 
 /**
- * O teclado dentro da sessão: o rascunho, que vive enquanto o processo viver, e o que a fala dele ensina.
+ * O teclado dentro da sessão: o rascunho, que atravessa toda troca de tela, e o que a fala dele ensina.
  *
  * **Toda fala que acaba fecha o texto**, tenha terminado, falhado ou sido parada (também por outra fala): a próxima letra ou palavra
  * começa outro, porque o destaque na tela e o bipe já o comunicaram.
@@ -39,6 +39,11 @@ internal class KeyboardDesk(initial: Keyboard) {
     /** Desfaz o que foi escolhido desde que o teclado era [before]. */
     fun restore(before: Keyboard) {
         keyboard = before
+    }
+
+    /** O texto guardado de outra abertura. Ilegível, fica como está. */
+    fun resume(unspoken: String) {
+        keyboard = keyboard.resumed(unspoken) ?: return
     }
 
     fun refresh() {

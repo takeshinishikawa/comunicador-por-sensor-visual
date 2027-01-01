@@ -3,8 +3,8 @@
 **Tipo:** KMP (alvos `jvm()` e Android — este só com SDK, ver AGENTS.md da raiz §5) · **Pacote:** `io.github.takeshinishikawa.comunicador.data`
 
 ## Responsabilidade
-Frases padrão, ajustes, calibração e palavras aprendidas: `PhraseRepository`, `SettingsRepository`, `CalibrationRepository`,
-`LearnedWordsRepository`, `BellSessionStore`.
+Frases padrão, ajustes, calibração, palavras aprendidas e o texto não falado: `PhraseRepository`, `SettingsRepository`, `CalibrationRepository`,
+`LearnedWordsRepository`, `DraftRepository`, `BellSessionStore`.
 
 ## API pública
 **commonMain**
@@ -14,6 +14,7 @@ Frases padrão, ajustes, calibração e palavras aprendidas: `PhraseRepository`,
 - `KeyValueStore`: textos por chave; é o único contato com o disco, e pode lançar. Quem trata são os repositórios.
 - `StoredSettingsRepository(store, scope)`: lê ao ser criado; `awaitLoaded()` volta quando a leitura terminou, bem ou mal.
 - `StoredLearnedWordsRepository(store)` (contagens, nunca a frase; `load` `null` = disco falhou agora, não grave por cima), `StoredCalibrationRepository(store)` e `StoredBellSession(store)` (`BellSessionStore`).
+- `StoredDraftRepository(store, wallClockMillis)`: o texto do teclado ainda não falado, com a hora da última mudança; com 12 h ou ilegível, não volta, e é `load` (uma por abertura do app) que o apaga, não o relógio.
 
 **androidMain:** `openKeyValueStore(context)`, sobre o DataStore (`files/datastore/comunicador.preferences_pb`). Arquivo
 corrompido recomeça vazio.

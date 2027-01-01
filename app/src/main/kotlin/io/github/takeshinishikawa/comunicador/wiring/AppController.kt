@@ -14,6 +14,7 @@ import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.port.BellPort
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
 import io.github.takeshinishikawa.comunicador.core.port.Clock
+import io.github.takeshinishikawa.comunicador.core.port.DraftRepository
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSource
 import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
@@ -39,6 +40,7 @@ import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
 import io.github.takeshinishikawa.comunicador.interaction.TalkSession
 import io.github.takeshinishikawa.comunicador.safety.DevicePort
+import io.github.takeshinishikawa.comunicador.safety.FailureHistory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -73,6 +75,8 @@ interface CameraPort : FeatureSource {
  * sessão, e [position] diz o que mostrar. O toque e a campainha não passam por ela. É dela também o pedido de olhar para o meio.
  *
  * @param learnedWords o que o teclado aprendeu; com [background], onde o dicionário é lido, é tudo do [WordMemory].
+ * @param drafts onde o texto ainda não falado espera o app voltar; é tudo da [DraftMemory].
+ * @param failures a marca de "na tela" e o que ela conta da última vez.
  * @param device bateria, tomada, calor e volume da campainha; é tudo dos [DeviceAlerts], que só falam com o canal livre.
  */
 class AppController(
@@ -86,8 +90,10 @@ class AppController(
     private val scope: CoroutineScope,
     private val log: SafeLog,
     learnedWords: LearnedWordsRepository,
+    drafts: DraftRepository,
     background: CoroutineContext,
     device: DevicePort,
+    private val failures: FailureHistory,
 ) {
     private val predictor = WordPredictor()
     private val session = TalkSession(phrases.tree.value, settings.settings.value, GroupedKeyboard(predictor))
@@ -127,7 +133,16 @@ class AppController(
     val alerts = DeviceAlerts(device, background, visible, clock, scope, log, { if (voiceIsFree()) desk.attentionOnAlarm() else null }) { text, onEnd ->
         if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
     }
+
+    /** O app falhou várias vezes seguidas: a câmera não liga até alguém pedir. Toque, voz e campainha seguem. */
+    private var safeMode = failures.isRepeating
+    private var cameraPermitted = false
+    private val restart = RestartNotice(failures.reopened, safeMode) { text, onEnd ->
+        // Sem o olhar, este é o único chamado da pessoa: não pode depender do volume da voz.
+        if (voiceIsFree()) desk.guide(text, attention = true, onAlarm = safeMode) { onEnd() } else null
+    }
     private val words = WordMemory(predictor, learnedWords, background, scope, log) { feed { onWordsChanged() } }
+    private val draft = DraftMemory(drafts, scope, log) { saved -> feed { onUnspoken(saved) } }
 
     /** Mexeram nos ajustes nesta abertura: o que o disco ainda trouxer é mais velho. */
     private var settingsTouched = false
@@ -154,27 +169,45 @@ class AppController(
         scope.launch { settings.settings.collect { saved -> if (!settingsTouched) feed { onSettings(saved) } } }
         scope.launch {
             bell.state.collect { now ->
-                if (now.isActive) alerts.hush()
+                if (now.isActive) {
+                    alerts.hush()
+                    restart.hush()
+                }
                 feed { onBell(now) }
             }
         }
         scope.launch { tickForever() }
         words.start()
+        draft.start()
     }
 
     // region Entradas
 
     fun act(action: UiAction) {
+        onTouched()
         if (action is UiAction.UpdateSettings) settingsTouched = true
+        if (action == UiAction.LeaveSafeMode) leaveSafeMode()
         guarded { guard.touched(clock.nowNanos()) }
         val done = feed { onAction(action, clock.nowNanos()) } != null
         if (!done && action == UiAction.RingBell) bell.ring()
         if (!done && action == UiAction.SilenceBell) bell.silence()
     }
 
+    /** Alguém tocou na tela, em qualquer lugar. */
+    fun onTouched() = restart.touched()
+
+    private fun leaveSafeMode() = guarded {
+        if (!safeMode) return@guarded
+        safeMode = false
+        failures.forgive()
+        tracking.onPermission(cameraPermitted)
+        refreshAvailability()
+    }
+
     /** O app está à frente. Fora dela a câmera desliga; voz e campainha seguem. */
     fun onVisible(isVisible: Boolean) {
         visible.value = isVisible
+        failures.onScreen(isVisible)
         guarded {
             tracking.onForeground(isVisible)
             if (isVisible && estimator == null) key?.let(::load)
@@ -193,7 +226,8 @@ class AppController(
     }
 
     fun onCameraPermission(granted: Boolean) = guarded {
-        tracking.onPermission(granted)
+        cameraPermitted = granted
+        tracking.onPermission(granted && !safeMode)
         refreshAvailability()
     }
 
@@ -223,10 +257,14 @@ class AppController(
         refreshAvailability()
     }
 
-    /** Aberto de novo, e não só de volta à frente ou refeito num giro: a correção do descanso volta ao padrão, e o aviso dispensado, à tela. */
+    /**
+     * Aberto de novo, e não só de volta à frente ou refeito num giro: a correção do descanso volta ao padrão, e o aviso dispensado, à
+     * tela. Do modo seguro, sai sozinho só aqui, se as falhas já são antigas.
+     */
     fun onReopened() {
         setRestCorrection(REST_CORRECTION)
         alerts.reopened()
+        if (!failures.isRepeating) leaveSafeMode()
     }
 
     // endregion
@@ -248,6 +286,7 @@ class AppController(
                 publishCalibration()
                 repeatWeakWarning()
             }
+            guarded { if (visible.value) restart.onTick(clock.nowNanos() / NANOS_PER_MILLI) }
             feed { onTick(clock.nowNanos()) }
             if (++ticks % MEASURE_TICKS == 0 && session.state.screen == AppScreen.PACE) measured.value = meter.summary()
         }
@@ -371,7 +410,7 @@ class AppController(
 
     private fun refreshAvailability() {
         val status = tracking.status()
-        val now = when (status) {
+        val now = if (safeMode) SAFE_MODE else when (status) {
             Tracking.OFF, Tracking.STARTING -> GazeAvailability.Starting
             Tracking.NO_PERMISSION -> NO_PERMISSION
             Tracking.CAMERA_ERROR -> CAMERA_ERROR
@@ -394,6 +433,7 @@ class AppController(
 
     private fun startCalibration() {
         val now = clock.nowNanos()
+        if (safeMode) return guide.fail("O olhar está desligado. Volte às frases e toque na faixa de cima.", now)
         when (tracking.status()) {
             Tracking.NO_PERMISSION -> guide.fail("Falta permitir a câmera.", now)
             Tracking.CAMERA_ERROR, Tracking.NO_FRAMES -> guide.fail("A câmera não está funcionando.", now)
@@ -515,6 +555,7 @@ class AppController(
             return null
         }
         current.value = session.state
+        draft.onChanged(session.unspoken)
         effects.forEach { guarded { run(it) } }
         return effects
     }
@@ -536,7 +577,7 @@ class AppController(
                 CueKind.SELECTED -> desk.beep(Beep.SELECTED)
                 // Com a campainha tocando ninguém ouviria, e a ordem atrapalha quem espera ajuda.
                 // O aviso do aparelho não segura o olhar: o pedido o corta, e ele sai inteiro depois.
-                CueKind.LOOK_AT_CENTER -> if (!desk.isSpeakingPhrase && (!desk.isGuiding || alerts.isSpeaking) && !bell.state.value.isActive) {
+                CueKind.LOOK_AT_CENTER -> if (!desk.isSpeakingPhrase && (!desk.isGuiding || alerts.isSpeaking || restart.isSpeaking) && !bell.state.value.isActive) {
                     guard.doubtCenter()
                     refreshAvailability()
                 }
@@ -592,6 +633,7 @@ class AppController(
         val MEASURED_SCREENS = setOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE)
 
         val NO_CAMERA = setOf(Tracking.NO_PERMISSION, Tracking.CAMERA_ERROR, Tracking.NO_FRAMES)
+        val SAFE_MODE = GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE)
         val NO_PERMISSION = GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION)
         val CAMERA_ERROR = GazeAvailability.Unavailable(GazeUnavailableReason.CAMERA_ERROR)
         val NO_FRAMES = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FRAMES)

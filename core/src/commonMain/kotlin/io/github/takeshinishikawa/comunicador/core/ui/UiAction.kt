@@ -30,6 +30,9 @@ sealed interface UiAction {
     data object CancelCalibration : UiAction
     data object OpenKeyboard : UiAction
 
+    /** Ligar o olhar de novo, depois de o app falhar várias vezes. */
+    data object LeaveSafeMode : UiAction
+
     /** Apaga o que o teclado aprendeu; quem chama já confirmou. Frases e ajustes ficam. */
     data object ForgetWords : UiAction
 

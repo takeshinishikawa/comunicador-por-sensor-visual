@@ -32,11 +32,13 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
  * Teste no aparelho: os números, já em texto, e o interruptor da correção do descanso, para comparar com e sem ela.
  *
  * @param onRestCorrection trocar zera a medição.
+ * @param failures botões que derrubam o app de propósito, com o que cada um faz; vazio no app publicado.
  */
 class TestMeasurement(
     val lines: List<String>,
     val restCorrection: Boolean,
     val onRestCorrection: (Boolean) -> Unit,
+    val failures: List<Pair<String, () -> Unit>> = emptyList(),
     val onReset: () -> Unit,
 )
 
@@ -109,6 +111,7 @@ internal fun PaceContent(
                 )
             }
             Text("Trocar zera a medição. Não fica gravado: volta ao padrão ao reabrir o app.", style = MaterialTheme.typography.bodyLarge)
+            measurement.failures.forEach { (label, fail) -> BarButton(label, fail, button, Tone.WARNING) }
         }
     }
 }
