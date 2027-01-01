@@ -58,6 +58,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
  * @param alert aviso do aparelho, no lugar da faixa de estado; `null` = nenhum.
  * @param pin o app fixado na tela, no Ritmo; `null` = sem a opção.
  * @param copy a cópia das frases em arquivo, no Ritmo; `null` = sem ela.
+ * @param voice a voz do celular, no Ritmo; `null` = sem essa parte.
  * @param measurement medição de teste, no fim do Ritmo; `null` = sem ela.
  */
 @Composable
@@ -71,6 +72,7 @@ fun ComunicadorScreen(
     alert: AlertNotice? = null,
     pin: ScreenPin? = null,
     copy: PhraseFile? = null,
+    voice: VoiceSetup? = null,
 ) {
     var noticeOpen by rememberSaveable { mutableStateOf(true) }
     val started = hasStarted(state) || position?.look != null // há um ponto para a pessoa olhar
@@ -102,7 +104,7 @@ fun ComunicadorScreen(
             when {
                 noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
                 invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, modifier)
-                else -> Content(state, position, versionLabel, pin, copy, measurement, formText, landscape, act, modifier)
+                else -> Content(state, position, versionLabel, pin, copy, voice, measurement, formText, landscape, act, modifier)
             }
         }
         if (landscape) {
@@ -174,6 +176,7 @@ private fun Content(
     versionLabel: String,
     pin: ScreenPin?,
     copy: PhraseFile?,
+    voice: VoiceSetup?,
     measurement: TestMeasurement?,
     formText: FormText,
     landscape: Boolean,
@@ -182,7 +185,7 @@ private fun Content(
 ) {
     when (state.screen) {
         AppScreen.CALIBRATION -> CalibrationContent(state.calibration, state.settings, onAction, modifier)
-        AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, measurement, onAction, modifier)
+        AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, voice, measurement, onAction, modifier)
         AppScreen.PHRASE_EDITOR -> state.editor?.let { PhraseEditorContent(it, formText, onAction, modifier) }
         AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
             slots = remember(state.screen, state.regions, state.breadcrumb, state.settings, state.bell) { slotsFor(state) },

@@ -90,13 +90,14 @@ class LayoutTest : UiHostTest() {
         sizes: List<DpSize> = listOf(PORTRAIT, LANDSCAPE),
         pin: ScreenPin? = null,
         copy: PhraseFile? = null,
+        voice: VoiceSetup? = null,
         check: ComposeUiTest.() -> List<String>,
     ) = runComposeUiTest {
         var phone by mutableStateOf(PORTRAIT)
         var scale by mutableStateOf(1f)
         var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
         val problems = mutableListOf<String>()
-        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", pin = pin, copy = copy) } }
+        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", pin = pin, copy = copy, voice = voice) } }
         if (!notice) onNodeWithText("Entendi").performClick()
         for (size in sizes) for (fontScale in scales) for ((name, case) in cases) {
             phone = size
@@ -317,6 +318,9 @@ class LayoutTest : UiHostTest() {
             AlertNotice("Ainda sem som. Desligue o Não Perturbe ou aumente o alarme nos ajustes.", true, fix) {},
             AlertNotice("Campainha e voz sem som. Toque aqui para aumentar o volume.", true, fix) {},
             AlertNotice("Campainha sem som. Toque aqui para aumentar o volume.", true, fix) {},
+            AlertNotice("Celular sem voz em português. Toque aqui para resolver.", true, fix) {},
+            AlertNotice("A voz do celular não respondeu. Toque aqui para resolver.", true, fix) {},
+            AlertNotice("Celular sem voz em português. O botão está no Ritmo.", true, null) {},
             AlertNotice("Voz sem som. Toque aqui para aumentar o volume.", true, fix) {},
             AlertNotice("Celular muito quente. Ele pode desligar. Deixe em lugar fresco.", true, null) {},
             AlertNotice("Carregador desconectado. Confira o cabo e a tomada.", false, null) {},
@@ -421,6 +425,31 @@ class LayoutTest : UiHostTest() {
         mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),
         scales = listOf(1f, 1.3f, 2f),
         pin = ScreenPin(pinned) {},
+    ) { readingProblems(scrolls = true) }
+
+    /** Os textos mais compridos de `InviteKind` (`:app`): com o botão, e com o app fixado, quando o botão dá lugar à explicação. */
+    private val noVoice = "Este celular não tem a voz em português. Sem ela, o comunicador só apita e mostra o texto. "
+
+    @Test
+    fun paceIsWholeWithTheVoiceMissing() = paceIsWholeWith(
+        VoiceSetup(
+            noVoice + "Toque em Baixar a voz e, na lista, escolha português (Brasil). Precisa de internet só para baixar.",
+            missing = true, action = "Abrir os ajustes de voz", asked = 1,
+        ) {},
+    )
+
+    @Test
+    fun paceIsWholeWithTheVoiceMissingAndTheAppPinned() = paceIsWholeWith(
+        VoiceSetup(
+            noVoice + "Toque em Abrir a loja e instale o app de voz do Google. Depois volte aqui. Solte o app antes: o botão está mais abaixo, em App na tela.",
+            missing = true, action = null, asked = 0,
+        ) {},
+    )
+
+    private fun paceIsWholeWith(voice: VoiceSetup) = forEachCase(
+        mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),
+        scales = listOf(1f, 1.3f, 2f),
+        voice = voice,
     ) { readingProblems(scrolls = true) }
 
     private fun paceIsWholeWith(copy: PhraseCopyUi) = forEachCase(

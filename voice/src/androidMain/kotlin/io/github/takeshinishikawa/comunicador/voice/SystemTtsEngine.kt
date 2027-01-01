@@ -20,13 +20,17 @@ import kotlin.coroutines.resume
 
 /** O que o motor do sistema ofereceu e o que foi escolhido (para a tela; sem texto falado). */
 data class SystemVoiceStatus(
-    /** Pacote do motor padrão do aparelho (ex.: `com.google.android.tts`), ou `null` se não iniciou. */
+    /** Pacote do motor padrão do aparelho (ex.: `com.google.android.tts`), ou `null` se este não iniciou. */
     val enginePackage: String?,
     /** Motores de TTS instalados (pacotes). */
     val installedEngines: List<String>,
     val choice: SystemVoiceChoice,
     /** `setVoice` na voz offline escolhida deu certo. */
     val applied: Boolean,
+    /** O motor listou as vozes: só assim "não há voz em português" é resposta dele. */
+    val answered: Boolean = true,
+    /** Pacote do motor padrão do aparelho, mesmo se este não iniciou. */
+    val defaultEngine: String? = enginePackage,
 ) {
     /** Só fala se há voz pt-BR offline aplicada. */
     val usable: Boolean get() = applied && choice is SystemVoiceChoice.Offline
@@ -34,13 +38,15 @@ data class SystemVoiceStatus(
 
 /**
  * Motor da cadeia: `TextToSpeech` do sistema em PT-BR, **só com voz offline**. Iniciado na construção (assíncrono):
- * lista as vozes do motor padrão, escolhe por [SystemVoicePolicy] (pt-BR instalada e sem rede) e força `setVoice`
+ * lista as vozes do motor padrão, ou do de [enginePackage], escolhe por [SystemVoicePolicy] (pt-BR instalada e sem rede) e força `setVoice`
  * nela. Sem essa voz (só voz de rede, não baixada ou nenhuma em português), [speak] devolve `Failed` sem falar — a
  * frase do usuário nunca vai para o servidor do motor — e a cadeia passa ao próximo. A voz é conferida e reaplicada
  * antes de cada fala. 1ª amostra = `onStart` do utterance (aproximação: o sistema não expõe a cabeça de reprodução).
  * Precisa de `<queries>` para `TTS_SERVICE` (manifesto de `:voice`); nenhuma permissão. Chame [close] no fim.
+ *
+ * @param enginePackage `null` = o padrão do aparelho. Se o pedido não abrir, o Android pode dar outro: a regra da voz é a mesma.
  */
-class SystemTtsEngine(context: Context) : SpeechEngine {
+class SystemTtsEngine(context: Context, enginePackage: String? = null) : SpeechEngine {
     override val kind: EngineKind = EngineKind.SYSTEM_TTS
 
     private val ready = CompletableDeferred<SystemVoiceStatus>()
@@ -69,7 +75,9 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
         }
 
     private val started = CompletableDeferred<Int>()
-    private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status -> started.complete(status) }
+    private val tts: TextToSpeech = TextToSpeech.OnInitListener { status -> started.complete(status) }.let { listener ->
+        if (enginePackage == null) TextToSpeech(context.applicationContext, listener) else TextToSpeech(context.applicationContext, listener, enginePackage)
+    }
 
     init {
         // O Android pode avisar antes de [tts] existir: o aviso só é tratado daqui, com a construção acabada. Fora da thread principal,
@@ -79,7 +87,8 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
 
     private fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) {
-            ready.complete(SystemVoiceStatus(null, emptyList(), SystemVoiceChoice.NoPortuguese, applied = false))
+            // Quem lista os motores é o Android, e não o que falhou.
+            ready.complete(SystemVoiceStatus(null, installedEngines(), SystemVoiceChoice.NoPortuguese, applied = false, answered = false, defaultEngine()))
             return
         }
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -100,11 +109,14 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
         ready.complete(selectOfflineVoice())
     }
 
+    private fun defaultEngine(): String? = runCatching { tts.defaultEngine }.getOrNull()
+
+    private fun installedEngines(): List<String> = runCatching { tts.engines.map { it.name } }.getOrDefault(emptyList())
+
     // Escolhe e aplica a voz offline. Qualquer erro do motor = sem voz utilizável (a cadeia segue).
     private fun selectOfflineVoice(): SystemVoiceStatus {
-        val engine = runCatching { tts.defaultEngine }.getOrNull()
-        val engines = runCatching { tts.engines.map { it.name } }.getOrDefault(emptyList())
-        val voices = runCatching { tts.voices?.toList() }.getOrNull().orEmpty()
+        val listed = runCatching { tts.voices?.toList() }.getOrNull()
+        val voices = listed.orEmpty()
         val infos = voices.map { it.toInfo() }
         val choice = SystemVoicePolicy.choose(infos)
         var applied = false
@@ -115,7 +127,7 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
                 applied = true
             }
         }
-        return SystemVoiceStatus(engine, engines, choice, applied)
+        return SystemVoiceStatus(defaultEngine(), installedEngines(), choice, applied, answered = listed != null)
     }
 
     // Antes de cada fala: a voz em uso tem de ser a escolhida E continuar aceitável pela política com os dados atuais
@@ -141,6 +153,9 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
 
     /** Espera o motor do sistema iniciar (até [timeoutMillis]); `true` se há voz pt-BR **offline** aplicada. */
     suspend fun awaitReady(timeoutMillis: Long = INIT_TIMEOUT_MILLIS): Boolean = awaitStatus(timeoutMillis)?.usable ?: false
+
+    /** O mesmo que [speak] confere antes de falar: o motor ainda responde, com a voz escolhida. Pode prender a thread. */
+    fun canSpeakNow(): Boolean = ensureVoice()
 
     /** Estado da escolha da voz (até [timeoutMillis]); `null` se o motor não respondeu a tempo. */
     suspend fun awaitStatus(timeoutMillis: Long = INIT_TIMEOUT_MILLIS): SystemVoiceStatus? =

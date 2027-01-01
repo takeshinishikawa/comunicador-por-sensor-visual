@@ -8,9 +8,11 @@ import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.safety.AttentionSound
 import io.github.takeshinishikawa.comunicador.voice.SpeechEngine
 import io.github.takeshinishikawa.comunicador.voice.SystemTtsEngine
+import io.github.takeshinishikawa.comunicador.voice.SystemVoiceChoice
 import io.github.takeshinishikawa.comunicador.voice.TextBeepEngine
 import io.github.takeshinishikawa.comunicador.wiring.Beep
 import io.github.takeshinishikawa.comunicador.wiring.SystemVoice
+import io.github.takeshinishikawa.comunicador.wiring.VoiceAnswer
 import io.github.takeshinishikawa.comunicador.wiring.VoiceChain
 import io.github.takeshinishikawa.comunicador.wiring.VoiceOutput
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +34,7 @@ class AndroidVoice(
     private var tones: ToneGenerator? = null
 
     private val chain = VoiceChain(
-        create = { SystemTts(SystemTtsEngine(context)) },
+        create = { engine -> SystemTts(SystemTtsEngine(context, engine)) },
         lastResort = TextBeepEngine(show = {}),
         clock = clock,
         log = log,
@@ -45,11 +47,21 @@ class AndroidVoice(
     private class SystemTts(private val engine: SystemTtsEngine) : SystemVoice, SpeechEngine by engine {
         override var speechRate: Float by engine::speechRate
         override var speechPitch: Float by engine::speechPitch
-        override suspend fun awaitReady(): Boolean = engine.awaitReady()
+        override suspend fun check(): VoiceAnswer? = engine.awaitStatus()?.let {
+            val serves = when {
+                it.usable -> if (engine.canSpeakNow()) true else null
+                // Há a voz, mas o motor não a aceitou: dizer que falta seria falso.
+                it.choice is SystemVoiceChoice.Offline || !it.answered -> null
+                else -> false
+            }
+            VoiceAnswer(serves, it.defaultEngine, it.installedEngines)
+        }
         override fun close() = engine.close()
     }
 
-    /** Prepara a voz, ou procura outra se a de agora não serve. Chame ao abrir. */
+    override val state get() = chain.state
+
+    /** Prepara a voz, ou procura outra se a de agora não serve. Chame ao abrir e ao voltar. */
     suspend fun refresh() = chain.refresh()
 
     override suspend fun say(text: String, rate: Float, pitch: Float): Boolean = chain.say(text, rate, pitch)

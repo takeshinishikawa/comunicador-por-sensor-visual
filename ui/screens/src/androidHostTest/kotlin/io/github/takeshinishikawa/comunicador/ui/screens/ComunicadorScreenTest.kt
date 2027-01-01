@@ -519,6 +519,46 @@ class ComunicadorScreenTest : UiHostTest() {
         assertEquals(listOf("sim", "não", "sim", "não"), pressed)
     }
 
+    /** A voz chegou, e o convite de calibrar tomou o lugar do dela com o dedo a caminho. */
+    @Test
+    fun anInviteThatReplacesAnotherIgnoresTheTouchMeantForTheFirst() = runComposeUiTest {
+        val pressed = mutableListOf<String>()
+        fun invite(name: String) = Invite("Convite $name", "Botão $name", { pressed += name }, { pressed += "não $name" }, "Agora não")
+        var invite by mutableStateOf(invite("a"))
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(phrases, { actions += it }, "0.1.7", invite) } }
+        onNodeWithText("Entendi").performClick()
+        mainClock.autoAdvance = false
+        invite = invite("b")
+        mainClock.advanceTimeBy(100)
+        onNodeWithText("Botão b").performClick()
+        onNodeWithText("Agora não").performClick()
+        mainClock.advanceTimeBy(100)
+        assertEquals(emptyList(), pressed)
+        mainClock.advanceTimeBy(1_000)
+        onNodeWithText("Botão b").performClick()
+        mainClock.advanceTimeBy(100)
+        assertEquals(listOf("b"), pressed)
+    }
+
+    /** Pronta, a parte da voz é uma linha só; faltando, um botão só. */
+    @Test
+    fun paceSaysHowTheVoiceIsAndOffersOneButton() = runComposeUiTest {
+        var fixed = 0
+        var voice by mutableStateOf(VoiceSetup("Voz em português: pronta.", missing = false, action = null, asked = 0) { fixed++ })
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", voice = voice) } }
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Voz em português: pronta.").assertIsDisplayed()
+        voice = VoiceSetup("Falta.", missing = true, action = "Baixar a voz", asked = 0) { fixed++ }
+        waitForIdle()
+        onNodeWithText("Baixar a voz").assertIsDisplayed().performClick()
+        assertEquals(1, fixed)
+        // Com o Ritmo rolado, tocar na faixa traz esta parte de volta.
+        onNodeWithText("Versão instalada: 0.1.7").performScrollTo()
+        voice = VoiceSetup("Falta.", missing = true, action = "Baixar a voz", asked = 1) { fixed++ }
+        waitForIdle()
+        onNodeWithText("Voz e campainha").assertIsDisplayed()
+    }
+
     @Test
     fun theDeviceAlertTakesTheStatusPlaceAndHasItsOwnTouches() = runComposeUiTest {
         val touched = mutableListOf<String>()

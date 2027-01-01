@@ -34,6 +34,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -146,6 +147,7 @@ class FakeCamera(private val clock: Clock) : CameraPort {
 class FakeVoice(private val clock: Clock) : VoiceOutput {
     class Said(val text: String, val rate: Float, val pitch: Float, val fromMillis: Long, var toMillis: Long? = null)
 
+    override val state = MutableStateFlow(VoiceState.READY)
     val said = mutableListOf<Said>()
     val beeps = mutableListOf<Beep>()
     var attentions = 0
