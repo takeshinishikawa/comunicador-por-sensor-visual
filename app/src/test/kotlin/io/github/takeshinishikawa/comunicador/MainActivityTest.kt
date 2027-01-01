@@ -60,7 +60,7 @@ class MainActivityTest {
     /** Tempo simulado na thread principal e um pouco de tempo real para as outras. */
     private fun AndroidComposeUiTest<MainActivity>.passUntil(what: String, condition: () -> Boolean) {
         repeat(200) {
-            if (condition()) return
+            if (condition()) return waitForIdle() // o estado muda antes da tela: sem isto, às vezes o texto ainda não está lá
             Thread.sleep(20)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
             waitForIdle()
