@@ -4,7 +4,8 @@ import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 
 /**
- * Coleta guiada da calibração de direção (TK-031): alvo no centro e depois em cima, embaixo, à esquerda e à direita.
+ * Coleta guiada da calibração de direção (TK-031): alvo no centro e depois em cima, embaixo, à esquerda e à direita
+ * (com [Config.verticalOnly], só centro, cima e baixo).
  * Em cada alvo descarta os primeiros [Config.settleMillis] (o olho ainda está chegando), colhe os sinais brutos das
  * duas variantes e, ao fim do alvo, guarda a **mediana** de cada sinal. Rejeita quadros sem rosto ou com olhos
  * fechados; se faltar amostra ([Config.minSamples]) o alvo é refeito (até [Config.maxAttemptsPerTarget] vezes).
@@ -43,6 +44,8 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         val estimator: CalibratedDirectionEstimator.Config = CalibratedDirectionEstimator.Config(),
         /** O centro sem [DirectionCalibration.neutralPose] é refeito e, esgotadas as tentativas, a coleta falha ([lacksPose]). */
         val requirePose: Boolean = false,
+        /** Só centro, cima e baixo; o horizontal sai desligado ([AxisCalibration.isOff]). */
+        val verticalOnly: Boolean = false,
     ) {
         init {
             require(settleMillis in 0 until minOf(centerMillis, targetMillis)) { "settleMillis deve ser menor que cada alvo" }
@@ -53,7 +56,8 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
     enum class State { RUNNING, DONE, FAILED }
 
     /** Ordem dos alvos. */
-    val targets: List<Direction> = listOf(Direction.CENTER, Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT)
+    val targets: List<Direction> = listOf(Direction.CENTER, Direction.UP, Direction.DOWN) +
+        if (config.verticalOnly) emptyList() else listOf(Direction.LEFT, Direction.RIGHT)
 
     var state: State = State.RUNNING
         private set
@@ -109,7 +113,7 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
     }
 
     /**
-     * Refaz só o lado [target] (cima, baixo, esquerda ou direita) de uma coleta já terminada, mantendo o resto; ao fim,
+     * Refaz só o lado [target] (um de [targets], menos o centro) de uma coleta já terminada, mantendo o resto; ao fim,
      * [result] é recalculado e o estado volta a [State.DONE]. Se faltar amostra em todas as tentativas, mantém a
      * calibração anterior ([lastRedoFailed]).
      */
@@ -274,16 +278,19 @@ class DirectionCalibrationCollector(private val config: Config = Config()) {
         val down = targets.indexOf(Direction.DOWN)
         val left = targets.indexOf(Direction.LEFT)
         val right = targets.indexOf(Direction.RIGHT)
-        val horizontal = AxisCalibration(neutral = medH[c], positive = medH[right], negative = medH[left], neutralMad = madH)
+        val horizontal =
+            if (config.verticalOnly) AxisCalibration.off(medH[c])
+            else AxisCalibration(neutral = medH[c], positive = medH[right], negative = medH[left], neutralMad = madH)
         val iris = VariantCalibration(
             horizontal,
             AxisCalibration(medVi[c], positive = medVi[up], negative = medVi[down], neutralMad = madVi),
         )
         val blendOk = listOf(c, up, down).none { medVb[it].isNaN() }
-        val hBlend = if (listOf(c, left, right).none { medHb[it].isNaN() }) {
-            AxisCalibration(medHb[c], positive = medHb[right], negative = medHb[left], neutralMad = madHb)
-        } else {
-            null
+        val hBlend = when {
+            config.verticalOnly -> if (medHb[c].isNaN()) null else AxisCalibration.off(medHb[c])
+            listOf(c, left, right).none { medHb[it].isNaN() } ->
+                AxisCalibration(medHb[c], positive = medHb[right], negative = medHb[left], neutralMad = madHb)
+            else -> null
         }
         val blend = if (blendOk) {
             val (h, source) = DirectionCalibration.chooseHorizontal(horizontal, hBlend, config.estimator)

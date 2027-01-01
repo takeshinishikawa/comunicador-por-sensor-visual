@@ -89,6 +89,7 @@ internal class StillGaze(private val sources: List<CalibratedDirectionEstimator>
     }
 
     private fun limit(a: AxisCalibration): Float {
+        if (a.isOff) return Float.POSITIVE_INFINITY // desligado: o olhar que anda nele continua parado
         val span = (abs(a.positiveSpan) + abs(a.negativeSpan)) / 2f
         return maxOf(SPAN_FRACTION * span, if (a.neutralMad.isFinite()) NOISE_MADS * a.neutralMad else 0f)
     }
