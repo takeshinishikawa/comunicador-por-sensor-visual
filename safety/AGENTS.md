@@ -4,7 +4,7 @@
 
 ## Responsabilidade
 Campainha: `BellPort` e a retomada da chamada depois de reabrir o app (`BellSessionStore`).
-Avisos do aparelho: bateria, carregador, calor e campainha sem som.
+Avisos do aparelho: bateria, carregador, calor e campainha sem som. Reabrir depois de uma falha.
 
 ## API pública
 - `BellController` (`BellPort`, comum): toca 10 s a cada 30 s até `silence()` ou o teto; `resume()` retoma, uma vez por
@@ -17,6 +17,7 @@ Avisos do aparelho: bateria, carregador, calor e campainha sem som.
 - `DeviceAlertRules` (comum): `DeviceReading` + tempo → o que mostrar (`shown`) e o que falar (`toSay`/`said`/`cut`). Uma fala por ocorrência,
   nunca a mesma em menos de 5 min; cortada, tenta de novo após 20 s, no máximo 3 vezes ao todo. Causa que some e volta
   só recomeça o aviso (topo e fechado) 5 min depois do começo anterior, e oscilar não empurra esse prazo; o ciclo inteiro está no KDoc. `unwatched()` ao voltar à frente: cabo tirado em segundo plano não é avisado. Campainha sem som é só visual. Os textos estão em `AlertKind`.
+- `ReopenBrake` (comum): a conta da tela-vigia; nega na 6ª reabertura em 5 min, até `release()`.
 - `AndroidDevice` (`DevicePort`, Android): a leitura e `raiseAlarmVolume()`, sem permissão nenhuma. Campo que falha vem `null`.
 
 ## Regras

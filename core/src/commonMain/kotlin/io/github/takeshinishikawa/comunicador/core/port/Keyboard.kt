@@ -17,6 +17,12 @@ interface Keyboard {
      */
     val spoken: Boolean
 
+    /**
+     * O texto ainda não [spoken], para guardar e refazer com [resumed], com a palavra pela metade; `""` = nada a guardar. O formato é
+     * de quem implementa. É o que a pessoa escreveu: nunca em log nem em exceção.
+     */
+    val unspoken: String
+
     /** O que mostrar em cada direção; direção sem função agora não aparece. Os ids têm "@" ou "tecla:" e nunca são de frase. */
     val regions: List<Region>
 
@@ -40,6 +46,9 @@ interface Keyboard {
 
     /** Refaz as sugestões, depois que o dicionário carregou ou o aprendizado mudou. */
     fun refreshed(): Keyboard
+
+    /** Tela inicial do teclado, com o texto de um [unspoken] guardado; `null` se não é um texto deste teclado. */
+    fun resumed(unspoken: String): Keyboard?
 }
 
 /** Resultado de uma escolha. @property command o que a sessão deve fazer além de trocar o teclado. */

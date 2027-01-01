@@ -8,6 +8,7 @@ O teclado pelo olhar e a sugestão de palavras em português do Brasil (TK-164, 
 ## API pública
 - `GroupedKeyboard(predictor)`: implementa `core.port.Keyboard`. Posições, árvore das letras e por que a sugestão fica na DIREITA: KDoc
   da classe e de `Letters`. Ids: `tecla:<letra>`, `@palavra:<palavra>` e os comandos do companion.
+- `unspoken`/`resumed`: o texto ainda não falado, como `palavra palavra meia`, para o app guardar e refazer.
 - `WordPredictor`: um por processo, uma thread por vez. Quem liga (`:app`):
   1. `load(Dispatchers.Default)` ao abrir; até lá o teclado digita e oferece a palavra digitada;
   2. `restore(...)` do que `repositório.load()` devolver (`null` = não deu para ler: não grave, tente de novo na próxima fala); soma ao que já foi aprendido, em qualquer ordem com o passo 1;

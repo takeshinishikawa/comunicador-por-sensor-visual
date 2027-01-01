@@ -13,15 +13,19 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 | `wiring/DeviceAlerts` | lê o aparelho a cada 2 s, só com o app à frente e fora da thread principal; mostra e fala o que a `DeviceAlertRules` de `:safety` manda, só com o canal livre. Quem precisa da voz corta o aviso, que sai inteiro depois (até 3 tentativas, 20 s entre elas) |
 | `wiring/VoiceChain` | voz do sistema → texto e bipe; refaz o motor que morreu e mantém cada motor na thread dele |
 | `wiring/WordMemory` | dicionário (lido em `Dispatchers.Default`) e aprendizado do teclado; só grava depois de ler (se a leitura falhou, tenta de novo a cada fala), e esquecer ganha de uma leitura em curso |
+| `wiring/DraftMemory` | o texto do teclado ainda não falado, no disco por menos de 12 h: uma leitura, depois uma gravação por vez, só do último. Falado ou vazio, sai do disco; o que a pessoa já escreveu ganha do que o disco trouxer |
 | `wiring/VisibleScreens` | app à frente = alguma Activity à frente, em qualquer ordem de `onStart`/`onStop` |
 | `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM; conta nas frases, no sim ou não e na pausa, não no teclado; vertical a partir do centro calibrado e o que o app usou, igual com a correção do descanso desligada; abertura do olho e `eyeBlink` da calibração e no mais fechado visto, em médias de 1 s, nunca por quadro); convites da abertura e textos da medição |
-| `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo |
+| `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo, montadas só pela `MainActivity`; exceção que ninguém tratou, com a tela à vista: `APP_CRASHED` e encerra calado |
+| `GuardActivity` | o ícone do app: a tela-vigia, em processo próprio e embaixo da principal. O processo do app morreu à vista, por qualquer motivo, e o Android a mostra: ela reabre, com o `ReopenBrake` de `:safety` |
 | `AndroidCamera`, `AndroidVoice` | câmera (`:vision`) e voz do sistema (`:voice`) atrás de `CameraPort` e `VoiceOutput` |
 | `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente |
 
 ## Regras
 - **`wiring/` não usa `android.*`**: o caminho inteiro, da câmera à voz, roda em teste comum. O que é do Android fica fora dela, fino.
-- **Frases editadas:** a sessão manda; o que o repositório publicar depois do primeiro toque é ignorado. O botão Voltar do Android só é nosso dentro do editor.
+- **A `MainActivity` nunca se encerra** (`finish`): a vigia, embaixo, abriria outra. Voltar do Android manda para trás.
+- **Nada do app no processo `:guard`:** nem `graph`, nem disco, câmera ou voz do sistema.
+- **Frases editadas:** a sessão manda; o que o repositório publicar depois do primeiro toque é ignorado. No editor, o Voltar do Android anda um passo.
 - **Toque e campainha não esperam nem dependem de câmera, voz ou disco.** Peça que falha vira estado; exceção solta vira
   `EventCode.APP_ERROR` e as outras seguem.
 - **Todo quadro passa pela trava antes do estimador**, e travada nenhum chega à sessão: `OUT_OF_PLACE` zera a escolha e a campainha em andamento. O que muda
@@ -41,6 +45,6 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - `versionName` = `0.1.<execução da CI>-<commit>`, mostrado na tela para conferir o APK instalado.
 
 ## Como testar
-`wiring/PhraseWiringTest`: o editor de frases com repositório, sessão e estimador de verdade. `wiring/PositionWiringTest`: o celular sai do lugar (`FakeCamera.place`) com a trava, a sessão e a voz de verdade, e volta com o meio torto (`Place.by`). `wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `wiring/DeviceAlertsWiringTest`: do aparelho (`FakeDevice`) à faixa e à voz. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
+`wiring/PhraseWiringTest`: o editor de frases com repositório, sessão e estimador de verdade. `wiring/PositionWiringTest`: o celular sai do lugar (`FakeCamera.place`) com a trava, a sessão e a voz de verdade, e volta com o meio torto (`Place.by`). `wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `wiring/ReopenWiringTest`: o app que morre e abre de novo, dois `AppController` sobre o mesmo disco. `wiring/DeviceAlertsWiringTest`: do aparelho (`FakeDevice`) à faixa e à voz. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
 disco de mentira, com estimador, roteiro e sessão de verdade. `VoiceChainTest`: motor de voz que morre, trava e volta. `MainActivityTest` abre a Activity e o `AppGraph` reais no
 Robolectric, onde câmera, voz e áudio falham; `ManifestTest` confere permissões e backup no manifesto mesclado.

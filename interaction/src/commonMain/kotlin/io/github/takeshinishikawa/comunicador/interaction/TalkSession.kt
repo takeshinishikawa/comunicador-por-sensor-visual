@@ -79,6 +79,9 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private var navigator = navigatorFor(tree)
     private val editor = PhraseEditor(::navigatorFor)
 
+    /** O texto do teclado que ainda não foi falado ([Keyboard.unspoken]), em qualquer tela. */
+    val unspoken: String get() = desk?.keyboard?.unspoken.orEmpty()
+
     private class Place(val navigator: DirectionNavigator, val keyboard: Keyboard?, val talking: AppScreen)
 
     /** Onde a pessoa estava antes da escolha feita por CIMA que ainda pode virar gesto do Painel rápido. */
@@ -266,6 +269,14 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         val desk = desk ?: return@input
         desk.refresh()
         beforeUp = beforeUp?.let { Place(it.navigator, it.keyboard?.refreshed(), it.talking) }
+    }
+
+    /** O [unspoken] de outra abertura. Só chame se ninguém escreveu nada nesta. */
+    fun onUnspoken(saved: String): List<AppEffect> = input {
+        val desk = desk ?: return@input
+        desk.resume(saved)
+        // O gesto de CIMA em curso, ao desfazer a escolha dele, não pode levar junto o texto que acabou de voltar.
+        beforeUp = beforeUp?.let { Place(it.navigator, desk.keyboard, it.talking) }
     }
 
     // endregion

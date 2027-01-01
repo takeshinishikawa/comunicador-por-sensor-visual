@@ -41,7 +41,7 @@ import io.github.takeshinishikawa.comunicador.wiring.InviteKind
 import io.github.takeshinishikawa.comunicador.wiring.inviteFor
 import io.github.takeshinishikawa.comunicador.wiring.lines
 
-/** Única Activity: mostra o estado do [AppGraph], devolve os toques e cuida do que só uma Activity pode (permissão, ajustes). */
+/** A tela do app, aberta pela [GuardActivity]: mostra o estado do [AppGraph], devolve os toques e cuida do que só uma Activity pode (permissão, ajustes). */
 class MainActivity : ComponentActivity() {
     private val graph get() = (application as ComunicadorApp).graph
 
@@ -85,7 +85,10 @@ class MainActivity : ComponentActivity() {
         val gazeWorks = state.gaze == GazeAvailability.Available
         LaunchedEffect(gazeWorks) { if (gazeWorks) invited = true }
         val invite = if (invited) null else inviteFor(state, cameraBlocked)
-        BackHandler(enabled = state.screen == AppScreen.PHRASE_EDITOR) { act(UiAction.Back) } // senão fecharia o app no meio da edição
+        BackHandler {
+            // No editor, um passo; no resto, o app vai para trás. Encerrar aqui faria a vigia, que está embaixo, abrir outro.
+            if (state.screen == AppScreen.PHRASE_EDITOR) act(UiAction.Back) else moveTaskToBack(true)
+        }
         Box(Modifier.fillMaxSize()) {
             // Atrás do tema, que é opaco: a imagem não aparece, mas o CameraX precisa dela na tela para mandar quadros.
             preview?.let { view ->

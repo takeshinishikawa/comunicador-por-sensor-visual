@@ -46,6 +46,9 @@ class GroupedKeyboard private constructor(
     ) {
         val text: String = (if (typed.isEmpty()) words else words + (completed ?: typed)).joinToString(" ").replaceFirstChar { it.uppercaseChar() }
 
+        /** Cada palavra fechada com um espaço depois, e as letras da que está em curso. */
+        val unspoken: String = if (spoken) "" else words.joinToString("") { "$it " } + typed
+
         // Depois de falado, letra ou palavra começa texto novo, e as sugestões já são as dele.
         val typing: String get() = if (spoken) "" else typed
         val previous: String get() = kept.lastOrNull() ?: LearnedWords.START
@@ -82,6 +85,7 @@ class GroupedKeyboard private constructor(
 
     override val text: String get() = written.text
     override val spoken: Boolean get() = written.spoken
+    override val unspoken: String get() = written.unspoken
     override val isRoot: Boolean get() = level == Level.Home
 
     /** A palavra como foi digitada, quando não é igual a nenhuma sugestão. */
@@ -131,6 +135,13 @@ class GroupedKeyboard private constructor(
     }
 
     override fun refreshed(): Keyboard = GroupedKeyboard(predictor, predictor.model, written, level)
+
+    override fun resumed(unspoken: String): Keyboard? {
+        val parts = unspoken.split(' ')
+        val words = parts.dropLast(1)
+        if (words.any { it.isEmpty() } || parts.last().any { it !in 'a'..'z' }) return null
+        return GroupedKeyboard(predictor, predictor.model, Written(words, parts.last()), Level.Home)
+    }
 
     private fun at(level: Level) = GroupedKeyboard(predictor, model, written, suggestions, level)
 

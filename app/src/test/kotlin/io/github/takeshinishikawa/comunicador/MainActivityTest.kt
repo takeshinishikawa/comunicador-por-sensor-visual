@@ -3,6 +3,7 @@ package io.github.takeshinishikawa.comunicador
 import android.Manifest
 import android.media.AudioManager
 import android.os.Looper
+import android.os.Process
 import android.view.WindowManager
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -27,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowProcess
 import java.time.Duration
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -158,6 +160,44 @@ class MainActivityTest {
         onNodeWithText("Banheiro").performClick()
         onNodeWithText("Banho").performClick()
         passUntil("texto em destaque") { state.highlightText == "Quero tomar banho." }
+    }
+
+    /** Encerrar faria a vigia, que está embaixo, abrir outra tela: fora do editor o Voltar só manda o app para trás. */
+    @Test
+    fun theAndroidBackNeverClosesTheApp() = runAndroidComposeUiTest<MainActivity> {
+        val screen = assertNotNull(activity)
+        for (step in listOf(null, UiAction.Pause, UiAction.OpenPace)) {
+            step?.let(application.graph.app::act)
+            waitForIdle()
+            val before = state.screen
+            screen.onBackPressedDispatcher.onBackPressed()
+            waitForIdle()
+            assertEquals(false, screen.isFinishing)
+            assertEquals(before, state.screen)
+        }
+    }
+
+    /** À vista, encerra calado e quem reabre é a vigia; em segundo plano, o tratador do sistema, como antes. */
+    @Test
+    fun anUnhandledExceptionEndsTheProcessQuietlyOnlyInFront() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        var system = 0
+        Thread.setDefaultUncaughtExceptionHandler { _, _ -> system++ }
+        try {
+            ShadowProcess.clearKilledProcesses()
+            val screen = Robolectric.buildActivity(MainActivity::class.java).create().start()
+            fun crash() = assertNotNull(Thread.getDefaultUncaughtExceptionHandler()).uncaughtException(Thread.currentThread(), RuntimeException())
+            screen.stop()
+            crash()
+            assertEquals(1 to false, system to ShadowProcess.wasKilled(Process.myPid()))
+            screen.start()
+            crash()
+            assertEquals(1 to true, system to ShadowProcess.wasKilled(Process.myPid()))
+            screen.stop()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+            ShadowProcess.clearKilledProcesses()
+        }
     }
 
     @Test

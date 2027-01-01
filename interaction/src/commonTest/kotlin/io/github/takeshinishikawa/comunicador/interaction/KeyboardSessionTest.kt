@@ -508,4 +508,28 @@ class KeyboardSessionTest {
         assertEquals("ab", d.text)
         assertEquals(emptyList(), SessionDriver().session.onWordsChanged(), "sem teclado, nada a refazer")
     }
+
+    @Test
+    fun theTextOfAnotherOpeningWaitsInTheKeyboard() {
+        val session = TalkSession(tree, keyboard = FakeKeyboard())
+        session.onUnspoken("ab")
+        assertEquals("ab", session.unspoken)
+        assertEquals(AppScreen.PHRASES, session.state.screen)
+        session.onAction(UiAction.OpenKeyboard, 0L)
+        assertEquals(Draft("ab", spoken = false), session.state.draft)
+        session.onUnspoken("formato de outra versão")
+        assertEquals("ab", session.unspoken)
+        assertEquals(emptyList(), TalkSession(tree).onUnspoken("ab")) // sem teclado
+    }
+
+    /** O gesto do Painel rápido desfaz a escolha de CIMA; o texto que o disco trouxe no meio dele fica. */
+    @Test
+    fun theGestureInCourseDoesNotEraseTheTextThatCameBack() {
+        val d = driver().apply { touch(UiAction.OpenKeyboard) }
+        d.choose(UP)
+        d.session.onUnspoken("ab")
+        d.look(UP, 1_500)
+        assertEquals(AppScreen.QUICK_PANEL, d.state.screen)
+        assertEquals("ab", d.session.unspoken)
+    }
 }

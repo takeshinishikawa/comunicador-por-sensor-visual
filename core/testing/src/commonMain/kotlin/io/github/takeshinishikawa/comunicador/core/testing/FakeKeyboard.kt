@@ -24,6 +24,8 @@ data class FakeKeyboard(
 ) : Keyboard {
     enum class Level { HOME, FIRST_LETTERS, LAST_LETTERS, COMMANDS }
 
+    override val unspoken: String get() = if (spoken) "" else text
+
     override val isRoot: Boolean get() = level == Level.HOME
 
     override val regions: List<Region>
@@ -59,6 +61,7 @@ data class FakeKeyboard(
     override fun root(): FakeKeyboard = copy(level = Level.HOME)
     override fun markSpoken(): FakeKeyboard = copy(spoken = text.isNotEmpty())
     override fun refreshed(): FakeKeyboard = copy(refreshes = refreshes + 1)
+    override fun resumed(unspoken: String): FakeKeyboard? = copy(text = unspoken, spoken = false, level = Level.HOME).takeIf { unspoken.all { it in 'a'..'z' } }
 
     private fun write(more: String) = KeyStep(copy(text = if (spoken) more else text + more, spoken = false, level = Level.HOME))
 

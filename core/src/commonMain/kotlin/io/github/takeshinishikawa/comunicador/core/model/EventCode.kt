@@ -14,6 +14,9 @@ enum class EventCode(val code: Int) {
     /** Exceção inesperada contida numa peça do app; as outras seguem. */
     APP_ERROR(2),
 
+    /** Exceção que ninguém tratou, com a tela à vista: o processo encerra e a tela volta sozinha. */
+    APP_CRASHED(3),
+
     CAMERA_OPENED(10),
     CAMERA_CLOSED(11),
     CAMERA_ERROR(12),

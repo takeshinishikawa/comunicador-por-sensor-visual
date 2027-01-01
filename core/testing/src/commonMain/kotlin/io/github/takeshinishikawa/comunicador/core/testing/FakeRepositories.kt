@@ -7,6 +7,7 @@ import io.github.takeshinishikawa.comunicador.core.model.PhraseNode
 import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
 import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
+import io.github.takeshinishikawa.comunicador.core.port.DraftRepository
 import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
@@ -68,6 +69,18 @@ class FakeCalibrationRepository : CalibrationRepository {
     }
 
     override suspend fun clearAll(): Unit = stored.clear()
+}
+
+/** [DraftRepository] em memória. [saves] guarda cada gravação, em ordem. */
+class FakeDraftRepository(var stored: String = "") : DraftRepository {
+    val saves: MutableList<String> = mutableListOf()
+
+    override suspend fun load(): String = stored
+
+    override suspend fun save(draft: String) {
+        saves += draft
+        stored = draft
+    }
 }
 
 /** [LearnedWordsRepository] em memória. Com [failReads], `load` devolve `null`, como a implementação com o disco falhando. */

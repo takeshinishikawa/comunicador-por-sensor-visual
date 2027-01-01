@@ -14,6 +14,7 @@ import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.port.BellPort
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
 import io.github.takeshinishikawa.comunicador.core.port.Clock
+import io.github.takeshinishikawa.comunicador.core.port.DraftRepository
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSource
 import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
@@ -73,6 +74,7 @@ interface CameraPort : FeatureSource {
  * sessão, e [position] diz o que mostrar. O toque e a campainha não passam por ela. É dela também o pedido de olhar para o meio.
  *
  * @param learnedWords o que o teclado aprendeu; com [background], onde o dicionário é lido, é tudo do [WordMemory].
+ * @param drafts onde o texto ainda não falado espera o app voltar; é tudo da [DraftMemory].
  * @param device bateria, tomada, calor e volume da campainha; é tudo dos [DeviceAlerts], que só falam com o canal livre.
  */
 class AppController(
@@ -86,6 +88,7 @@ class AppController(
     private val scope: CoroutineScope,
     private val log: SafeLog,
     learnedWords: LearnedWordsRepository,
+    drafts: DraftRepository,
     background: CoroutineContext,
     device: DevicePort,
 ) {
@@ -128,6 +131,7 @@ class AppController(
         if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
     }
     private val words = WordMemory(predictor, learnedWords, background, scope, log) { feed { onWordsChanged() } }
+    private val draft = DraftMemory(drafts, scope, log) { saved -> feed { onUnspoken(saved) } }
 
     /** Mexeram nos ajustes nesta abertura: o que o disco ainda trouxer é mais velho. */
     private var settingsTouched = false
@@ -160,6 +164,7 @@ class AppController(
         }
         scope.launch { tickForever() }
         words.start()
+        draft.start()
     }
 
     // region Entradas
@@ -515,6 +520,7 @@ class AppController(
             return null
         }
         current.value = session.state
+        draft.onChanged(session.unspoken)
         effects.forEach { guarded { run(it) } }
         return effects
     }

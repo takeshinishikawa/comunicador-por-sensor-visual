@@ -162,6 +162,20 @@ internal object PhrasesCodec {
     private val ESCAPES = listOf("%" to "%25", ";" to "%3B", "\n" to "%0A", "#" to "%23")
 }
 
+/** `1;hora em que foi escrito;texto#` */
+internal object DraftCodec {
+    private const val VERSION = "1"
+
+    fun encode(savedAtEpochMillis: Long, draft: String): String = "$VERSION;$savedAtEpochMillis;$draft$END"
+
+    /** A hora e o texto, ou `null`. */
+    fun decode(text: String): Pair<Long, String>? {
+        val parts = text.completeOrNull()?.split(';', limit = 3) ?: return null
+        if (parts.size != 3 || parts[0] != VERSION) return null
+        return (parts[1].toLongOrNull() ?: return null) to parts[2]
+    }
+}
+
 private const val END = "#"
 
 private fun String.completeOrNull(): String? = if (endsWith(END)) removeSuffix(END) else null
