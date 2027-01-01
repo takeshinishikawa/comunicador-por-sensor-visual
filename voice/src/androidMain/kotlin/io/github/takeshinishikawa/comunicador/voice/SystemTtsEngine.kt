@@ -68,8 +68,13 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
             field = value
         }
 
-    private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
-        onInit(status)
+    private val started = CompletableDeferred<Int>()
+    private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status -> started.complete(status) }
+
+    init {
+        // O Android pode avisar antes de [tts] existir: o aviso só é tratado daqui, com a construção acabada. Fora da thread principal,
+        // porque listar as vozes é chamada a outro processo: preso lá, travaria a tela.
+        CoroutineScope(Dispatchers.IO).launch { onInit(started.await()) }
     }
 
     private fun onInit(status: Int) {
@@ -92,8 +97,7 @@ class SystemTtsEngine(context: Context) : SpeechEngine {
 
             override fun onStop(utteranceId: String, interrupted: Boolean) = finish(utteranceId, SpeechResult.Stopped)
         })
-        // O Android avisa na thread principal, e listar as vozes é chamada a outro processo: preso lá, travaria a tela.
-        CoroutineScope(Dispatchers.IO).launch { ready.complete(selectOfflineVoice()) }
+        ready.complete(selectOfflineVoice())
     }
 
     // Escolhe e aplica a voz offline. Qualquer erro do motor = sem voz utilizável (a cadeia segue).
