@@ -103,7 +103,8 @@ class DeviceAlertRules {
                 AlertKind.BATTERY_LOW -> battery <= LOW_PERCENT
                 AlertKind.UNPLUGGED -> unplugged && (wasPlugged || seen[kind]?.active == true) // só quando se vê sair da tomada
                 AlertKind.SILENT_BELL -> bellIsSilent()
-                AlertKind.SILENT_VOICE -> known.voiceMuted == true
+                // No silêncio total a faixa só fala do Não Perturbe: fechá-la não pode fechar um aviso que ninguém viu.
+                AlertKind.SILENT_VOICE -> known.voiceMuted == true && known.totalSilence != true
             }
             val alert = seen[kind]
             if (alert == null) {

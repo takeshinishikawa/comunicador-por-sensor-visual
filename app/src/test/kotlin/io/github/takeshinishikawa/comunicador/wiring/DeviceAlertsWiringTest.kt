@@ -108,6 +108,21 @@ class DeviceAlertsWiringTest {
     }
 
     @Test
+    fun closingTheDoNotDisturbStripDoesNotCloseTheSilentVoiceNobodySaw() = appTest {
+        device.reading = device.reading.copy(alarmMuted = true, voiceMuted = true, totalSilence = true)
+        open()
+        pass(5_000)
+        assertEquals(SILENT_BELL, alert?.kind)
+        app.alerts.dismiss(SILENT_BELL)
+        pass(60_000)
+        assertNull(alert)
+        device.reading = device.reading.copy(alarmMuted = false, totalSilence = false)
+        pass(5_000)
+        assertEquals(SILENT_VOICE.text, alert?.text)
+        assertEquals(1, voice.alarmCalls.size)
+    }
+
+    @Test
     fun withBothSilentThereIsOneStripNoCallAndClosingClosesBoth() = appTest {
         device.reading = device.reading.copy(alarmMuted = true, voiceMuted = true)
         open()

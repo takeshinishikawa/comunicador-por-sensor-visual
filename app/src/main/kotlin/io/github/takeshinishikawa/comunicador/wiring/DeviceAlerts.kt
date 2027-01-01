@@ -27,7 +27,8 @@ import kotlin.coroutines.CoroutineContext
  * Bateria, carregador, calor, campainha e voz sem som: lê o aparelho em [background] com o app à frente, mostra em [shown] e fala o que
  * a [DeviceAlertRules] manda. Mesma thread do [AppController]. Leitura que trava só para os avisos.
  *
- * @param callOnAlarm toca o som curto no canal de alarme, ou devolve `null` se o canal está ocupado ou a campainha toca.
+ * @param callOnAlarm toca o som curto no canal de alarme, ou devolve `null` se a campainha toca ou alguém fala ou é guiado
+ * (calibração, trava): outro canal, mas o som tiraria o olhar do ponto.
  * @param speak começa a falar, ou devolve `null` se o canal está ocupado; avisa o fim, menos se a fala for cortada.
  */
 class DeviceAlerts(
