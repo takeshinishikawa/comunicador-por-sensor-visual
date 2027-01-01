@@ -5,9 +5,11 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.Process
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -46,6 +48,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowActivity
 import org.robolectric.shadows.ShadowProcess
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.time.Duration
 import kotlin.test.AfterTest
@@ -307,6 +310,24 @@ class MainActivityTest {
         assertEquals(GuardActivity::class.java.name, intent.component?.className)
         assertEquals(0, intent.flags and (Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         assertEquals(true, alone.get().isFinishing)
+    }
+
+    /** Antes do Android 11, encerrar-se deixaria a tela em branco: desenha, sem vigia. */
+    @Test
+    fun aloneAndPinnedOnAnOldAndroidItStaysAndDraws() {
+        application.guardRestored = false
+        val sdk = Build.VERSION.SDK_INT
+        val alone = Robolectric.buildActivity(MainActivity::class.java)
+        shadowOf(alone.get().activityManager).setLockTaskModeState(ActivityManager.LOCK_TASK_MODE_PINNED)
+        try {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", Build.VERSION_CODES.Q)
+            alone.create(Bundle())
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+        }
+        assertEquals(null, shadowOf(alone.get()).nextStartedActivity)
+        assertEquals(false, alone.get().isFinishing)
+        assertEquals(1, alone.get().findViewById<ViewGroup>(android.R.id.content).childCount)
     }
 
     /** No Android simulado cada contexto tem o seu: vale o da tela. */
