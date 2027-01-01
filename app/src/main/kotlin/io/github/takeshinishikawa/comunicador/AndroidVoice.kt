@@ -55,6 +55,8 @@ class AndroidVoice(
 
     override suspend fun attention(): Unit = AttentionSound().play()
 
+    override suspend fun attentionOnAlarm(): Unit = AttentionSound(onAlarm = true).play()
+
     override fun beep(beep: Beep) {
         scope.launch(toneWorker) {
             // Sem saída de áudio o ToneGenerator lança: fica sem bipe e tenta de novo no próximo.

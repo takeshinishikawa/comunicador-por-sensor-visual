@@ -4,6 +4,7 @@ import io.github.takeshinishikawa.comunicador.safety.AlertKind.BATTERY_CRITICAL
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.BATTERY_LOW
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.OVERHEATED
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.SILENT_BELL
+import io.github.takeshinishikawa.comunicador.safety.AlertKind.SILENT_VOICE
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.UNPLUGGED
 import kotlin.random.Random
 import kotlin.test.Test
@@ -14,7 +15,7 @@ import kotlin.test.assertTrue
 
 class DeviceAlertRulesTest {
     private val rules = DeviceAlertRules()
-    private val fine = DeviceReading(80, plugged = false, overheated = false, alarmMuted = false, totalSilence = false)
+    private val fine = DeviceReading(80, plugged = false, overheated = false, alarmMuted = false, totalSilence = false, voiceMuted = false)
     private val minute = 60_000L
 
     private fun shown(now: Long) = rules.shown(now)?.kind
@@ -264,5 +265,39 @@ class DeviceAlertRulesTest {
         assertNull(shown(4))
         rules.update(muted, 5)
         assertEquals(SILENT_BELL.text, rules.shown(5)!!.text)
+    }
+
+    @Test
+    fun theSilentVoiceCallsOnceUnlessTheAlarmIsSilentToo() {
+        val muted = fine.copy(voiceMuted = true)
+        assertNull(sayable(0, muted.copy(alarmMuted = true)))
+        assertNull(sayable(1, muted.copy(totalSilence = true)))
+        assertEquals("Campainha sem som. Desligue o Não Perturbe do celular.", rules.shown(1)!!.text)
+        assertEquals(SILENT_VOICE, sayAt(2, muted))
+        assertEquals(DeviceAlert(SILENT_VOICE, SILENT_VOICE.text, canRaiseVolume = true, onTop = true), rules.shown(2))
+        assertNull(sayable(60 * minute, muted))
+        rules.reopened(61 * minute)
+        assertNull(sayable(61 * minute, muted))
+    }
+
+    /** Fechada a da campainha, a voz que emudece depois é outro aviso; o texto diz os dois, porque o toque aumenta os dois. */
+    @Test
+    fun theVoiceThatGoesSilentAfterTheBellWasClosedIsANewAlert() {
+        rules.update(fine.copy(alarmMuted = true), 0)
+        rules.dismiss(SILENT_BELL)
+        rules.update(fine.copy(alarmMuted = true, voiceMuted = true), 1)
+        assertEquals("Campainha e voz sem som. Toque aqui para aumentar o volume.", rules.shown(1)!!.text)
+        rules.dismiss(rules.shown(1)!!.kind)
+        assertNull(shown(2))
+    }
+
+    @Test
+    fun whenOnlyTheVoiceStaysSilentAfterRaisingItSaysSo() {
+        rules.update(fine.copy(alarmMuted = true, voiceMuted = true), 0)
+        rules.update(fine.copy(voiceMuted = true), 1, afterRaise = true)
+        assertEquals("Ainda sem som. Desligue o Não Perturbe ou aumente a mídia nos ajustes.", rules.shown(1)!!.text)
+        rules.update(fine, 2)
+        rules.update(fine.copy(voiceMuted = true), 3)
+        assertEquals(SILENT_VOICE.text, rules.shown(3)!!.text)
     }
 }

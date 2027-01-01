@@ -145,6 +145,9 @@ class FakeVoice(private val clock: Clock) : VoiceOutput {
     val said = mutableListOf<Said>()
     val beeps = mutableListOf<Beep>()
     var attentions = 0
+
+    /** Quando o som curto saiu pelo canal de alarme. */
+    val alarmCalls = mutableListOf<Long>()
     var heard = true
     var hangs = false
 
@@ -169,6 +172,11 @@ class FakeVoice(private val clock: Clock) : VoiceOutput {
             entry.toMillis = clock.nowNanos() / 1_000_000L
         }
         return heard
+    }
+
+    override suspend fun attentionOnAlarm() {
+        alarmCalls += clock.nowNanos() / 1_000_000L
+        delay(600)
     }
 
     override suspend fun attention() {
@@ -207,7 +215,7 @@ class FakeDisk : CalibrationRepository {
 
 /** Aparelho de mentira: na tomada, com carga, frio e com som. */
 class FakeDevice : DevicePort {
-    var reading = DeviceReading(batteryPercent = 80, plugged = true, overheated = false, alarmMuted = false, totalSilence = false)
+    var reading = DeviceReading(batteryPercent = 80, plugged = true, overheated = false, alarmMuted = false, totalSilence = false, voiceMuted = false)
     var failure: (() -> Throwable)? = null
 
     /** `false` = o volume não sai do lugar, como com o Não Perturbe calando os alarmes. */
@@ -220,9 +228,9 @@ class FakeDevice : DevicePort {
         return reading
     }
 
-    override fun raiseAlarmVolume() {
+    override fun raiseMutedVolumes() {
         failure?.let { throw it() }
-        if (obeys) reading = reading.copy(alarmMuted = false)
+        if (obeys) reading = reading.copy(alarmMuted = false, voiceMuted = false)
     }
 }
 

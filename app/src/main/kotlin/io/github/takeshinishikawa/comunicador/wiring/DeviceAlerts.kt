@@ -24,9 +24,10 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 
 /**
- * Bateria, carregador, calor e campainha sem som: lê o aparelho em [background] com o app à frente, mostra em [shown] e fala o que
+ * Bateria, carregador, calor, campainha e voz sem som: lê o aparelho em [background] com o app à frente, mostra em [shown] e fala o que
  * a [DeviceAlertRules] manda. Mesma thread do [AppController]. Leitura que trava só para os avisos.
  *
+ * @param callOnAlarm toca o som curto no canal de alarme, ou devolve `null` se o canal está ocupado ou a campainha toca.
  * @param speak começa a falar, ou devolve `null` se o canal está ocupado; avisa o fim, menos se a fala for cortada.
  */
 class DeviceAlerts(
@@ -36,6 +37,7 @@ class DeviceAlerts(
     private val clock: Clock,
     private val scope: CoroutineScope,
     private val log: SafeLog,
+    private val callOnAlarm: () -> Job?,
     private val speak: (text: String, onEnd: () -> Unit) -> Job?,
 ) {
     private val rules = DeviceAlertRules()
@@ -85,7 +87,7 @@ class DeviceAlerts(
 
     private suspend fun refresh(raise: Boolean) = turn.withLock {
         val reading = withContext(background) {
-            if (raise) safely { device.raiseAlarmVolume() }
+            if (raise) safely { device.raiseMutedVolumes() }
             safely { device.read() }
         }
         rules.update(reading ?: DeviceReading(), nowMillis(), afterRaise = raise)
@@ -114,7 +116,12 @@ class DeviceAlerts(
             return
         }
         val kind = rules.toSay(nowMillis()) ?: return
-        voice = speak(kind.text) { rules.said(kind, nowMillis()) } ?: return
+        if (kind == AlertKind.SILENT_VOICE) {
+            voice = callOnAlarm() ?: return
+            rules.said(kind, nowMillis()) // já ao começar: cortado, este som não se repete
+        } else {
+            voice = speak(kind.text) { rules.said(kind, nowMillis()) } ?: return
+        }
         voice?.invokeOnCompletion { cancelled -> if (cancelled != null) rules.cut(kind, nowMillis()) }
         saying = kind
         sayingSince = nowMillis()
