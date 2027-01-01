@@ -28,6 +28,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.data.StoredBellSession
 import io.github.takeshinishikawa.comunicador.data.StoredDraftRepository
 import io.github.takeshinishikawa.comunicador.data.openKeyValueStore
+import io.github.takeshinishikawa.comunicador.safety.AndroidDevice
 import io.github.takeshinishikawa.comunicador.safety.openFailureHistory
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
 import kotlinx.coroutines.runBlocking
@@ -260,6 +261,7 @@ class MainActivityTest {
     /** O arquivo das falhas de verdade: quem sai da tela não conta; três quedas à vista abrem sem a câmera, e a faixa a religa. */
     @Test
     fun threeFallsInFrontOpenInSafeModeAndTheStripLeavesIt() {
+        AndroidDevice(application).raiseAlarmVolume() // mudo de fábrica neste Android simulado, e o aviso disso toma a faixa
         openFailureHistory(application).onScreen(false)
         repeat(3) { openFailureHistory(application) } // três processos que morreram com a marca; a próxima abertura é a 3ª falha
         runAndroidComposeUiTest<MainActivity> {
