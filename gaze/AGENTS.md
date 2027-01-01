@@ -20,6 +20,7 @@ se vê num arquivo só.
 | `RestCenteringParams` | descanso torto descontado do vertical (`Config.restCentering`, `null` = desligado; só o interruptor de teste do app liga). **Só enfraquece o sinal**, nunca fortalece; esquece depois de 10 s sem ver os olhos; `lastVerticalFromCalibration` = o valor sem isso |
 | `ClosedEyesParams` (`Config.closedEyes`, só o app liga) | olho fechado **na dúvida**: um sinal (abertura **ou** `eyeBlink`) além do BAIXO calibrado basta, **só com a leitura em BAIXO**; fora dele, os dois sinais, como antes (senão a campainha se perde). Depois de fechamento longo ou que oscila, BAIXO pede prova de olho aberto. Desligado, a saída é a de antes |
 | `LongBlinkDetector` | `update` → `SwitchEvent(LONG_BLINK)` **ao reabrir** o olho |
+| `RapidBlinkCounter` (`BlinkRule`, só Lab) | séries de 3 e de 4 piscadas rápidas, ao mesmo tempo, sobre os fechamentos do `LongBlinkDetector`; `update` → `RapidBlinkSeries` **1 s depois** da última. Limites escritos antes do teste: não se reajustam depois |
 | `GridCalibrationCollector` → `GridRegression.fitBoth` → `CalibrationModel` | medianas por alvo → `predict` → `ScreenPoint` em cm (não limitado à tela) ou `null`; `DriftCorrection` só translada |
 | `GridScore`, `GridCriteria` | acerto por célula e critérios da Fase 0 da grade |
 | `Homography`, `LookTrial` → `LookResult` | teste do olhar (só Lab): 3 modelos (hoje, recentrar, homografia) sobre as mesmas amostras; só agregados |
@@ -30,6 +31,7 @@ se vê num arquivo só.
 | `GuidedOrientationProtocol` (retrato × paisagem), `LookTestProtocol` (olhar) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`LookTestOutput`. As falas do olhar estão em `LookPrompt`; `LookTestProtocol.guide`, `inPlace` e `phoneArrow` são o que a tela desenha e o Lab grava. `LookTestProtocol.collector` é público **só para leitura** do `:tools:replay` (contar quadros recusados por motivo): ninguém de fora lhe entrega quadros |
 | `LookSummary`, `EightWayRuns` | textos do resumo do teste do olhar, com a posição por etapa e a execução que não vale (`invalid`), e soma das 8 direções (anterior + atual, só RAM; a que não vale não soma) |
 | `MovementPlan` → `GuidedOrientationProtocol(movement = …)` | teste de movimento no mesmo roteiro: uma calibração, a medida parada e uma por movimento; um `OrientationResult.movement` por etapa (4 leituras, deslocamento do centro medido × previsto) |
+| `RapidBlinkProtocol` → `RapidBlinkResult`, `RapidBlinkSummary`, `RapidBlinkTally` | teste por voz das piscadas rápidas (só Lab): pedidos sorteados, conversa, TV e a contagem de 30 min; quem usa implementa `RapidBlinkOutput`. Sem pausa: interrompeu, não vale e refaz. Passar não prova a meta; só os 30 min sem falso provam |
 | `DirectionAccuracyTrial`, `LongBlinkTrial` | contam acertos, erros e falsos dentro dos testes |
 
 ## Invariantes
@@ -106,6 +108,8 @@ se vê num arquivo só.
 - O erro LOO mede contra o alvo; o erro 3×4 dos testes, contra onde o olho olhou: **não se comparam**.
 - **Número de série sintética é sanidade, não evidência:** variante, grade e taxa de falsos só o aparelho decide
   (TK-036/037, TK-064/065).
+- **Piscadas rápidas: o começo do pedido é o último quadro já recebido**, não o `Clock` (bases diferentes). A série se confirma 1 s depois, e por isso
+  pedido e trecho esperam uma série já começada (até 3,6 s).
 
 ## Como testar
 `./gradlew :gaze:allTests`, por replay de séries de características (`.ffs` sintético) e `FakeClock`; nunca quadros.
