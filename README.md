@@ -20,7 +20,7 @@ Este software é uma ferramenta de comunicação. **Não é um dispositivo médi
 ## Estado
 
 - Em desenvolvimento, só em versão de teste: nenhuma versão foi publicada.
-- O app de teste já tem frases por categoria, sim ou não, teclado, editor de frases, campainha e pausa, por toque e pelo olhar.
+- O app de teste já tem frases por categoria, sim ou não, teclado, campainha e pausa, por toque e pelo olhar. O editor de frases é só por toque, para quem cuida.
 - A Fase 0 (prova técnica) continua aberta: o olhar, a voz e o desempenho ainda estão sendo testados em aparelhos.
 - Depois: v1.0 para Android. iOS e Windows estão previstos para versões seguintes, sem data.
 
