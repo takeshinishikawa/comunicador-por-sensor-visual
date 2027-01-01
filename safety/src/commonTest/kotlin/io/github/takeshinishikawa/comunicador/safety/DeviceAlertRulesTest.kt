@@ -5,6 +5,7 @@ import io.github.takeshinishikawa.comunicador.safety.AlertKind.BATTERY_LOW
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.OVERHEATED
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.SILENT_BELL
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.UNPLUGGED
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -176,6 +177,75 @@ class DeviceAlertRulesTest {
         rules.reopened(60 * minute)
         assertTrue(rules.shown(60 * minute)!!.onTop)
         assertNull(rules.toSay(60 * minute))
+    }
+
+    @Test
+    fun closedWithTheReasonBackItStaysClosed() {
+        val hot = fine.copy(overheated = true)
+        sayAt(0, hot)
+        rules.update(fine, 1)
+        rules.update(hot, 2)
+        rules.dismiss(OVERHEATED)
+        assertNull(sayAt(60 * minute, hot))
+        assertNull(shown(60 * minute))
+    }
+
+    @Test
+    fun whatEndedBeforeReopeningComesBackAsNewButIsNotSaidTooSoon() {
+        val hot = fine.copy(overheated = true)
+        sayAt(0, hot)
+        rules.dismiss(OVERHEATED)
+        rules.update(fine, 1)
+        rules.reopened(2)
+        assertNull(sayAt(30_000, hot))
+        assertTrue(rules.shown(30_000)!!.onTop)
+        assertEquals(OVERHEATED, sayAt(5 * minute, hot))
+    }
+
+    /** Sorteia liga/desliga, bateria, calor e Fechar. No fim a causa volta e fica, e ninguém mais fecha: nada pode calá-la. */
+    @Test
+    fun noSequenceSilencesAReasonThatStays() {
+        val step = 2_000L
+        for (seed in 0 until 300) {
+            val random = Random(seed)
+            val rules = DeviceAlertRules()
+            val said = HashMap<AlertKind, MutableList<Long>>()
+            val onTop = HashMap<AlertKind, MutableList<Long>>()
+            var reading = fine.copy(plugged = true)
+            var now = 0L
+            fun tick() {
+                now += step
+                rules.update(reading, now)
+                rules.toSay(now)?.let {
+                    rules.said(it, now)
+                    said.getOrPut(it) { mutableListOf() } += now
+                }
+                rules.shown(now)?.takeIf { it.onTop }?.let { onTop.getOrPut(it.kind) { mutableListOf() } += now }
+            }
+            val pace = random.nextInt(3, 60) // de cabo que oscila a cada poucos segundos a trocas de minuto em minuto
+            repeat(random.nextInt(600)) {
+                if (random.nextInt(pace) == 0) reading = reading.copy(plugged = random.nextBoolean())
+                if (random.nextInt(pace) == 0) reading = reading.copy(batteryPercent = listOf(80, 20, 10).random(random))
+                if (random.nextInt(pace) == 0) reading = reading.copy(overheated = random.nextBoolean())
+                if (random.nextInt(pace) == 0) rules.shown(now)?.let { rules.dismiss(it.kind) }
+                tick()
+            }
+            reading = fine.copy(plugged = true)
+            tick()
+            val back = now
+            val percent = listOf(80, 20, 10).random(random)
+            reading = fine.copy(batteryPercent = percent, overheated = random.nextBoolean())
+            while (now < back + 5 * minute + 30_000) tick()
+            val lasting = listOfNotNull(
+                OVERHEATED.takeIf { reading.overheated == true }, BATTERY_CRITICAL.takeIf { percent == 10 }, BATTERY_LOW.takeIf { percent == 20 }, UNPLUGGED,
+            )
+            assertEquals(lasting.first(), rules.shown(now)?.kind, "semente $seed")
+            for (kind in lasting) assertTrue(said[kind].orEmpty().any { it > back }, "semente $seed: $kind calado")
+            said.forEach { (kind, at) -> at.zipWithNext { a, b -> assertTrue(b - a >= 5 * minute, "semente $seed: $kind falado em $a e $b") } }
+            onTop.forEach { (kind, at) ->
+                for (from in at) assertTrue(at.count { it in from until from + 5 * minute } * step <= 20_000, "semente $seed: $kind por cima demais desde $from")
+            }
+        }
     }
 
     @Test

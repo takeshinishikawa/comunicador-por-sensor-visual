@@ -406,6 +406,28 @@ class DeviceAlertsWiringTest {
         }
     }
 
+    /** Fecharam os avisos, ligaram o cabo e ele caiu de novo: a 10%, ninguém pode ficar sem saber até o celular apagar. */
+    @Test
+    fun aDismissedAlertWhoseReasonCameBackIsShownAndSpokenAgain() = appTest {
+        open()
+        lowBattery(10)
+        pass(15_000)
+        app.alerts.dismiss(BATTERY_CRITICAL)
+        app.alerts.dismiss(UNPLUGGED)
+        for (plugged in listOf(true, false, true, false)) { // e as oscilações não empurram o prazo
+            device.reading = device.reading.copy(plugged = plugged)
+            pass(60_000)
+        }
+        assertNull(alert)
+        pass(60_000)
+        assertEquals(BATTERY_CRITICAL, alert?.kind)
+        assertEquals(listOf(2, 2), listOf(said(BATTERY_CRITICAL).size, said(UNPLUGGED).size), "${voice.texts}")
+        pass(60 * 60_000)
+        assertEquals(BATTERY_CRITICAL, alert?.kind)
+        assertEquals(4, voice.said.size)
+        assertNoTwoVoices()
+    }
+
     @Test
     fun dismissingSilencesItAndItStaysAway() = appTest {
         open()

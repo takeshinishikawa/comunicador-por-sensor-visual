@@ -326,6 +326,7 @@ class LayoutTest : UiHostTest() {
             "pausa com campainha" to AppUiState(AppScreen.PAUSE, bell = BellState(BellPhase.RINGING, 1L), gaze = available),
             "calibração" to AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(Direction.UP, "Olhe para cima")),
             "editor de frases" to editing(PhraseEditorUi(PhraseStorage.READING)),
+            "formulário do editor" to editing(PhraseEditorUi(PhraseStorage.READY, "Espera", form = PhraseForm("a", "Ajustar a máscara", "Quero ajustar."))),
         )
         var phone by mutableStateOf(PORTRAIT)
         var scale by mutableStateOf(1f)
@@ -340,15 +341,17 @@ class LayoutTest : UiHostTest() {
             state = screen
             alert = null
             waitForIdle()
-            val before = onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }
+            val scrolls = screen.editor?.form != null // o formulário rola para ser conferido: só o que está fora dele não pode se mexer
+            val targets = if (scrolls) hasClickAction() and !hasAnyAncestor(hasScrollAction()) else hasClickAction()
+            val before = onAllNodes(targets).fetchSemanticsNodes().map { it.boundsInRoot }
             for (shown in alerts) {
                 alert = shown
                 waitForIdle()
                 val case = "$name, $size, fonte $fontScale×, ${shown.message}"
                 val expected = shown.fits(screen)
                 if (onAllNodes(hasText(shown.message)).fetchSemanticsNodes().isNotEmpty() != expected) problems += "$case: à mostra devia ser $expected"
-                problems += readingProblems().map { "$case: $it" }
-                if (!onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }.containsAll(before)) problems += "$case: os alvos mudaram"
+                problems += readingProblems(scrolls).map { "$case: $it" }
+                if (!onAllNodes(targets).fetchSemanticsNodes().map { it.boundsInRoot }.containsAll(before)) problems += "$case: os alvos mudaram"
             }
         }
         assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))

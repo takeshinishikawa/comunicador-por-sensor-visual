@@ -92,7 +92,7 @@ fun ComunicadorScreen(
         // O teclado do Android encolhe esta caixa: sem somá-lo de volta, um celular em pé passaria por deitado com ele aberto.
         val keyboard = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
         val landscape = maxWidth > maxHeight + keyboard
-        // Deitado, com o teclado do Android aberto: a altura que sobra é da campainha e do formulário.
+        // Deitado, com o teclado do Android aberto: a altura que sobra é da campainha e do formulário; a faixa some, com o aviso do aparelho, até fechar o teclado.
         val cramped = landscape && state.screen == AppScreen.PHRASE_EDITOR && maxHeight < 200.dp
         val content: @Composable (Modifier) -> Unit = { modifier ->
             when {
