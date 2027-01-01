@@ -21,7 +21,12 @@ import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.data.StoredBellSession
+import io.github.takeshinishikawa.comunicador.data.StoredDraftRepository
+import io.github.takeshinishikawa.comunicador.data.openKeyValueStore
+import io.github.takeshinishikawa.comunicador.safety.openFailureHistory
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
+import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -198,6 +203,71 @@ class MainActivityTest {
             Thread.setDefaultUncaughtExceptionHandler(before)
             ShadowProcess.clearKilledProcesses()
         }
+    }
+
+    /**
+     * O app que morreu com a campainha tocando, com o disco, a campainha, a marca e a montagem de verdade: um segundo [AppGraph] é o
+     * processo novo. Ele toca de novo, com o mesmo começo, e traz o texto de volta.
+     */
+    @Test
+    fun aNewProcessRingsAgainAndBringsTheTextBack() = runAndroidComposeUiTest<MainActivity> {
+        val first = application.graph.app
+        first.act(UiAction.OpenKeyboard)
+        "dor".forEach { first.act(UiAction.SelectItem("tecla:$it")) }
+        first.act(UiAction.RingBell)
+        passUntil("campainha tocando") { state.bell.isActive }
+        val disk = openKeyValueStore(application)
+        passUntil("tudo no disco") {
+            runBlocking { StoredBellSession(disk).load() != null && StoredDraftRepository(disk, System::currentTimeMillis).load() == "dor" }
+        }
+        val startedAt = state.bell.startedAtEpochMillis
+
+        val second = AppGraph(application).app
+        second.onVisible(true)
+        try {
+            passUntil("campainha retomada") { second.state.value.bell.isActive }
+            assertEquals(startedAt, second.state.value.bell.startedAtEpochMillis)
+            second.act(UiAction.OpenKeyboard)
+            passUntil("texto de volta") { second.state.value.draft?.text == "Dor" }
+        } finally {
+            second.act(UiAction.SilenceBell)
+            "dor".forEach { _ -> second.act(UiAction.SelectItem("@apagar")) }
+            passUntil("calada") { !second.state.value.bell.isActive }
+            second.onVisible(false)
+        }
+    }
+
+    /** A chamada de horas atrás já passou do teto: abrir o app não assusta ninguém. */
+    @Test
+    fun aCallPastItsCapDoesNotRingAgain() {
+        val session = StoredBellSession(openKeyValueStore(application))
+        runBlocking { session.save(System.currentTimeMillis()) }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofHours(3))
+        runAndroidComposeUiTest<MainActivity> {
+            var rang = false
+            passUntil("chamada velha apagada") {
+                rang = rang || state.bell.isActive
+                runBlocking { session.load() } == null
+            }
+            assertEquals(false, rang)
+        }
+    }
+
+    /** O arquivo das falhas de verdade: quem sai da tela não conta; três quedas à vista abrem sem a câmera, e a faixa a religa. */
+    @Test
+    fun threeFallsInFrontOpenInSafeModeAndTheStripLeavesIt() {
+        openFailureHistory(application).onScreen(false)
+        repeat(3) { openFailureHistory(application) } // três processos que morreram com a marca; a próxima abertura é a 3ª falha
+        runAndroidComposeUiTest<MainActivity> {
+            assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE), state.gaze)
+            onNodeWithText("Entendi").performClick()
+            onNodeWithText("Olhar desligado: o app falhou várias vezes", substring = true).assertIsDisplayed().performClick()
+            assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
+            onNodeWithText("Ritmo").performClick()
+            onNodeWithText("Forçar erro").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Forçar queda").performScrollTo().assertIsDisplayed()
+        }
+        assertEquals(false, openFailureHistory(application).reopened, "fechar a tela apaga a marca")
     }
 
     @Test

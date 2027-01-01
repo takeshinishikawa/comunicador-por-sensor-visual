@@ -167,6 +167,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             UiAction.CancelCalibration -> if (screen == AppScreen.CALIBRATION) goTo(whereTalking()) else effects += AppEffect.CancelCalibration
             is UiAction.RedoTarget -> effects += AppEffect.RedoTarget(action.direction)
             UiAction.OpenKeyboard -> openKeyboard()
+            UiAction.LeaveSafeMode -> Unit // a câmera é de quem liga; a notícia volta em onGazeAvailability
             UiAction.ForgetWords -> effects += AppEffect.ForgetWords
             UiAction.OpenPhraseEditor -> if (screen == AppScreen.PACE) goTo(AppScreen.PHRASE_EDITOR)
             is UiAction.PhraseEdit -> if (screen == AppScreen.PHRASE_EDITOR) {
@@ -518,7 +519,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         progress = if (touchOnly) SelectionProgress() else SelectionProgress(arbiter.direction, arbiter.fraction, arbiter.armed),
         bell = bell,
         bellHold = arbiter.ringFraction?.let(::BellHold),
-        gaze = if (touchOnly) GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY) else gaze,
+        gaze = if (touchOnly && gaze != SAFE_MODE) GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY) else gaze,
         speaking = speaking,
         highlightText = highlight,
         breadcrumb = if (screen == AppScreen.PHRASES) navigator.breadcrumb else emptyList(),
@@ -554,6 +555,8 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
 
         /** Na pausa CIMA não disputa com nenhuma escolha: o extra menor deixa a campainha a ≤ 3 s, já com o atraso do estimador. */
         const val PAUSE_GESTURE_EXTRA_MILLIS: Long = 700L
+
+        private val SAFE_MODE = GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE)
 
         private const val YES = "Sim"
         private const val NO = "Não"

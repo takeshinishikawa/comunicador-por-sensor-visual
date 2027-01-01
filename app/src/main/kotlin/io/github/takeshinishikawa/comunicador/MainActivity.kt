@@ -6,7 +6,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -72,6 +76,12 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** Qualquer toque, mesmo fora dos botões, diz que há alguém por perto. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) graph.app.onTouched()
+        return super.dispatchTouchEvent(event)
+    }
+
     @Composable
     private fun Screen() {
         val state by graph.app.state.collectAsState()
@@ -114,7 +124,7 @@ class MainActivity : ComponentActivity() {
                     },
                     invite = invite?.let { kind -> Invite(kind.message, kind.action, onAccept = { accept(kind) }, onDismiss = { invited = true }) },
                     measurement = remember(measurement, restCorrection) {
-                        TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, graph.app::resetMeasurement)
+                        TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement)
                     },
                 )
             }
@@ -144,5 +154,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Para provar no aparelho que o app volta sozinho; só no APK de teste. */
+    private fun testFailures(): List<Pair<String, () -> Unit>> = if (!BuildConfig.DEBUG) emptyList() else listOf(
+        // Pelo Handler: fora de corrotina, ninguém contém.
+        "Forçar erro" to { Handler(Looper.getMainLooper()).post { throw IllegalStateException() } },
+        "Forçar queda" to { Process.sendSignal(Process.myPid(), SIGSEGV) },
+    )
+
     private fun hasCamera() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private companion object {
+        /** O sinal da falha nativa. */
+        const val SIGSEGV = 11
+    }
 }

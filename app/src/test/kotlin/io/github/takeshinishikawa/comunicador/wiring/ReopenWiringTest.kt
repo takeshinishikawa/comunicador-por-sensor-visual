@@ -1,15 +1,23 @@
 package io.github.takeshinishikawa.comunicador.wiring
 
+import io.github.takeshinishikawa.comunicador.core.model.AccessMode
+import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
+import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.port.DraftRepository
 import io.github.takeshinishikawa.comunicador.core.testing.FakeDraftRepository
+import io.github.takeshinishikawa.comunicador.core.testing.FakeSettingsRepository
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.data.KeyValueStore
 import io.github.takeshinishikawa.comunicador.data.StoredDraftRepository
+import io.github.takeshinishikawa.comunicador.safety.FailureHistory
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** O app que morre e abre de novo: dois [AppController] de verdade, um depois do outro, sobre o mesmo disco. */
@@ -140,6 +148,7 @@ class ReopenWiringTest {
             assertEquals(listOf("Quero água", RestartNotice.REOPENED), voice.texts)
             assertNoTwoVoices()
         }
+        failures.now += FailureHistory.WINDOW_MILLIS // falhas espaçadas: fora do modo seguro
         process {
             bell.ring() // retomada
             open()
@@ -150,6 +159,7 @@ class ReopenWiringTest {
             assertEquals(1, warnings())
             assertNoTwoVoices()
         }
+        failures.now += FailureHistory.WINDOW_MILLIS
         process {
             open(permission = false)
             pass(100)
@@ -187,6 +197,132 @@ class ReopenWiringTest {
             app.act(UiAction.SelectItem("agua"))
             pass(4_000)
             assertEquals(null, state.speaking)
+        }
+    }
+
+    private val off = GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE)
+    private fun AppRig.calls() = voice.said.filter { it.text == RestartNotice.SAFE_MODE }
+
+    /** Três quedas à vista em seguida: a próxima abertura é em modo seguro. */
+    private fun fallThreeTimes() = repeat(3) { process { open() } }
+
+    @Test
+    fun afterThreeFailuresTheCameraStaysOffUntilTheStripIsTouched() {
+        process { open(); calibrate() }
+        repeat(2) { process { open(); assertTrue(camera.opened > 0) } }
+        process {
+            open()
+            assertEquals(off, state.gaze)
+            app.onVisible(false)
+            app.onVisible(true)
+            app.onCameraPermission(true) // o pedido de permissão, respondido agora
+            app.onRotation(90)
+            pass(10 * 60_000)
+            assertEquals(0, camera.opened)
+            assertEquals(off, state.gaze)
+            app.act(UiAction.SelectItem("agua"))
+            app.act(UiAction.RingBell)
+            pass(4_000)
+            assertEquals("Quero água", voice.texts.last())
+            assertEquals(1, bell.rings)
+            app.act(UiAction.StartCalibration)
+            pass(100)
+            assertTrue("faixa" in state.calibration?.message.orEmpty(), "${state.calibration}")
+            app.act(UiAction.CancelCalibration)
+            assertEquals(0, camera.opened)
+
+            app.act(UiAction.LeaveSafeMode)
+            pass(1_500)
+            assertEquals(1, camera.opened)
+            assertEquals(off(GazeUnavailableReason.NOT_CALIBRATED), state.gaze)
+            assertTrue(uncaught.isEmpty() && events.isEmpty(), "$events $uncaught")
+        }
+        process {
+            open()
+            assertEquals(1, camera.opened, "o toque zerou a conta")
+        }
+    }
+
+    private fun off(reason: GazeUnavailableReason) = GazeAvailability.Unavailable(reason)
+
+    @Test
+    fun withoutPermissionLeavingSafeModeAsksForIt() {
+        fallThreeTimes()
+        process {
+            open(permission = false)
+            assertEquals(off, state.gaze)
+            app.act(UiAction.LeaveSafeMode)
+            assertEquals(off(GazeUnavailableReason.NO_PERMISSION), state.gaze)
+        }
+    }
+
+    /** Em só toque a faixa também precisa dizer: a campainha pelo olhar parou. */
+    @Test
+    fun safeModeIsShownOverEveryOtherReason() {
+        fallThreeTimes()
+        appTest(failures = failures, settings = FakeSettingsRepository(AppSettings(accessMode = AccessMode.TOUCH_ONLY))) {
+            open()
+            assertEquals(off, state.gaze)
+            app.act(UiAction.LeaveSafeMode)
+            assertEquals(off(GazeUnavailableReason.TOUCH_ONLY), state.gaze)
+        }
+    }
+
+    @Test
+    fun theVoiceCallsSomeoneUntilTheScreenIsTouched() {
+        fallThreeTimes()
+        process {
+            open()
+            pass(8 * 60_000)
+            val starts = calls().map { it.fromMillis }
+            assertEquals(listOf(30L, 30L, 30L, 120L, 120L), starts.zipWithNext { a, b -> (b - a + 500) / 1_000 }.take(5))
+            assertEquals(0, warnings(), "uma mensagem só")
+            val before = calls().size
+            app.onTouched() // em qualquer lugar da tela
+            pass(10 * 60_000)
+            assertEquals(before, calls().size)
+            assertEquals(off, state.gaze, "calar não é sair")
+        }
+    }
+
+    @Test
+    fun theCallWaitsForTheBellAndATouchCutsIt() {
+        fallThreeTimes()
+        process {
+            bell.ring()
+            open()
+            pass(60_000)
+            assertEquals(0, calls().size)
+            bell.silence()
+            pass(1_500)
+            assertEquals(1, calls().size)
+            app.onTouched()
+            pass(20)
+            assertNotNull(calls().single().toMillis)
+            assertFalse(voice.said.any { it.toMillis == null })
+            assertNoTwoVoices()
+        }
+    }
+
+    /** Não sai sozinho; fechar e abrir depois de 5 minutos, sim, mesmo com o processo ainda vivo. */
+    @Test
+    fun openingAgainLaterLeavesSafeMode() {
+        fallThreeTimes()
+        process {
+            app.onReopened()
+            open()
+            app.onVisible(false)
+            app.onReopened()
+            open()
+            assertEquals(off, state.gaze)
+            failures.now += FailureHistory.WINDOW_MILLIS
+            app.onVisible(false)
+            open()
+            assertEquals(off, state.gaze)
+            app.onVisible(false)
+            app.onReopened()
+            open()
+            assertEquals(1, camera.opened)
         }
     }
 

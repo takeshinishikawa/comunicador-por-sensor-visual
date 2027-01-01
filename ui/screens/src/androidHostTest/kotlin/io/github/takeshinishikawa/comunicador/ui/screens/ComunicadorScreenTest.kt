@@ -189,7 +189,7 @@ class ComunicadorScreenTest : UiHostTest() {
 
     @Test
     fun everyScreenSaysWhyTheGazeIsOffAndTouchStillWorks() = showing(phrases) {
-        for (screen in AppScreen.entries) for (reason in GazeUnavailableReason.entries - GazeUnavailableReason.NOT_CALIBRATED) {
+        for (screen in AppScreen.entries) for (reason in GazeUnavailableReason.entries - GazeUnavailableReason.NOT_CALIBRATED - GazeUnavailableReason.SAFE_MODE) {
             show(phrases.copy(screen = screen, gaze = GazeAvailability.Unavailable(reason)))
             val calibrating = screen == AppScreen.CALIBRATION && reason in listOf(GazeUnavailableReason.OUT_OF_PLACE, GazeUnavailableReason.CENTER_CHECK)
             onNodeWithText(if (calibrating) "Calibrando o olhar." else unavailableText(reason)).assertIsDisplayed()
@@ -213,6 +213,25 @@ class ComunicadorScreenTest : UiHostTest() {
             show(AppUiState(AppScreen.CALIBRATION, gaze = uncalibrated))
             onNodeWithText("Calibrando o olhar.").performClick()
             assertEquals(1, actions.size)
+        }
+    }
+
+    /** Onde a faixa não aceita toque, ela não manda tocar. */
+    @Test
+    fun safeModeIsLeftByTouchingTheStripExceptInPauseCalibrationAndTheEditor() {
+        val safe = GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE)
+        showing(phrases.copy(gaze = safe)) {
+            val touchable = listOf(AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PACE)
+            for (screen in AppScreen.entries) {
+                show(phrases.copy(screen = screen, gaze = safe))
+                actions.clear()
+                if (screen in touchable) {
+                    onNodeWithText(unavailableText(GazeUnavailableReason.SAFE_MODE)).assertIsDisplayed().performClick()
+                } else {
+                    onNodeWithText("Volte às frases para ligar de novo", substring = true).assertIsDisplayed().performClick()
+                }
+                assertEquals(if (screen in touchable) listOf<UiAction>(UiAction.LeaveSafeMode) else emptyList(), actions, "$screen")
+            }
         }
     }
 
@@ -552,7 +571,11 @@ class ComunicadorScreenTest : UiHostTest() {
         onNodeWithText("Correção do descanso: ligada (escolhido)").performScrollTo().performClick() // já é: não zera nada
         onNodeWithText("Correção do descanso: desligada").performScrollTo().performClick()
         assertEquals(listOf(false), asked)
-        measurement = TestMeasurement(emptyList(), false, { asked += it }) { resets++ }
+        assertTrue(onAllNodesWithText("Forçar", substring = true).fetchSemanticsNodes().isEmpty())
+        var falls = 0
+        measurement = TestMeasurement(emptyList(), false, { asked += it }, listOf("Forçar erro" to { falls++ })) { resets++ }
+        onNodeWithText("Forçar erro").performScrollTo().performClick()
+        assertEquals(1, falls)
         onNodeWithText("Correção do descanso: desligada (escolhido)").performScrollTo().assertIsDisplayed()
         onNodeWithText("Correção do descanso: ligada").performScrollTo().performClick()
         assertEquals(listOf(false, true), asked)

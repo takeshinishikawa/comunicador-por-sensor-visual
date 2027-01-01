@@ -11,6 +11,8 @@ sealed interface GazeAvailability {
 }
 
 enum class GazeUnavailableReason {
+    /** Modo seguro: o app falhou várias vezes seguidas e abriu sem a câmera, até alguém pedir (`UiAction.LeaveSafeMode`). Ganha de todos. */
+    SAFE_MODE,
     NO_PERMISSION,
     CAMERA_ERROR,
 

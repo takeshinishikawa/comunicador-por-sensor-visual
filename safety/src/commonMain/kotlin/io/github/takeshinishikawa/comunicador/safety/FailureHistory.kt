@@ -16,7 +16,7 @@ interface FailureFile {
  *
  * Só guarda a marca e as horas. Disco que falha ou texto ilegível = nenhuma falha: o app abre normal.
  */
-class FailureHistory(private val file: FailureFile, wallClockMillis: () -> Long) {
+class FailureHistory(private val file: FailureFile, private val wallClockMillis: () -> Long) {
     private var marked = false
 
     /** As falhas dos últimos [WINDOW_MILLIS]. A de agora tem a hora desta abertura, que vem logo depois da queda. */
@@ -25,12 +25,13 @@ class FailureHistory(private val file: FailureFile, wallClockMillis: () -> Long)
     /** A última vez acabou em falha. */
     val reopened: Boolean
 
+    /** [REPEATED] falhas ou mais em [WINDOW_MILLIS], até agora: abrir sem a câmera, que é a causa mais provável. */
+    val isRepeating: Boolean get() = recent(failures).size >= REPEATED
+
     init {
         val (wasOnScreen, before) = decode(quietly { file.read() })
-        val now = wallClockMillis()
         reopened = wasOnScreen
-        // Hora no futuro = o relógio voltou: não conta, para ninguém ficar preso.
-        failures = before.filter { now - it in 0 until WINDOW_MILLIS } + if (wasOnScreen) listOf(now) else emptyList()
+        failures = recent(before) + if (wasOnScreen) listOf(wallClockMillis()) else emptyList()
         onScreen(true)
     }
 
@@ -38,6 +39,18 @@ class FailureHistory(private val file: FailureFile, wallClockMillis: () -> Long)
         if (visible == marked) return
         marked = visible
         save()
+    }
+
+    /** Alguém pediu para tentar de novo: a conta recomeça do zero. */
+    fun forgive() {
+        failures = emptyList()
+        save()
+    }
+
+    /** Hora no futuro = o relógio voltou: não conta, para ninguém ficar preso. */
+    private fun recent(times: List<Long>): List<Long> {
+        val now = wallClockMillis()
+        return times.filter { now - it in 0 until WINDOW_MILLIS }
     }
 
     private fun save() {
@@ -52,6 +65,7 @@ class FailureHistory(private val file: FailureFile, wallClockMillis: () -> Long)
         }
 
     companion object {
+        const val REPEATED: Int = 3
         const val WINDOW_MILLIS: Long = 5 * 60_000L
         private const val VERSION = "1"
 

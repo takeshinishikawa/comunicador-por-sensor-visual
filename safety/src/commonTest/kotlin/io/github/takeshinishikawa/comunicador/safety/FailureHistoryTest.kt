@@ -57,4 +57,35 @@ class FailureHistoryTest {
             onScreen(false)
         }
     }
+
+    @Test
+    fun threeFailuresInFiveMinutesRepeatAndFarApartTheyDoNot() {
+        open()
+        assertEquals(listOf(false, false, true, true), List(4) { now += 60_000; open().isRepeating })
+        // Sem outra queda, fechar e abrir só sai da conta quando as antigas vencem.
+        open().onScreen(false)
+        now += 60_000
+        assertTrue(open().run { onScreen(false); isRepeating })
+        now += FailureHistory.WINDOW_MILLIS
+        assertFalse(open().isRepeating)
+        repeat(10) { now += FailureHistory.WINDOW_MILLIS / 2; assertFalse(open().isRepeating, "$it") }
+    }
+
+    @Test
+    fun askingToTryAgainStartsTheCountFromZero() {
+        repeat(4) { open() }
+        open().run {
+            assertTrue(isRepeating)
+            forgive()
+            assertFalse(isRepeating)
+        }
+        assertEquals(listOf(false, false, true), List(3) { open().isRepeating })
+    }
+
+    @Test
+    fun aClockSetBackTrapsNobody() {
+        repeat(4) { open() }
+        now -= 3_600_000
+        assertFalse(open().isRepeating)
+    }
 }
