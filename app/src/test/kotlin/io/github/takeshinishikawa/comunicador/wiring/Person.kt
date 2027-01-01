@@ -349,9 +349,10 @@ fun appTest(
     phrases: PhraseRepository = FakePhraseRepository(),
     drafts: DraftRepository = FakeDraftRepository(),
     failures: FakeFailureFile = FakeFailureFile(),
+    files: CopyFiles = FakeCopyFiles(),
     body: suspend AppRig.() -> Unit,
 ) = runTest {
-    val rig = AppRig(this, disk, settings, phrases, bell, bellPort, words, background, drafts, failures)
+    val rig = AppRig(this, disk, settings, phrases, bell, bellPort, words, background, drafts, failures, files)
     try {
         rig.body()
     } finally {

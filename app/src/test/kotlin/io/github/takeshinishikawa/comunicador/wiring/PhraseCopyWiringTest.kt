@@ -61,10 +61,10 @@ class PhraseCopyWiringTest {
     private val files = FakeCopyFiles()
 
     /** O app aberto uma vez sobre [disk]; chamar de novo é reabrir, e com outro disco, outro celular ou o app reinstalado. */
-    private fun opened(disk: Disk, body: suspend AppRig.() -> Unit) = runTest {
+    private fun opened(disk: Disk, settingsDisk: Disk = disk, body: suspend AppRig.() -> Unit) = runTest {
         val scope = CoroutineScope(backgroundScope.coroutineContext + StandardTestDispatcher(testScheduler))
         val rig = AppRig(
-            this, phrases = StoredPhraseRepository(disk, scope), settings = StoredSettingsRepository(disk, scope),
+            this, phrases = StoredPhraseRepository(disk, scope), settings = StoredSettingsRepository(settingsDisk, scope),
             words = StoredLearnedWordsRepository(disk), drafts = StoredDraftRepository(disk) { 1_798_000_000_000L }, files = files,
         )
         try {
@@ -236,16 +236,12 @@ class PhraseCopyWiringTest {
 
     /** Só os ajustes não foram lidos: a cópia levaria o padrão no lugar deles. */
     @Test
-    fun unreadAdjustsAloneAlsoStopTheCopy() = runTest {
-        val disk = Disk()
-        val scope = CoroutineScope(backgroundScope.coroutineContext + StandardTestDispatcher(testScheduler))
-        val rig = AppRig(this, phrases = StoredPhraseRepository(disk, scope), settings = StoredSettingsRepository(Disk().apply { failReads = true }, scope), files = files)
-        rig.open()
-        rig.app.copy.saveTo(FILE)
-        rig.pass(1_000)
-        rig.assertFailed("ajustes", "Não salvei")
+    fun unreadAdjustsAloneAlsoStopTheCopy() = opened(Disk(), settingsDisk = Disk().apply { failReads = true }) {
+        open()
+        app.copy.saveTo(FILE)
+        pass(1_000)
+        assertFailed("ajustes", "Não salvei")
         assertTrue(files.files.isEmpty())
-        rig.scope.cancel()
     }
 
     @Test
@@ -305,14 +301,12 @@ class PhraseCopyWiringTest {
 
     /** Um Error, que não é Exception, também não pode deixar a tela em "Lendo…" para sempre. */
     @Test
-    fun evenAnErrorEndsTheWait() = runTest {
-        val rig = AppRig(this, files = files)
-        rig.open()
+    fun evenAnErrorEndsTheWait() = appTest(files = files) {
+        open()
         files.failure = { StackOverflowError() }
-        rig.app.copy.openFrom(FILE)
-        rig.pass(100)
-        rig.assertFailed("Error", "Não consegui ler o arquivo")
-        rig.scope.cancel()
+        app.copy.openFrom(FILE)
+        pass(100)
+        assertFailed("Error", "Não consegui ler o arquivo")
     }
 
     @Test
