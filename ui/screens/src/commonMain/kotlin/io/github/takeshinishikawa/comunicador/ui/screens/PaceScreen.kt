@@ -42,11 +42,15 @@ class TestMeasurement(
     val onReset: () -> Unit,
 )
 
+/** O app fixado na tela, para ninguém sair dele sem querer. [onChange] pede para fixar ou soltar; quem decide é o Android. */
+class ScreenPin(val pinned: Boolean, val onChange: (Boolean) -> Unit)
+
 /** Ritmo: tela do cuidador, só por toque. Cada mudança vale na hora. */
 @Composable
 internal fun PaceContent(
     settings: AppSettings,
     version: String,
+    pin: ScreenPin?,
     measurement: TestMeasurement?,
     onAction: (UiAction) -> Unit,
     modifier: Modifier,
@@ -108,6 +112,7 @@ internal fun PaceContent(
             )
         }
         Text(yesNoLabel(settings.yesNo), style = MaterialTheme.typography.bodyLarge)
+        if (pin != null) Pinning(pin, button)
         ForgetWords(button) { onAction(UiAction.ForgetWords) }
         BarButton("Calibrar o olhar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
         Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)
@@ -127,6 +132,23 @@ internal fun PaceContent(
             Text("Trocar zera a medição. Não fica gravado: volta ao padrão ao reabrir o app.", style = MaterialTheme.typography.bodyLarge)
             measurement.failures.forEach { (label, fail) -> BarButton(label, fail, button, Tone.WARNING) }
         }
+    }
+}
+
+@Composable
+private fun Pinning(pin: ScreenPin, button: Modifier) {
+    Title("App na tela")
+    Text(
+        if (pin.pinned) "O app está fixado." else "Fixado, ninguém sai do comunicador sem querer. O Android pede para confirmar. Para usar o telefone, solte antes.",
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    BarButton(if (pin.pinned) "Soltar o app" else "Fixar o app na tela", { pin.onChange(!pin.pinned) }, button)
+    if (pin.pinned) {
+        Text(
+            "O celular pode pedir a senha. Se este botão não responder: segure Voltar e Recentes juntos ou, sem botões, deslize de baixo para cima e segure.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
 

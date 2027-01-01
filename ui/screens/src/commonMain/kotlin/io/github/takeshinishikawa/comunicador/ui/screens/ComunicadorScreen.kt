@@ -56,6 +56,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
  * @param position o olhar travado por posição, por cima das telas de direção; `null` = não está.
  * @param invite pedido a quem cuida, no lugar das frases e só depois do aviso; `null` = nenhum.
  * @param alert aviso do aparelho, no lugar da faixa de estado; `null` = nenhum.
+ * @param pin o app fixado na tela, no Ritmo; `null` = sem a opção.
  * @param measurement medição de teste, no fim do Ritmo; `null` = sem ela.
  */
 @Composable
@@ -67,6 +68,7 @@ fun ComunicadorScreen(
     measurement: TestMeasurement? = null,
     position: PositionUi? = null,
     alert: AlertNotice? = null,
+    pin: ScreenPin? = null,
 ) {
     var noticeOpen by rememberSaveable { mutableStateOf(true) }
     val started = hasStarted(state) || position?.look != null // há um ponto para a pessoa olhar
@@ -98,7 +100,7 @@ fun ComunicadorScreen(
             when {
                 noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
                 invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, modifier)
-                else -> Content(state, position, versionLabel, measurement, formText, landscape, act, modifier)
+                else -> Content(state, position, versionLabel, pin, measurement, formText, landscape, act, modifier)
             }
         }
         if (landscape) {
@@ -168,6 +170,7 @@ private fun Content(
     state: AppUiState,
     position: PositionUi?,
     versionLabel: String,
+    pin: ScreenPin?,
     measurement: TestMeasurement?,
     formText: FormText,
     landscape: Boolean,
@@ -176,7 +179,7 @@ private fun Content(
 ) {
     when (state.screen) {
         AppScreen.CALIBRATION -> CalibrationContent(state.calibration, onAction, modifier)
-        AppScreen.PACE -> PaceContent(state.settings, versionLabel, measurement, onAction, modifier)
+        AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, measurement, onAction, modifier)
         AppScreen.PHRASE_EDITOR -> state.editor?.let { PhraseEditorContent(it, formText, onAction, modifier) }
         AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
             slots = remember(state.screen, state.regions, state.breadcrumb, state.settings, state.bell) { slotsFor(state) },

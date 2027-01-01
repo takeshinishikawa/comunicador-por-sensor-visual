@@ -20,11 +20,13 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 | `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo, montadas só pela `MainActivity`; exceção que ninguém tratou, com a tela à vista: `APP_CRASHED` e encerra calado |
 | `GuardActivity` | o ícone do app: a tela-vigia, em processo próprio e embaixo da principal. O processo do app morreu à vista, por qualquer motivo, e o Android a mostra: ela reabre, com o `ReopenBrake` de `:safety` |
 | `AndroidCamera`, `AndroidVoice` | câmera (`:vision`) e voz do sistema (`:voice`) atrás de `CameraPort` e `VoiceOutput` |
-| `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente; sozinha na tarefa (o Android encerrou a vigia junto), refaz a vigia embaixo, uma vez por processo, antes de tocar no `AppGraph` |
+| `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente; sozinha na tarefa (o Android encerrou a vigia junto), refaz a vigia embaixo, uma vez por processo, antes de tocar no `AppGraph`. Fixa e solta o app na tela |
 
 ## Regras
 - **`wiring/` não usa `android.*`**: o caminho inteiro, da câmera à voz, roda em teste comum. O que é do Android fica fora dela, fino.
 - **A `MainActivity` nunca se encerra** (`finish`), a não ser para refazer a vigia: ela, embaixo, abriria outra. Voltar do Android manda para trás.
+- **Fixar o app na tela** só pelo toque no Ritmo, nunca sozinho, nem depois de uma queda: o pedido de confirmação cobre a tela, e o olhar não o responde. Fixado, o Android
+  recusa `CLEAR_TASK` e encerrar a única tela da tarefa: `GuardActivity.restore` põe a vigia na mesma tarefa.
 - **Modo seguro** (3 falhas à vista em 5 min, `FailureHistory` de `:safety`): o `TrackingController` não recebe a permissão, então a câmera nunca é aberta; `SAFE_MODE` ganha de todo outro estado.
   Sai pelo toque na faixa (`LeaveSafeMode`, que zera a conta) ou sozinho, só quando a tela é criada de novo com menos de 3 falhas nos últimos 5 min; voltar à frente não basta (o Voltar do Android só manda para trás).
 - "Forçar erro" e "Forçar queda", no fim do Ritmo, só com `BuildConfig.DEBUG`.

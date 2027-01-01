@@ -84,13 +84,14 @@ class LayoutTest : UiHostTest() {
         scales: List<Float> = listOf(1f, 1.3f),
         notice: Boolean = false,
         sizes: List<DpSize> = listOf(PORTRAIT, LANDSCAPE),
+        pin: ScreenPin? = null,
         check: ComposeUiTest.() -> List<String>,
     ) = runComposeUiTest {
         var phone by mutableStateOf(PORTRAIT)
         var scale by mutableStateOf(1f)
         var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
         val problems = mutableListOf<String>()
-        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7") } }
+        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", pin = pin) } }
         if (!notice) onNodeWithText("Entendi").performClick()
         for (size in sizes) for (fontScale in scales) for ((name, case) in cases) {
             phone = size
@@ -403,6 +404,18 @@ class LayoutTest : UiHostTest() {
             ),
         ),
         scales = listOf(1f, 1.3f, 2f),
+    ) { readingProblems(scrolls = true) }
+
+    @Test
+    fun paceIsWholeWithTheAppLooseOnTheScreen() = paceIsWhole(pinned = false)
+
+    @Test
+    fun paceIsWholeWithTheAppPinnedToTheScreen() = paceIsWhole(pinned = true)
+
+    private fun paceIsWhole(pinned: Boolean) = forEachCase(
+        mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),
+        scales = listOf(1f, 1.3f, 2f),
+        pin = ScreenPin(pinned) {},
     ) { readingProblems(scrolls = true) }
 
     private fun line(label: String, spoken: String?, hidden: Boolean = false, fixed: Boolean = false, moves: Boolean = true) = PhraseEditorItem(

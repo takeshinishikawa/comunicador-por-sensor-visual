@@ -561,6 +561,22 @@ class ComunicadorScreenTest : UiHostTest() {
     }
 
     @Test
+    fun paceAsksToPinAndToLetGoAndSaysHowItIs() = runComposeUiTest {
+        var pin by mutableStateOf<ScreenPin?>(null)
+        val asked = mutableListOf<Boolean>()
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", pin = pin) } }
+        onNodeWithText("Entendi").performClick()
+        assertTrue(onAllNodesWithText("App na tela").fetchSemanticsNodes().isEmpty())
+        pin = ScreenPin(false) { asked += it }
+        onNodeWithText("Para usar o telefone, solte antes.", substring = true).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Fixar o app na tela").performScrollTo().performClick()
+        pin = ScreenPin(true) { asked += it }
+        onNodeWithText("O app está fixado.").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Soltar o app").performScrollTo().performClick()
+        assertEquals(listOf(true, false), asked)
+    }
+
+    @Test
     fun theMeasurementIsAtTheEndOfThePaceScreenOnlyWhenGiven() = runComposeUiTest {
         var resets = 0
         var measurement by mutableStateOf<TestMeasurement?>(null)
