@@ -60,7 +60,7 @@ class MainActivityTest {
     /** Tempo simulado na thread principal e um pouco de tempo real para as outras. */
     private fun AndroidComposeUiTest<MainActivity>.passUntil(what: String, condition: () -> Boolean) {
         repeat(200) {
-            if (condition()) return waitForIdle() // o estado muda antes da tela: sem isto, às vezes o texto ainda não está lá
+            if (condition()) return
             Thread.sleep(20)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
             waitForIdle()
@@ -206,6 +206,8 @@ class MainActivityTest {
         runAndroidComposeUiTest<MainActivity> {
             val alerts = application.graph.app.alerts
             passUntil("aviso de campainha sem som") { alerts.shown.value != null }
+            val media = "mídia em ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}, muda: ${audio.isStreamMute(AudioManager.STREAM_MUSIC)}"
+            assertEquals("Campainha sem som. Toque aqui para aumentar o volume.", alerts.shown.value?.text, media)
             onNodeWithText("Campainha sem som", substring = true).assertIsDisplayed().performClick()
             passUntil("aviso fora da tela") { alerts.shown.value == null }
             assertTrue(audio.getStreamVolume(AudioManager.STREAM_ALARM) > 0)
