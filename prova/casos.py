@@ -151,7 +151,7 @@ def pilha():
 def fecha_erro():
     """Toca no botão da janela de erro do sistema, como faria quem cuida. Devolve o que tocou."""
     if not err(): return None
-    t = toca("^(Close app|Close|OK)$", 6, False); time.sleep(3); return t
+    t = toca("^(Open app again|Close app|Close|OK)$", 6, False); time.sleep(3); return t
 
 def prova(caso, ok, info):
     print("RESULTADO|%s|%s|%s|%s" % (API, caso, {True: "PASSOU", False: "REPROVOU", None: "SEM PROVA"}[ok], info))
@@ -213,7 +213,7 @@ def c():
 
 def som():
     a = sh("dumpsys audio")
-    pl = [x for x in a.splitlines() if "AudioPlaybackConfiguration" in x and "ALARM" in x and "state:started" in x]
+    pl = [x for x in a.splitlines() if "state:started" in x and re.search("USAGE_ALARM|usage=4 ", x)]
     if not pl and API < 28: print("   dumpsys audio: " + " / ".join(x.strip() for x in a.splitlines() if re.search("piid|u/pid|player", x))[-600:])
     fg = "isForeground=true" in sh("dumpsys activity services " + P)
     return pl, fg
@@ -224,7 +224,7 @@ def d():
     n, s, l = queda(sinal(11, p), p); time.sleep(3); e = err(); foto("d")
     if e: print("   janela de erro: toquei em %r; processo %s -> %s; topo=%s" % (fecha_erro(), n, pid(), top()))
     s1, f1 = som(); b1 = acha("^Silenciar a campainha$", espera=8)
-    meu = any(("pid:%s " % n) in x or ("/%s " % n) in x for x in s1)
+    meu = any(("pid:%s " % n) in x or ("/%s " % (pid() or n)) in x for x in s1)
     prova("d", bool(n and b0 and b1 and s0 and s1), "antes: Silenciar=%s som=%d serviço=%s; volta em %s s; depois: Silenciar=%s som=%d (do processo novo=%s) serviço=%s; erro=%s" % (bool(b0), len(s0), f0, s, bool(b1), len(s1), meu, f1, e))
     for x in s0[:2] + s1[:2]: print("   som " + x.strip()[:200])
     if not (b1 and s1): resumo(l); print("   tela", [x for x, _ in tela()][:25])
@@ -240,6 +240,7 @@ def e(n_sinal):
         if i == 1: dois = acha("falhou várias vezes", tela())
     foto("e-%d" % n_sinal)
     if not n: prova("e-sinal%d" % n_sinal, False, "não voltou na queda %d; tempos=%s; erro=%s; topo=%s" % (i + 1, tempos, er, top())); resumo(l); return
+    if err(): print("   janela de erro: toquei em %r; processo %s -> %s; topo=%s; pilha=%s" % (fecha_erro(), n, pid(), top(), pilha()))
     faixa = acha("falhou várias vezes", espera=6); m = mark()
     if not faixa:
         prova("e-sinal%d" % n_sinal, False if not any(er) else None, "sem faixa à vista; tempos=%s; erro=%s; marca=%s; tela=%s" % (tempos, er, m, [x for x, _ in tela()][:12])); resumo(l); return
@@ -319,6 +320,9 @@ def j(n_sinal):
     ej = err()
     if ej: print("   janela de erro: toquei em %r; topo=%s" % (fecha_erro(), top()))
     x = acha("parou de funcionar", espera=6); tp = top(); q = pid(); e0 = ej or err()
+    if ej:
+        foto(nome + "-depois"); print("   depois da janela: pilha=%s, tela=%s" % (pilha(), [y for y, _ in tela()][:8]))
+        if not x: abre(); print("   pelo ícone: abriu=%s pilha=%s marca=%s" % (bool(espera_principal()), pilha(), mark()))
     if not x: prova(nome, False if not e0 else None, "sem o texto; topo=%s processo=%r tempos=%s erro=%s tela=%s" % (tp, q, tempos, e0, [y for y, _ in tela()][:8])); resumo(log()); return
     time.sleep(5); parado = not pid()
     sh("input tap %d %d" % x[1]); n = espera_principal(); time.sleep(1)
