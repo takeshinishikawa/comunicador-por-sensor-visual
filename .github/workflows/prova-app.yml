@@ -1,6 +1,6 @@
 name: Prova app real
 on: { push: { branches: ["prova/reabrir-app"] } }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
   apk:
     runs-on: ubuntu-26.04
@@ -21,8 +21,8 @@ jobs:
     strategy: { fail-fast: false, matrix: { api: [26, 30, 34, 36] } }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/download-artifact@v5
-        with: { name: apk-x86_64, path: apk }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download ${{ github.run_id }} -n apk-x86_64 -D apk
       - name: Emulador e casos
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
