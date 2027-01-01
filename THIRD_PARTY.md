@@ -48,6 +48,14 @@ dependências, diretas e transitivas, e com os `.so` do APK (`scripts/check-lice
 | cpuinfo | BSD-2-Clause | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | pthreadpool | BSD-2-Clause | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | FFT de Takuya Ooura | LicenseRef-Ooura | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| gemmlowp | Apache-2.0 | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| FarmHash | MIT | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| FP16 | MIT | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| FXdiv | MIT | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| utf8_range | MIT | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| TensorFlow Text | Apache-2.0 | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| glog | BSD-3-Clause | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| Berkeley SoftFloat | BSD-3-Clause | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | libc++, libc++abi e libunwind (LLVM) | Apache-2.0 WITH LLVM-exception | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | Protocol Buffers | BSD-3-Clause | com.google.protobuf:protobuf-javalite, dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | AndroidX (Compose, CameraX, Media3 e outras) | Apache-2.0 | androidx, libandroidx.graphics.path.so, libdatastore_shared_counter.so, libimage_processing_util_jni.so, libsurface_util_jni.so |
@@ -98,18 +106,67 @@ O código-fonte da Eigen, que a MPL-2.0 manda indicar, é o do endereço acima, 
 
 ### Como foi feito o inventário do `libmediapipe_tasks_jni.so`
 
-O AAR do MediaPipe 0.10.35 não traz lista nem licença do que foi ligado dentro do `.so`, e o POM declara só Apache-2.0. O inventário foi
-feito em 01/01/2027 pelos textos que restam no binário. Ele prova o que aparece, não que não haja mais nada, e não diz a versão de cada
-biblioteca (o binário é uma compilação interna do Google): as licenças foram lidas na versão que o MediaPipe 0.10.35 fixa no `WORKSPACE` dele
-ou, sem isso, no ramo principal do projeto.
+O AAR do MediaPipe 0.10.35 não traz lista nem licença do que foi ligado dentro do `.so`, e o POM declara só Apache-2.0. Por isso o
+inventário de 01/01/2027 cruzou duas coisas:
 
-Versão nova do MediaPipe: a CI reprova até a versão mudar também em `componentes.txt`. Refaça o inventário antes de mudá-la.
+1. **Os textos que restam no binário** (arm64). Provam o que aparece, não que não haja mais nada, e não dizem a versão.
+2. **O que os `BUILD` públicos ligam**, na etiqueta `v0.10.35` e nas versões que o `WORKSPACE` dela fixa: todas as dependências do alvo
+   `mediapipe_tasks_jni` (`mediapipe/tasks/java/com/google/mediapipe/tasks/core/BUILD`), no caminho do Android arm64 e armv7, e as do
+   TensorFlow Lite, do XNNPACK e do Protocol Buffers. O binário publicado é uma compilação interna do Google, que pode não ser igual a essa:
+   o que só aparece aqui é **provável**.
+
+Versão nova do MediaPipe: a CI reprova até a versão mudar também em `componentes.txt`. Refaça os dois passos antes de mudá-la.
+
+Achadas pelos `BUILD`, com a licença lida na versão fixada:
+
+| Biblioteca | Presença | Caminho, do `.so` até ela | Licença | Fonte do texto e do copyright |
+| :--- | :--- | :--- | :--- | :--- |
+| gemmlowp | **provável, não confirmada** | TensorFlow Lite, `cpu_backend_context` e `fixedpoint.h` das contas | Apache-2.0 | `LICENSE` e `public/gemmlowp.h`, github.com/google/gemmlowp, commit `16e8662c34917be0065110bfcd9cc27d30f52fdf` |
+| FarmHash | **provável, não confirmada** | TensorFlow Lite, operações padrão, `lsh_projection.cc` | MIT | `COPYING`, github.com/google/farmhash, commit `0d859a811870d10f53a594927d0d0b97573ad06d` |
+| FP16 | **provável, não confirmada** | TensorFlow Lite, `embedding_lookup.cc` e conversões da placa de vídeo | MIT | `LICENSE`, github.com/Maratyszcza/FP16, commit `4dfe081cf6bcd15db339cf2680b9281b8451eeb3` |
+| FXdiv | **provável, não confirmada** | XNNPACK, pthreadpool, `threadpool-object.h` | MIT | `LICENSE`, github.com/Maratyszcza/FXdiv, commit `63058eff77e11aa15bf531df5dd34395ec3017c8` |
+| utf8_range | **provável, não confirmada** | Protocol Buffers, `parse_context.cc` | MIT | `third_party/utf8_range/LICENSE`, github.com/protocolbuffers/protobuf, `v5.28.3` |
+| TensorFlow Text | **provável, não confirmada** | `text_classifier_graph`, `bert_tokenizer` | Apache-2.0 | `LICENSE` e `wordpiece_tokenizer.cc`, github.com/tensorflow/text, `v2.2.0` |
+| glog | **provável, não confirmada** | `mediapipe/framework/port:logging` | BSD-3-Clause | `COPYING`, github.com/google/glog, `v0.6.0` |
+| Berkeley SoftFloat | no binário: `color_lab.cpp`, do OpenCV, que faz as contas com ela | OpenCV, `core/src/softfloat.cpp` | BSD-3-Clause | `modules/core/3rdparty/SoftFloat/COPYING.txt`, github.com/opencv/opencv, `4.13.0` (a versão que o binário diz ter) |
+
+No XNNPACK, as contas `vprelu` usadas no ARM são da Intel, com a mesma licença e outro copyright: o cabeçalho de
+`src/qu8-vprelu/qu8-vprelu.inc` (commit `68167d1fefa50296f0588ec280f48c58357ca898`) entrou na linha dele.
+
+Procuradas e **fora**, com o motivo:
+
+- **libyuv, easyexif, nlohmann/json, Halide, Ceres, Skia:** nenhum alvo que as usa é alcançado a partir do `.so`. Halide só entra com
+  `MEDIAPIPE_ENABLE_HALIDE=1`, desligado por padrão. A frase "Halide/vImage" do binário é uma mensagem do próprio MediaPipe.
+- **zlib e minizip:** os `BUILD` ligam, mas o binário não tem nenhuma das mensagens que o código dela sempre leva ("incorrect header check").
+- **stb_image:** ligada por `image_utils.cc`, mas só `DecodeImageFromFile` a usa e nada no `.so` chama essa função; a ligação descarta código sem uso
+  (`--gc-sections`), e o binário não tem sinal dela.
+- **KleidiAI:** o XNNPACK só a liga com `xnn_enable_arm_i8mm`, que o `.bazelrc` do MediaPipe desliga no Android.
+- **NEON_2_SSE:** só em processador x86. **psimd:** nenhum `BUILD` a traz. **gflags:** no Android entra a versão da glog sem ela.
+- **Cabeçalhos do OpenCL e do Vulkan:** só declarações, sem código que vá para o binário.
+
+### Esperam a decisão do dono
+
+Licença fora da lista permitida e sem resposta ainda: **não estão nos créditos**. Falta resolver antes de publicar o app.
+
+| Biblioteca | Caminho, do `.so` até ela | Licença | Fonte |
+| :--- | :--- | :--- | :--- |
+| PFFFT | `audio_classifier_graph`, `audio_to_tensor_calculator.cc` | FFTPACKv5 (texto próprio, estilo BSD) | `pffft.h`, bitbucket.org/jpommier/pffft, commit `7c3b5a7dc510` |
+| ICU | TensorFlow Text, `wordpiece_tokenizer.cc`, pelo cabeçalho `utf8.h` | licença do Unicode e da ICU (texto próprio, estilo MIT) | `icu4c/LICENSE`, github.com/unicode-org/icu, `release-69-1` |
+| cpufeatures (Android NDK) | `mediapipe/util:cpu_util` | BSD-2-Clause | android.googlesource.com não abriu; lida na cópia que o OpenCV `4.13.0` traz em `3rdparty/cpufeatures` |
+| utf (Rob Pike e Ken Thompson) | RE2, `util/rune.cc` | texto próprio da Lucent, curto | `util/rune.cc`, github.com/google/re2, commit `03da4fc0857c285e3a26782f6bc8931c4c950df4` |
+| fdlibm | OpenCV, `core/src/softfloat.cpp` | texto próprio da Sun, curto | `modules/core/src/softfloat.cpp`, github.com/opencv/opencv, `4.13.0` |
+
+O texto da utf já aparece na tela, na linha do MediaPipe, para uma cópia que ele mesmo traz.
 
 ### Falta conferir
 
 - **libyuv**, dentro do `libimage_processing_util_jni.so` (`androidx.camera:camera-core` 1.7.0): BSD-3-Clause, pelo POM e pelo `build.gradle` do
   `camera-core`. Falta ler o aviso de copyright na fonte (chromium.googlesource.com). Até lá, a tela diz que ele falta e mostra o modelo geral
-  da licença (`text/BSD-3-Clause.txt`, github.com/spdx/license-list-data, commit `67703f3a37fea2bb626dd88c4ac8adb7f8113209`).
+  da licença (`text/BSD-3-Clause.txt`, github.com/spdx/license-list-data, commit `67703f3a37fea2bb626dd88c4ac8adb7f8113209`). Nada mostra que
+  ela esteja também no MediaPipe (acima): a linha dela vale só para o CameraX.
+- **Trechos de outros autores dentro das bibliotecas creditadas:** procurados pelas palavras de licença nos arquivos do código, não lidos um a
+  um. Os achados que pedem aviso em cópia binária estão nas tabelas acima. Não têm linha os que não pedem (`Half.h`, da Eigen, e
+  `intrin_math.hpp`, do OpenCV) nem a `solveCubic` do OpenCV, que o MediaPipe não chama.
 
 ## Arquivos copiados de outros projetos
 

@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador
 
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -26,11 +27,32 @@ class CreditsTest {
         assertEquals(credits.size, credits.map { it.name }.toSet().size)
         credits.forEach { credit ->
             assertTrue(listOf(credit.name, credit.license, credit.copyright, credit.use).all { it.isNotBlank() }, credit.name)
-            assertTrue(credit.text.length > 1_000, "${credit.name}: texto curto demais")
         }
         // O texto principal é o da licença que a linha diz; no nome do arquivo, sem espaço.
         lines.forEach { line -> assertTrue(line.texts.any { it.startsWith(line.license.replace(' ', '-')) }, line.name) }
         assertEquals(folder.list().orEmpty().toSet() - CREDITS_LIST, lines.flatMap { it.texts }.toSet())
+    }
+
+    /** Os textos são os da fonte, inteiros: texto novo ou mudado só entra com a linha dele em `scripts/licenses-texts.sha256`. */
+    @Test
+    fun everyTextIsTheOneReadAtItsSource() {
+        val expected = root.resolve("scripts/licenses-texts.sha256").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+        val actual = folder.listFiles().orEmpty().filter { it.name != CREDITS_LIST }.sortedBy { it.name }.map { file ->
+            MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) } + "  " + file.name
+        }
+        assertEquals(expected.sortedBy { it.substringAfter("  ") }, actual)
+    }
+
+    /** O que não foi provado, a tela diz: quem é provável é o mesmo no THIRD_PARTY.md, e a libyuv diz que falta o copyright. */
+    @Test
+    fun theScreenSaysWhatIsNotConfirmed() {
+        val document = root.resolve("THIRD_PARTY.md").readText()
+        val probable = document.lines().filter { it.startsWith("| ") && "**provável, não confirmada**" in it }.map { it.split("|")[1].trim() }.toSet()
+        assertTrue("pthreadpool" in probable)
+        assertEquals(probable, lines.filter { "Presença provável dentro do MediaPipe, não confirmada" in it.use }.map { it.name }.toSet())
+        val libyuv = lines.single { it.name == "libyuv" }
+        assertEquals("Ainda falta conferir o aviso de copyright na fonte", libyuv.copyright)
+        assertTrue("O texto é o modelo geral da licença, sem ano nem titular." in libyuv.use)
     }
 
     @Test

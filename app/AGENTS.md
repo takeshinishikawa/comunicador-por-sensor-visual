@@ -53,7 +53,7 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - O ONNX Runtime que vem com `:voice` fica fora do APK (`packaging` no build e conferência na CI) até a voz embutida entrar.
 - O modelo do rosto entra no build por `gradle/face-landmarker.gradle.kts` (SHA-256 conferido); nunca no git.
 - **Créditos:** dependência nova, `.so` novo ou versão nova do MediaPipe pede linha em `assets/creditos/componentes.txt` (o formato está no começo dele), com a licença e o copyright
-  lidos na fonte, e a mesma linha em "Créditos do app", no `THIRD_PARTY.md`. A CI reprova sem isso.
+  lidos na fonte, e a mesma linha em "Créditos do app", no `THIRD_PARTY.md`; o texto, o hash em `scripts/licenses-texts.sha256`. A CI reprova sem isso.
 - `versionName` = `0.1.<execução da CI>-<commit>`, mostrado na tela para conferir o APK instalado.
 
 ## Como testar
