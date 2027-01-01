@@ -243,6 +243,23 @@ class ReopenWiringTest {
         }
     }
 
+    @Test
+    fun theSafeModeCallIsHeardEvenWithTheVoiceMutedUntilSomeoneTouches() {
+        fallThreeTimes()
+        process {
+            device.reading = device.reading.copy(voiceMuted = true)
+            open()
+            pass(10 * 60_000)
+            assertTrue(calls().size >= 7, "${calls().size}")
+            assertEquals(calls().size + 1, voice.alarmCalls.size, "cada chamado e o aviso da voz sem som")
+            assertEquals(0, voice.attentions)
+            app.onTouched()
+            val before = voice.alarmCalls.size
+            pass(10 * 60_000)
+            assertEquals(before, voice.alarmCalls.size)
+        }
+    }
+
     private fun off(reason: GazeUnavailableReason) = GazeAvailability.Unavailable(reason)
 
     @Test

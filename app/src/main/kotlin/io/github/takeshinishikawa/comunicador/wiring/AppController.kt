@@ -138,7 +138,8 @@ class AppController(
     private var safeMode = failures.isRepeating
     private var cameraPermitted = false
     private val restart = RestartNotice(failures.reopened, safeMode) { text, onEnd ->
-        if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
+        // Sem o olhar, este é o único chamado da pessoa: não pode depender do volume da voz.
+        if (voiceIsFree()) desk.guide(text, attention = true, onAlarm = safeMode) { onEnd() } else null
     }
     private val words = WordMemory(predictor, learnedWords, background, scope, log) { feed { onWordsChanged() } }
     private val draft = DraftMemory(drafts, scope, log) { saved -> feed { onUnspoken(saved) } }
