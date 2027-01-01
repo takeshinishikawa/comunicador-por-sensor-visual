@@ -72,6 +72,10 @@ class MainActivityTest {
         application.guardRestored = true
     }
 
+    /** O Android simulado começa com a mídia em zero, e a faixa de voz sem som estaria em todo teste. */
+    @BeforeTest
+    fun voiceHasSound() = application.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_MUSIC, 1, 0)
+
     /** O arquivo do DataStore é um por processo de teste: uma campainha deixada tocando voltaria no teste seguinte. */
     @AfterTest
     fun silence() {
@@ -332,7 +336,7 @@ class MainActivityTest {
     /** O arquivo das falhas de verdade: quem sai da tela não conta; três quedas à vista abrem sem a câmera, e a faixa a religa. */
     @Test
     fun threeFallsInFrontOpenInSafeModeAndTheStripLeavesIt() {
-        AndroidDevice(application).raiseAlarmVolume() // mudo de fábrica neste Android simulado, e o aviso disso toma a faixa
+        AndroidDevice(application).raiseMutedVolumes() // mudo de fábrica neste Android simulado, e o aviso disso toma a faixa
         openFailureHistory(application).onScreen(false)
         repeat(3) { openFailureHistory(application) } // três processos que morreram com a marca; a próxima abertura é a 3ª falha
         runAndroidComposeUiTest<MainActivity> {
@@ -398,6 +402,23 @@ class MainActivityTest {
             onNodeWithText("Campainha sem som", substring = true).assertIsDisplayed().performClick()
             passUntil("aviso fora da tela") { alerts.shown.value == null }
             assertTrue(audio.getStreamVolume(AudioManager.STREAM_ALARM) > 0)
+            assertEquals(1, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+        }
+    }
+
+    /** As frases saem pelo canal de mídia: em zero, a pessoa fala e ninguém ouve. O toque não mexe no alarme, que tem som. */
+    @Test
+    fun aMutedVoiceIsShownAndATouchTurnsItOnWithoutTouchingTheAlarm() {
+        val audio = application.getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        runAndroidComposeUiTest<MainActivity> {
+            val alerts = application.graph.app.alerts
+            passUntil("aviso de voz sem som") { alerts.shown.value != null }
+            onNodeWithText("Voz sem som", substring = true).assertIsDisplayed().performClick()
+            passUntil("aviso fora da tela") { alerts.shown.value == null }
+            assertTrue(audio.getStreamVolume(AudioManager.STREAM_MUSIC) > 0)
+            assertEquals(1, audio.getStreamVolume(AudioManager.STREAM_ALARM))
         }
     }
 

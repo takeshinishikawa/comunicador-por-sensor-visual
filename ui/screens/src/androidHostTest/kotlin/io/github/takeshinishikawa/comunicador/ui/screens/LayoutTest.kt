@@ -309,7 +309,9 @@ class LayoutTest : UiHostTest() {
         // Os textos de `AlertKind` (`:safety`), que este módulo não vê: os mais compridos, com e sem conserto.
         val alerts = listOf(
             AlertNotice("Ainda sem som. Desligue o Não Perturbe ou aumente o alarme nos ajustes.", true, fix) {},
+            AlertNotice("Campainha e voz sem som. Toque aqui para aumentar o volume.", true, fix) {},
             AlertNotice("Campainha sem som. Toque aqui para aumentar o volume.", true, fix) {},
+            AlertNotice("Voz sem som. Toque aqui para aumentar o volume.", true, fix) {},
             AlertNotice("Celular muito quente. Ele pode desligar. Deixe em lugar fresco.", true, null) {},
             AlertNotice("Carregador desconectado. Confira o cabo e a tomada.", false, null) {},
         )

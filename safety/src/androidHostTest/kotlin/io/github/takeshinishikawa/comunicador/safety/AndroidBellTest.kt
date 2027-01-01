@@ -99,6 +99,12 @@ class AndroidBellTest {
     }
 
     @Test
+    fun theAttentionSoundUsesTheVoiceChannelUnlessAskedForTheAlarm() {
+        assertEquals(AudioAttributes.USAGE_MEDIA, AttentionSound().attributes.usage)
+        assertEquals(AudioAttributes.USAGE_ALARM, AttentionSound(onAlarm = true).attributes.usage)
+    }
+
+    @Test
     fun alarmToneLoopsBeyondOneRepetitionButNotForever() {
         assertTrue(AlarmTone.LOOPS * 1_000L in BellController.REPEAT_MILLIS + 1..BellController.REPEAT_MILLIS * 3)
     }

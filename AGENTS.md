@@ -19,7 +19,7 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 | `:gaze` P | `FaceFeatures` → direção, ponto na grade, piscada longa; calibração e roteiros de teste | `CalibratedDirectionEstimator` | `:core` |
 | `:g2p` P | texto em português → fonemas → IDs da voz Piper | `G2p` | `:core` |
 | `:interaction` P | máquina do app: olhar, toque e tempo → `AppUiState` e `AppEffect` | `interaction/AGENTS.md` | `:core` |
-| `:safety` P | campainha e sua retomada; reabrir depois de falha; avisos de bateria, carregador, calor e campainha sem som | `safety/AGENTS.md` | `:core` |
+| `:safety` P | campainha e sua retomada; reabrir depois de falha; avisos de bateria, carregador, calor, campainha e voz sem som | `safety/AGENTS.md` | `:core` |
 | `:data` P | frases padrão, ajustes, calibração, palavras aprendidas e texto não falado gravados | `data/AGENTS.md` | `:core` |
 | `:communication` P | teclado pelo olhar, sugestão de palavras e dicionário | `communication/AGENTS.md` | `:core` |
 | `:vision` | câmera frontal + MediaPipe → `FaceFeatures`; único que vê quadros | `CameraFeatureSource` | `:core` |
