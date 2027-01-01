@@ -246,6 +246,33 @@ class FakeFailureFile : FailureFile {
     override fun write(text: String) { this.text = text }
 }
 
+/** Os arquivos da tela do Android: o que foi gravado em cada endereço, e como o app que os serve falha. */
+class FakeCopyFiles : CopyFiles {
+    val files = mutableMapOf<String, ByteArray>()
+    var failure: (() -> Throwable)? = null
+    var hangs = false
+    var delayMillis = 0L
+
+    /** O que de fato fica gravado: disco cheio, sobra do arquivo antigo. */
+    var stored: (ByteArray) -> ByteArray = { it }
+
+    private suspend fun answer() {
+        if (hangs) awaitCancellation()
+        delay(delayMillis)
+        failure?.let { throw it() }
+    }
+
+    override suspend fun read(place: String, limit: Int): ByteArray {
+        answer()
+        return files.getValue(place).let { it.copyOf(minOf(it.size, limit)) }
+    }
+
+    override suspend fun write(place: String, bytes: ByteArray) {
+        answer()
+        files[place] = stored(bytes)
+    }
+}
+
 /** O app inteiro sem Android: [AppController] com câmera, voz, disco e campainha de mentira. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppRig(
@@ -259,6 +286,7 @@ class AppRig(
     background: CoroutineContext? = null,
     drafts: DraftRepository = FakeDraftRepository(),
     failures: FakeFailureFile = FakeFailureFile(),
+    files: CopyFiles = FakeCopyFiles(),
 ) {
     val clock = Clock { (1_000_000L + test.testScheduler.currentTime) * 1_000_000L }
     val camera = FakeCamera(clock)
@@ -272,7 +300,7 @@ class AppRig(
     val scope = CoroutineScope(
         SupervisorJob() + StandardTestDispatcher(test.testScheduler) + CoroutineExceptionHandler { _, e -> uncaught += e },
     )
-    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log, words, drafts, background ?: StandardTestDispatcher(test.testScheduler), device, FailureHistory(failures) { failures.now })
+    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log, words, drafts, background ?: StandardTestDispatcher(test.testScheduler), device, FailureHistory(failures) { failures.now }, files, { "2027-01-01" })
     val state: AppUiState get() = app.state.value
 
     fun open(permission: Boolean = true) {

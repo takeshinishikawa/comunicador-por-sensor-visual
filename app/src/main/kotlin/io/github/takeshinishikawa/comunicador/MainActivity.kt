@@ -43,6 +43,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
 import io.github.takeshinishikawa.comunicador.ui.screens.AlertNotice
 import io.github.takeshinishikawa.comunicador.ui.screens.ComunicadorScreen
 import io.github.takeshinishikawa.comunicador.ui.screens.Invite
+import io.github.takeshinishikawa.comunicador.ui.screens.PhraseFile
 import io.github.takeshinishikawa.comunicador.ui.screens.ScreenPin
 import io.github.takeshinishikawa.comunicador.ui.screens.TestMeasurement
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
@@ -64,6 +65,13 @@ class MainActivity : ComponentActivity() {
         cameraBlocked = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
         graph.app.onCameraPermission(granted)
     }
+
+    /** A tela de arquivos está abrindo: um segundo toque abriria outra. */
+    private var choosing = false
+
+    // A resposta pode chegar a outra Activity, num processo novo, se o Android encerrou este com a tela de arquivos aberta.
+    private val copySaver = registerForActivityResult(SaveCopyFile()) { onChosen(it, graph.app.copy::saveTo) }
+    private val copyOpener = registerForActivityResult(OpenCopyFile()) { onChosen(it, graph.app.copy::openFrom) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,6 +122,11 @@ class MainActivity : ComponentActivity() {
         graph.onVisible(this, true, hasCamera()) // relê a permissão: ela pode ter mudado nos ajustes
     }
 
+    override fun onResume() {
+        super.onResume()
+        choosing = false
+    }
+
     override fun onStop() {
         graph.onVisible(this, false, hasCamera())
         super.onStop()
@@ -132,6 +145,7 @@ class MainActivity : ComponentActivity() {
         val alert by graph.app.alerts.shown.collectAsState()
         val measurement by graph.app.measurement.collectAsState()
         val restCorrection by graph.app.restCorrection.collectAsState()
+        val copy by graph.app.copy.ui.collectAsState()
         val preview by graph.camera.preview.collectAsState()
         // O convite é da abertura. Depois do primeiro toque ou do olhar funcionando, a faixa de estado basta.
         var invited by rememberSaveable { mutableStateOf(false) }
@@ -174,6 +188,15 @@ class MainActivity : ComponentActivity() {
                     },
                     invite = invite?.let { kind -> Invite(kind.message, kind.action, onAccept = { accept(kind) }, onDismiss = { invited = true }) },
                     pin = remember(pinned) { ScreenPin(pinned, ::pin) },
+                    copy = remember(copy) {
+                        PhraseFile(
+                            ui = copy,
+                            onSave = { choose { copySaver.launch(graph.app.copy.fileName) } },
+                            onRestore = { choose { copyOpener.launch(arrayOf("*/*")) } },
+                            onConfirm = graph.app.copy::confirm,
+                            onCancel = graph.app.copy::dismiss,
+                        )
+                    },
                     measurement = remember(measurement, restCorrection) {
                         TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement)
                     },
@@ -195,6 +218,22 @@ class MainActivity : ComponentActivity() {
         InviteKind.ALLOW_CAMERA -> cameraRequest.launch(Manifest.permission.CAMERA)
         InviteKind.UNBLOCK_CAMERA -> openAppSettings()
         InviteKind.CALIBRATE -> graph.app.act(UiAction.StartCalibration)
+    }
+
+    private fun choose(open: () -> Unit) {
+        if (choosing || !graph.app.copy.canStart()) return
+        choosing = true
+        try {
+            open()
+        } catch (e: RuntimeException) { // aparelho sem tela de arquivos, ou o Android recusou
+            choosing = false
+            graph.app.copy.noFilesScreen(isPinned())
+        }
+    }
+
+    private fun onChosen(file: Uri?, use: (String) -> Unit) {
+        choosing = false
+        if (file != null) use(file.toString()) else graph.app.copy.notChosen(isPinned())
     }
 
     private fun openAppSettings() {

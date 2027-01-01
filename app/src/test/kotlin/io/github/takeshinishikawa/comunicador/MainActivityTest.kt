@@ -3,11 +3,16 @@ package io.github.takeshinishikawa.comunicador
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Intent
+import android.database.Cursor
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -28,8 +33,10 @@ import androidx.lifecycle.Lifecycle
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
+import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopyUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.data.StoredBellSession
 import io.github.takeshinishikawa.comunicador.data.StoredDraftRepository
@@ -165,6 +172,126 @@ class MainActivityTest {
         passUntil("texto em destaque") { state.highlightText == "Banheiro" }
         onNodeWithText("Frases").performClick()
         onNodeWithText("Dor").assertIsDisplayed()
+    }
+
+    /** O app que serve os arquivos da tela do Android, com um arquivo de verdade em disco. */
+    class Files : ContentProvider() {
+        override fun onCreate() = true
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            failure?.let { throw it }
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+        }
+
+        override fun getType(uri: Uri): String? = null
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
+
+        companion object {
+            val place: Uri = Uri.parse("content://arquivos.teste/copia")
+            var file = File("")
+            var failure: RuntimeException? = null
+        }
+    }
+
+    private fun setUpFiles(content: String) {
+        Robolectric.setupContentProvider(Files::class.java, "arquivos.teste")
+        Files.failure = null
+        Files.file = File.createTempFile("copia", null).apply { deleteOnExit(); writeText(content) }
+    }
+
+    /** Toca em [button] e devolve o pedido que o Android recebeu, com o código dele. */
+    private fun AndroidComposeUiTest<MainActivity>.askFor(button: String): Pair<Intent, Int> {
+        onNodeWithText(button).performScrollTo().performClick()
+        val asked = assertNotNull(shadowOf(activity).nextStartedActivityForResult, "não pediu a tela de arquivos")
+        return asked.intent to asked.requestCode
+    }
+
+    /** A resposta da tela de arquivos, à Activity que estiver lá agora. */
+    private fun AndroidComposeUiTest<MainActivity>.answer(requestCode: Int, file: Uri? = Files.place) {
+        runOnUiThread {
+            val result = if (file == null) Activity.RESULT_CANCELED else Activity.RESULT_OK
+            assertNotNull(activity).activityResultRegistry.dispatchResult(requestCode, result, file?.let { Intent().setData(it) })
+        }
+        waitForIdle()
+    }
+
+    private val copy get() = application.graph.app.copy.ui.value
+
+    private fun AndroidComposeUiTest<MainActivity>.openPaceWithPhrases() {
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Editar frases").performClick()
+        passUntil("frases lidas") { state.editor?.storage == PhraseStorage.READY }
+        assertNotNull(activity).onBackPressedDispatcher.onBackPressed()
+        waitForIdle()
+    }
+
+    /** Do botão ao arquivo e de volta, com o disco, a sessão e o `ContentResolver` de verdade; a resposta chega a uma Activity refeita. */
+    @Test
+    fun theCopyGoesToTheChosenFileAndComesBackEvenIfTheScreenWasRemade() = runAndroidComposeUiTest<MainActivity> {
+        setUpFiles("x".repeat(50_000)) // maior que a cópia: o fim antigo não pode sobrar
+        openPaceWithPhrases()
+        val (save, saveCode) = askFor("Salvar em arquivo")
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, save.action)
+        assertTrue(save.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false))
+        assertTrue(Intent.CATEGORY_OPENABLE in save.categories)
+        assertEquals("application/octet-stream", save.type)
+        assertTrue(Regex("""frases-\d{4}-\d\d-\d\d\.comunicador""").matches(save.getStringExtra(Intent.EXTRA_TITLE).orEmpty()))
+        assertNotNull(activity).recreate()
+        answer(saveCode)
+        passUntil("salvo") { copy.busy == null }
+        onNodeWithText("Salvo. Conferi o arquivo, e ele está inteiro.").assertIsDisplayed()
+        val saved = Files.file.readText()
+        assertTrue(saved.startsWith("comunicador-frases;1;") && saved.endsWith("\nfim\n"), saved.take(40))
+
+        Files.file.writeText(saved.replace("Preciso de troca.", "Preciso me trocar.").replace("yesNo=UP_YES", "yesNo=DOWN_YES"))
+        val (open, openCode) = askFor("Restaurar de um arquivo")
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, open.action)
+        assertEquals("*/*", open.type)
+        assertTrue(Intent.CATEGORY_OPENABLE in open.categories)
+        assertNotNull(activity).recreate()
+        answer(openCode)
+        passUntil("resumo") { copy.summary != null }
+        assertEquals(YesNoMapping.UP_YES, state.settings.yesNo)
+        onNodeWithText("Atenção: o lugar do Sim e do Não muda.", substring = true).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Restaurar agora").performScrollTo().performClick()
+        passUntil("restaurado") { copy.busy == null }
+        onNodeWithText("Pronto.", substring = true).assertIsDisplayed()
+        assertEquals(YesNoMapping.DOWN_YES, state.settings.yesNo)
+        onNodeWithText("Voltar às frases").performClick()
+        onNodeWithText("Banheiro").performClick()
+        onNodeWithText("Troca").performClick()
+        passUntil("texto em destaque") { state.highlightText == "Preciso me trocar." }
+
+        // O disco é um só por processo de teste: devolve o que havia.
+        Files.file.writeText(saved)
+        onNodeWithText("Ritmo").performClick()
+        answer(askFor("Restaurar de um arquivo").second)
+        passUntil("resumo") { copy.summary != null }
+        onNodeWithText("Restaurar agora").performScrollTo().performClick()
+        passUntil("restaurado") { copy.busy == null }
+    }
+
+    /** O outro app recusa, quem cuida desiste, e o aparelho não tem tela de arquivos: mensagem, nunca queda. */
+    @Test
+    fun aRefusedFileAndAMissingFilesScreenEndInAMessage() = runAndroidComposeUiTest<MainActivity> {
+        setUpFiles("nada")
+        openPaceWithPhrases()
+        Files.failure = SecurityException()
+        answer(askFor("Salvar em arquivo").second)
+        passUntil("recusado") { copy.message != null }
+        onNodeWithText("Não salvei.", substring = true).assertIsDisplayed()
+        answer(askFor("Restaurar de um arquivo").second)
+        passUntil("recusado") { copy.message == "Não consegui ler o arquivo. Nada mudou." }
+        answer(askFor("Restaurar de um arquivo").second, file = null)
+        assertEquals(PhraseCopyUi(), copy)
+        shadowOf(application).checkActivities(true) // daqui em diante, ninguém atende
+        onNodeWithText("Salvar em arquivo").performScrollTo().performClick()
+        onNodeWithText("Este celular não abriu a tela de arquivos.", substring = true).assertIsDisplayed()
+        assertEquals("nada", Files.file.readText())
     }
 
     /** O editor, o disco e o botão Voltar do Android de verdade: criar, sair sem fechar o app e tocar na frase nova. */

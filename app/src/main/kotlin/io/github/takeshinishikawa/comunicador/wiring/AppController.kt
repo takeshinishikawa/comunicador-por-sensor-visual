@@ -18,6 +18,7 @@ import io.github.takeshinishikawa.comunicador.core.port.DraftRepository
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSource
 import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
+import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.core.port.SettingsRepository
 import io.github.takeshinishikawa.comunicador.core.ui.AppEffect
@@ -28,6 +29,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.CueKind
 import io.github.takeshinishikawa.comunicador.core.ui.FaceMark
 import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.data.PhraseBackup
 import io.github.takeshinishikawa.comunicador.gaze.AppDirectionReading
 import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
 import io.github.takeshinishikawa.comunicador.gaze.CalibrationGuide
@@ -42,7 +44,10 @@ import io.github.takeshinishikawa.comunicador.interaction.TalkSession
 import io.github.takeshinishikawa.comunicador.safety.DevicePort
 import io.github.takeshinishikawa.comunicador.safety.FailureHistory
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -77,6 +82,7 @@ interface CameraPort : FeatureSource {
  * @param learnedWords o que o teclado aprendeu; com [background], onde o dicionário é lido, é tudo do [WordMemory].
  * @param drafts onde o texto ainda não falado espera o app voltar; é tudo da [DraftMemory].
  * @param failures a marca de "na tela" e o que ela conta da última vez.
+ * @param copyFiles os arquivos da cópia das frases; com [today], o dia AAAA-MM-DD, é tudo da [PhraseCopy].
  * @param device bateria, tomada, calor e volume da campainha; é tudo dos [DeviceAlerts], que só falam com o canal livre.
  */
 class AppController(
@@ -94,6 +100,8 @@ class AppController(
     background: CoroutineContext,
     device: DevicePort,
     private val failures: FailureHistory,
+    copyFiles: CopyFiles,
+    today: () -> String,
 ) {
     private val predictor = WordPredictor()
     private val session = TalkSession(phrases.tree.value, settings.settings.value, GroupedKeyboard(predictor))
@@ -151,6 +159,13 @@ class AppController(
     private var phrasesTouched = false
     private var shownCalibration: CalibrationUi? = null
 
+    /** A cópia das frases e dos ajustes em arquivo. */
+    val copy = PhraseCopy(
+        copyFiles, today, phrases, settings, background, scope,
+        showPace = { if (session.state.screen != AppScreen.PACE) feed { onAction(UiAction.OpenPace, clock.nowNanos()) } },
+        restore = ::restore,
+    )
+
     // Calibração da posição atual. `ready` = já se sabe se ela existe.
     private var rotation = 0
     private var key: CalibrationKey? = null
@@ -188,6 +203,8 @@ class AppController(
         onTouched()
         if (action is UiAction.UpdateSettings) settingsTouched = true
         if (action == UiAction.LeaveSafeMode) leaveSafeMode()
+        // O resumo compara com as frases de agora, e a mensagem é do que acabou de ser feito: chegar ao Ritmo ou ir editar começa limpo.
+        if (action == UiAction.OpenPace || action == UiAction.OpenPhraseEditor) copy.dismiss()
         guarded { guard.touched(clock.nowNanos()) }
         val before = session.state.settings
         val done = feed { onAction(action, clock.nowNanos()) } != null
@@ -201,6 +218,24 @@ class AppController(
         val now = session.state.settings
         val changed = now.speechRate != before.speechRate || now.speechPitch != before.speechPitch
         if (changed && voiceIsFree()) desk.sample(VOICE_SAMPLE)
+    }
+
+    /**
+     * Troca as frases e os ajustes pelos da cópia, já na sessão, como se quem cuida os tivesse mudado. As duas gravações começam antes das de
+     * qualquer toque seguinte, e cada uma grava o valor mais novo.
+     */
+    private fun restore(backup: PhraseBackup): Deferred<Boolean> {
+        phrasesTouched = true
+        settingsTouched = true
+        val before = session.state.settings
+        feed { onPhrases(backup.phrases) }
+        feed { onSettings(backup.settings) }
+        sampleIfVoiceChanged(before)
+        return scope.async {
+            val adjusted = async(start = CoroutineStart.UNDISPATCHED) { settings.update(backup.settings) }
+            phrases.save(backup.phrases)
+            adjusted.await() && phrases.storage.value == PhraseStorage.READY
+        }
     }
 
     /** Alguém tocou na tela, em qualquer lugar. */

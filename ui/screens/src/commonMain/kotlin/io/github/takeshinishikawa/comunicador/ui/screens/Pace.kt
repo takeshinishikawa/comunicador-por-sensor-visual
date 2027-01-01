@@ -47,7 +47,10 @@ internal fun stepVoice(value: Float, steps: Int, range: ClosedFloatingPointRange
 
 /** "1,2 s", com o limite dito em texto. */
 internal fun dwellLabel(millis: Long): String =
-    decimal((millis / 100f).roundToInt()) + " s" + limit(millis, AppSettings.DWELL_MILLIS.first, AppSettings.DWELL_MILLIS.last)
+    secondsLabel(millis) + limit(millis, AppSettings.DWELL_MILLIS.first, AppSettings.DWELL_MILLIS.last)
+
+/** "1,2 s". */
+internal fun secondsLabel(millis: Long): String = decimal((millis / 100f).roundToInt()) + " s"
 
 /** "1,2 ×", ou "normal" em 1. */
 internal fun rateLabel(rate: Float): String {
