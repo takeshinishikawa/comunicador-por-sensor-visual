@@ -18,6 +18,7 @@ internal fun DirectionCalibration.recentered(horizontal: Float, vertical: Float,
 )
 
 private fun AxisCalibration.movedTo(center: Float): AxisCalibration {
+    if (isOff) return AxisCalibration.off(center) // somar o deslocamento arredonda, e o eixo deixaria de estar desligado
     val shift = center - neutral
     return copy(neutral = center, positive = positive + shift, negative = negative + shift)
 }
@@ -88,8 +89,9 @@ internal class CenterReading(private val calibration: DirectionCalibration, priv
         }
     }
 
-    /** Distância do centro calibrado, com sinal, em lados; o lado que não se lê empresta o tamanho do outro. */
+    /** Distância do centro calibrado, com sinal, em lados; o lado que não se lê empresta o tamanho do outro. Eixo desligado não conta. */
     private fun sides(axis: AxisCalibration, raw: Float): Float {
+        if (axis.isOff) return 0f
         val min = axis.minSpanFor(AppDirectionReading.config().minSpanIris)
         val up = axis.positiveSpan.takeIf { axis.positiveUsable(min) }
         val down = axis.negativeSpan.takeIf { axis.negativeUsable(min) }

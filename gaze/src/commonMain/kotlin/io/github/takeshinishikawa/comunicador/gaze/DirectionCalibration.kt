@@ -64,6 +64,13 @@ data class AxisCalibration(
         }
     }
 
+    /**
+     * Eixo **desligado de propósito** ([off], modo só vertical): não lê lado nenhum nem conta em distância ou deriva. Sem campo
+     * próprio, para caber no que já se grava: extremos iguais ao neutro e sem MAD. Um eixo medido sempre tem MAD, então um lado
+     * fraco, mesmo sem movimento nenhum, nunca passa por desligado.
+     */
+    val isOff: Boolean get() = isFinite() && positive == neutral && negative == neutral && neutralMad.isNaN()
+
     fun isFinite(): Boolean = neutral.isFinite() && positive.isFinite() && negative.isFinite()
 
     private fun usable(span: Float, other: Float, minSpan: Float): Boolean {
@@ -76,6 +83,9 @@ data class AxisCalibration(
     companion object {
         /** Fator sobre a MAD do neutro para a amplitude mínima de um lado (≈ 2 desvios-padrão de ruído gaussiano). */
         const val DEFAULT_MAD_FACTOR: Float = 3f
+
+        /** Eixo desligado ([isOff]) com o centro em [neutral]. */
+        fun off(neutral: Float): AxisCalibration = AxisCalibration(neutral, positive = neutral, negative = neutral)
     }
 }
 
@@ -120,6 +130,16 @@ data class DirectionCalibration(
         SignalVariant.BLENDSHAPES -> blendshapes
         SignalVariant.IRIS_ONLY -> irisOnly
     }
+
+    /**
+     * A mesma calibração para o modo só vertical, com o horizontal desligado ([AxisCalibration.isOff]) em todos os sinais. Serve para
+     * ligar o modo sem calibrar de novo quando CIMA e BAIXO são fortes ([CalibrationGuide.isUsable]).
+     */
+    fun verticalOnly(): DirectionCalibration = copy(
+        blendshapes = blendshapes?.let { it.copy(horizontal = AxisCalibration.off(it.horizontal.neutral)) },
+        irisOnly = irisOnly.copy(horizontal = AxisCalibration.off(irisOnly.horizontal.neutral)),
+        horizontalBlendshapes = horizontalBlendshapes?.let { AxisCalibration.off(it.neutral) },
+    )
 
     /** Variante principal: blendshapes quando calibrada, senão só íris. */
     val primaryVariant: SignalVariant get() = if (blendshapes != null) SignalVariant.BLENDSHAPES else SignalVariant.IRIS_ONLY

@@ -29,6 +29,17 @@ class PositionGuardSessionTest {
         assertTrue(without > 0, "sem a trava, o defeito aparece nesta simulação: $without")
     }
 
+    /** O mesmo com o horizontal desligado, e o centro lido andando também para os lados: ninguém fala sozinho e quem atende volta sem mãos. */
+    @Test
+    fun withOnlyTheVerticalMovingTheStandIsSilentAndStillEndsWithoutHands() {
+        for ((name, to) in STANDS) for (screen in screens) {
+            val room = GuardedRoom(3, calm, PoseNoise(), screen, stand = movedAt(5_000, to), verticalOnly = true)
+            room.run(90_000)
+            assertEquals(0, room.speeches.size + room.bells, "$name $screen")
+            assertEquals(1, room.adjustments.size, "$name $screen ${room.said}")
+        }
+    }
+
     @Test
     fun aStillStandAlmostNeverLocks() {
         val rooms = each(12) { seed -> GuardedRoom(seed, calm, PoseNoise(), AppScreen.PHRASES, stand = { Stand() }).also { it.run(3_600_000) } }
