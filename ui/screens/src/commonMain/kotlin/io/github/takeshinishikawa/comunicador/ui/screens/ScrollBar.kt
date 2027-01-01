@@ -1,5 +1,6 @@
 package io.github.takeshinishikawa.comunicador.ui.screens
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -13,8 +14,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.OUTLINE
 
 /** Rola na vertical e, quando há mais do que cabe, mostra uma barra à direita: sem ela ninguém sabe que há mais embaixo. */
 @Composable
-internal fun Modifier.verticalScrollWithBar(): Modifier {
-    val scroll = rememberScrollState()
+internal fun Modifier.verticalScrollWithBar(scroll: ScrollState = rememberScrollState()): Modifier {
     return drawWithContent {
         drawContent()
         val hidden = scroll.maxValue

@@ -3,7 +3,7 @@
 **Tipo:** KMP com Compose Multiplatform, só alvo Android (entra só com SDK) · **Pacote:** `io.github.takeshinishikawa.comunicador.ui.screens`
 
 ## Responsabilidade
-As telas: recebem `AppUiState` (`core.ui`) e devolvem `UiAction`. Entrada única: `ComunicadorScreen(state, onAction, versionLabel, invite, measurement, position, alert, pin)`,
+As telas: recebem `AppUiState` (`core.ui`) e devolvem `UiAction`. Entrada única: `ComunicadorScreen(state, onAction, versionLabel, invite, measurement, position, alert, pin, credits)`,
 dentro de `ComunicadorTheme`.
 
 | Arquivo | O quê |
@@ -16,9 +16,10 @@ dentro de `ComunicadorTheme`.
 | `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
 | `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app` |
 | `PaceScreen` + `Pace` | ritmo e voz (velocidade e tom) do cuidador e lugar do sim e não; fixar o app na tela (`ScreenPin`, quem fixa é `:app`); os três prontos partem do padrão de `AppSettings` |
+| `CreditsScreen` | créditos e licenças, abertos pelo fim do Ritmo, no lugar dele: a lista e, ao tocar, o texto inteiro. Quem lê os arquivos é `:app` |
 | `PhraseEditorScreen` | editor de frases de quem cuida: lista e formulário, como vêm em `PhraseEditorUi`. Com o teclado do Android aberto, a campainha fica à vista. "Mudaram de lugar" e "não conseguiu guardar" ficam embaixo, fora do que rola |
 
-O único estado guardado aqui: se o aviso inteiro está à mostra (nunca por cima do formulário), o texto digitado no editor (em `ComunicadorScreen`, para girar não o perder) e a confirmação de "Esquecer palavras aprendidas" (Ritmo).
+O único estado guardado aqui: se o aviso inteiro está à mostra (nunca por cima do formulário), se os créditos estão (sair do Ritmo os fecha), o texto digitado no editor (em `ComunicadorScreen`, para girar não o perder) e a confirmação de "Esquecer palavras aprendidas" (Ritmo).
 
 ## Regras
 - Depende só de `:core` e `:ui:designsystem`. Nada de regra de seleção, voz ou disco aqui: isso é de `:interaction` e `:app`.

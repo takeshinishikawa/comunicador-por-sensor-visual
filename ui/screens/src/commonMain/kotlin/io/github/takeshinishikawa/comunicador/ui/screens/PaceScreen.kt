@@ -52,6 +52,7 @@ internal fun PaceContent(
     version: String,
     pin: ScreenPin?,
     measurement: TestMeasurement?,
+    onCredits: (() -> Unit)?,
     onAction: (UiAction) -> Unit,
     modifier: Modifier,
 ) {
@@ -116,6 +117,7 @@ internal fun PaceContent(
         ForgetWords(button) { onAction(UiAction.ForgetWords) }
         BarButton("Calibrar o olhar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
         Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)
+        if (onCredits != null) BarButton("Créditos e licenças", onCredits, button)
         if (measurement != null) {
             Title("Medição de teste")
             measurement.lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }

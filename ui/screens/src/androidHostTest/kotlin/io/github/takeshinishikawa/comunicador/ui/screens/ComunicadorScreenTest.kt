@@ -577,6 +577,40 @@ class ComunicadorScreenTest : UiHostTest() {
     }
 
     @Test
+    fun theCreditsOpenFromThePaceSurviveTurningThePhoneAndCloseWithTheScreen() = runComposeUiTest {
+        var state by mutableStateOf(AppUiState(AppScreen.PACE))
+        var phone by mutableStateOf(PORTRAIT)
+        var list by mutableStateOf<List<Credit>?>(null)
+        setContent { Phone(phone, 1f) { ComunicadorScreen(state, {}, "0.1.7", credits = list?.let { { it } }) } }
+        onNodeWithText("Entendi").performClick()
+        assertTrue(onAllNodesWithText("Créditos e licenças").fetchSemanticsNodes().isEmpty())
+        list = listOf(Credit("Okio", "Apache-2.0", "Copyright da Okio", "Arquivos", "Texto inteiro da licença"))
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        onNodeWithText(CREDITS_INTRO).assertIsDisplayed()
+        assertTrue(onAllNodesWithText("Texto inteiro da licença").fetchSemanticsNodes().isEmpty())
+        phone = LANDSCAPE
+        onNodeWithText("Okio").performScrollTo().performClick()
+        onNodeWithText("Copyright da Okio").assertIsDisplayed()
+        onNodeWithText("Texto inteiro da licença").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Voltar à lista").performClick()
+        onNodeWithText("Voltar ao Ritmo").performClick()
+        onNodeWithText("Editar frases").assertIsDisplayed()
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        state = AppUiState(AppScreen.PHRASES)
+        waitForIdle()
+        state = AppUiState(AppScreen.PACE)
+        onNodeWithText("Editar frases").assertIsDisplayed()
+    }
+
+    @Test
+    fun creditsThatCannotBeReadSayWhereTheyAre() = runComposeUiTest {
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", credits = { emptyList() }) } }
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        onNodeWithText(CREDITS_MISSING).assertIsDisplayed()
+    }
+
+    @Test
     fun theMeasurementIsAtTheEndOfThePaceScreenOnlyWhenGiven() = runComposeUiTest {
         var resets = 0
         var measurement by mutableStateOf<TestMeasurement?>(null)

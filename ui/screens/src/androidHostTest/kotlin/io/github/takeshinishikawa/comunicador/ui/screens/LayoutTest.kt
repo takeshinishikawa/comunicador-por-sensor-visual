@@ -418,6 +418,39 @@ class LayoutTest : UiHostTest() {
         pin = ScreenPin(pinned) {},
     ) { readingProblems(scrolls = true) }
 
+    /**
+     * A lista e o texto de uma licença, com a campainha à vista. Na fonte 2×, só em pé: deitado, um componente é mais alto que a área que rola. O
+     * endereço do projeto não tem espaço onde quebrar, e na 2× ele quebra.
+     */
+    @Test
+    fun theCreditsAndALicenseAreWholeWhenScrolled() = runComposeUiTest {
+        val text = "Licença de exemplo, com várias linhas de texto para rolar.\n\n".repeat(40).trim()
+        val credits = listOf(
+            Credit("AndroidX (Compose, CameraX, Media3 e outras)", "Apache-2.0", "Copyright 2019 The Android Open Source Project", "Telas, câmera e ligação com o Android.", text),
+            Credit("Okio", "Apache-2.0", "Copyright (C) 2019 Square, Inc.", "Leitura e escrita de arquivos.", text),
+        )
+        var phone by mutableStateOf(PORTRAIT)
+        var scale by mutableStateOf(1f)
+        setContent { Phone(phone, scale) { ComunicadorScreen(AppUiState(AppScreen.PACE, gaze = available), {}, "0.1.7", credits = { credits }) } }
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        val problems = mutableListOf<String>()
+        for ((size, fontScale) in listOf(PORTRAIT to 1f, PORTRAIT to 1.3f, PORTRAIT to 2f, LANDSCAPE to 1f, LANDSCAPE to 1.3f)) {
+            phone = size
+            scale = fontScale
+            waitForIdle()
+            fun check(what: String) {
+                problems += readingProblems(scrolls = true).filterNot { fontScale == 2f && "palavra partida" in it && "github.com" in it }.map { "$what, $size, $fontScale×: $it" }
+                onNodeWithText("Campainha").assertIsDisplayed()
+            }
+            check("lista")
+            onNodeWithText("Okio").performScrollTo().performClick()
+            check("licença")
+            onNodeWithText("Voltar à lista").performClick()
+        }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
+    }
+
     private fun line(label: String, spoken: String?, hidden: Boolean = false, fixed: Boolean = false, moves: Boolean = true) = PhraseEditorItem(
         label, label, spoken, hidden, isGroup = spoken == null, canEdit = spoken != null && !fixed, canHide = !hidden && !fixed, canMoveUp = moves, canMoveDown = moves,
     )
