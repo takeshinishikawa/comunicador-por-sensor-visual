@@ -18,30 +18,35 @@ class AndroidDevice(private val context: Context) : DevicePort {
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
         val source = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) ?: -1
-        val muted = listOfNotNull(
-            attempt { audio().getStreamVolume(AudioManager.STREAM_ALARM) == 0 },
-            attempt { audio().isStreamMute(AudioManager.STREAM_ALARM) },
-        )
         return DeviceReading(
             batteryPercent = if (level >= 0 && scale > 0) level * 100 / scale else null,
             plugged = if (source >= 0) source != 0 else null,
             overheated = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null else attempt {
                 context.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
             },
-            alarmMuted = if (muted.isEmpty()) null else muted.any { it },
+            alarmMuted = isMuted(AudioManager.STREAM_ALARM),
             totalSilence = attempt {
                 context.getSystemService(NotificationManager::class.java).currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE
             },
+            voiceMuted = isMuted(AudioManager.STREAM_MUSIC),
         )
     }
 
-    override fun raiseAlarmVolume() {
-        attempt { audio().adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_UNMUTE, 0) }
-        attempt {
-            val target = ceil(audio().getStreamMaxVolume(AudioManager.STREAM_ALARM) * ALARM_SHARE).toInt()
-            if (audio().getStreamVolume(AudioManager.STREAM_ALARM) < target) audio().setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
+    override fun raiseMutedVolumes() {
+        for (stream in listOf(AudioManager.STREAM_ALARM, AudioManager.STREAM_MUSIC)) {
+            if (isMuted(stream) != true) continue
+            attempt { audio().adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
+            attempt {
+                val target = ceil(audio().getStreamMaxVolume(stream) * RAISED_SHARE).toInt()
+                if (audio().getStreamVolume(stream) < target) audio().setStreamVolume(stream, target, 0)
+            }
         }
     }
+
+    /** Em zero ou mudo; `null` = não deu para saber. */
+    private fun isMuted(stream: Int): Boolean? =
+        listOfNotNull(attempt { audio().getStreamVolume(stream) == 0 }, attempt { audio().isStreamMute(stream) })
+            .takeIf { it.isNotEmpty() }?.any { it }
 
     private fun audio() = context.getSystemService(AudioManager::class.java)
 
@@ -53,6 +58,6 @@ class AndroidDevice(private val context: Context) : DevicePort {
         }
 
     private companion object {
-        const val ALARM_SHARE = 0.7
+        const val RAISED_SHARE = 0.7
     }
 }

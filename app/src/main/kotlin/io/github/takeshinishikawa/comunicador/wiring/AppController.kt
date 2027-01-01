@@ -124,7 +124,7 @@ class AppController(
     private val visible = MutableStateFlow(false)
 
     /** O que o aparelho precisa que alguém faça antes de o app parar. */
-    val alerts = DeviceAlerts(device, background, visible, clock, scope, log) { text, onEnd ->
+    val alerts = DeviceAlerts(device, background, visible, clock, scope, log, { if (voiceIsFree()) desk.attentionOnAlarm() else null }) { text, onEnd ->
         if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
     }
     private val words = WordMemory(predictor, learnedWords, background, scope, log) { feed { onWordsChanged() } }
