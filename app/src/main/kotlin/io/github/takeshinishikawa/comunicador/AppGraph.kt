@@ -32,8 +32,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * As peças de verdade, montadas à mão, **uma vez por processo** ([ComunicadorApp]). Montar só lê o arquivo miúdo de [openFailureHistory]; não abre câmera nem
- * espera a voz: cada uma chega depois, e a primeira tela já responde ao toque.
+ * As peças de verdade, montadas à mão, **uma vez por processo** ([ComunicadorApp]). Montar só lê o
+ * arquivo miúdo de [openFailureHistory], não abre câmera nem espera a voz: cada uma chega depois, e a primeira tela já responde ao toque.
  *
  * O [scope] vive com o processo: a campainha e a fala continuam com a tela fechada. `Dispatchers.Main`, sem `immediate`, é
  * o que o [AppController] pede: uma thread só, e nada roda dentro da chamada que o agendou.

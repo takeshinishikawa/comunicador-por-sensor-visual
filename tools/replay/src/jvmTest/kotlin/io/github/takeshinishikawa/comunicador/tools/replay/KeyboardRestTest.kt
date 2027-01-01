@@ -184,6 +184,7 @@ internal data class KeyTree(
     internal data class Menu(val sides: Map<Direction, Node>) : Node
     internal enum class Command : Node { SUGGESTION, SPEAK, DELETE, CLEAR, BACK, LEAVE }
 
+    override val unspoken get() = if (spoken) "" else text
     override val isRoot get() = levels.size == 1
     private val menu get() = levels.last() as Menu
     override val regions get() = menu.sides.keys.map { Region(it, "", listOf(RegionItem("@$it", "$it"))) }
@@ -208,6 +209,7 @@ internal data class KeyTree(
     override fun root() = copy(levels = listOf(if (spoken) SPOKEN_HOME else HOME))
     override fun markSpoken() = copy(spoken = true).root() // pelo olhar, a fala sempre acaba na tela inicial
     override fun refreshed() = this
+    override fun resumed(unspoken: String) = KeyTree(unspoken)
 
     companion object {
         private fun menu(left: Node?, up: Node?, right: Node?) = Menu(
