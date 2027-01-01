@@ -28,8 +28,8 @@ class CreditsTest {
             assertTrue(listOf(credit.name, credit.license, credit.copyright, credit.use).all { it.isNotBlank() }, credit.name)
             assertTrue(credit.text.length > 1_000, "${credit.name}: texto curto demais")
         }
-        // O texto principal é o da licença que a linha diz.
-        lines.forEach { line -> assertTrue(line.texts.any { it.startsWith(line.license) }, line.name) }
+        // O texto principal é o da licença que a linha diz; no nome do arquivo, sem espaço.
+        lines.forEach { line -> assertTrue(line.texts.any { it.startsWith(line.license.replace(' ', '-')) }, line.name) }
         assertEquals(folder.list().orEmpty().toSet() - CREDITS_LIST, lines.flatMap { it.texts }.toSet())
     }
 

@@ -60,6 +60,7 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 - **Proibido em qualquer binário (APK, IPA, Windows):** espeak-ng; `piper1-gpl`; piper-phonemize com espeak; qualquer
   GPL/AGPL; modelos de olhar treinados em GazeCapture ou Gaze360 (ou outro modelo só para pesquisa/não comercial);
   SDKs de análise, anúncio ou rede. espeak-ng só como oráculo fora do repositório.
+- **Exceção do dono (01/01/2027), por biblioteca:** as de `scripts/licenses-exceptions.txt`, já embutidas no MediaPipe e no Kotlin. A licença delas não fica liberada para mais nada; linha nova é decisão dele.
 - Dados CC-BY-SA/LGPL/MPL (FrequencyWords, VERO, pictogramas) ficam como arquivos separados com atribuição.
 
 ## 4. Código

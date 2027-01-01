@@ -6,6 +6,8 @@
 // Escolhas:
 // - Licença dupla: várias <license> no POM = o usuário escolhe uma (convenção do Maven); passa se uma for permitida.
 // - GPL com exceção (ex.: Classpath Exception) sozinha é reprovada como qualquer GPL: quem decide é o dono.
+// - Exceção por biblioteca embutida (scripts/licenses-exceptions.txt, decisão do dono): vale só para o trio nome, licença e dependência que a
+//   traz, nas linhas `dentro:` dos créditos. Nunca é lida ao conferir a licença de uma dependência.
 // - Créditos (só :app, que tem a tela): cada dependência precisa de linha em app/src/main/assets/creditos/componentes.txt, com a
 //   mesma licença, e cada linha precisa casar com alguma. `-Pcreditos=ARQUIVO` troca a lista, só para o teste.
 // Limites: confia no que o POM declara. Não vê código nativo ligado estaticamente nem classes copiadas para dentro de um
@@ -89,7 +91,7 @@ fun covers(pattern: String, coordinate: String): Boolean =
     if (":" in pattern) "$coordinate:".startsWith("$pattern:") else coordinate.substringBefore(":").let { it == pattern || it.startsWith("$pattern.") }
 
 /** O que a tela de créditos diz contra [licenses], a licença aceita de cada dependência do binário. */
-fun creditErrors(file: File, licenses: Map<String, String>, allowed: Set<String>): List<String> {
+fun creditErrors(file: File, licenses: Map<String, String>, allowed: Set<String>, exceptions: Set<List<String>>): List<String> {
     val rows = creditRows(file)
     val errors = mutableListOf<String>()
     licenses.forEach { (coordinate, license) ->
@@ -101,7 +103,11 @@ fun creditErrors(file: File, licenses: Map<String, String>, allowed: Set<String>
     rows.forEach { row ->
         (row.patterns("maven") + row.patterns("dentro")).filter { pattern -> licenses.keys.none { covers(pattern, it) } }
             .forEach { errors += "créditos, ${row.name}: '$it' não casa com nenhuma dependência" }
-        if (row.patterns("dentro").isNotEmpty() && row.license !in allowed) errors += "créditos, ${row.name}: licença fora da lista permitida: ${row.license}"
+        // `projeto` é o que foi escrito ou gerado aqui, sem código de terceiro para conferir.
+        val accepted = row.license in allowed || row.checks == listOf("projeto") || row.checks.all { check ->
+            check.startsWith("dentro:") && listOf(row.name, row.license, check.split(":").drop(1).take(2).joinToString(":")) in exceptions
+        }
+        if (!accepted) errors += "créditos, ${row.name}: licença fora da lista permitida e sem exceção do dono: ${row.license} (${row.checks.joinToString(" ")})"
     }
     return errors
 }
@@ -170,7 +176,8 @@ fun checkLicenses(module: Project) {
     }
     if (module.path == ":app") {
         val credits = module.rootProject.file(module.findProperty("creditos") ?: "app/src/main/assets/creditos/componentes.txt")
-        errors += creditErrors(credits, acceptedLicenses, allowed.values.toSet())
+        val exceptions = rules("licenses-exceptions.txt").map { line -> line.split("|").map { it.trim() } }.toSet()
+        errors += creditErrors(credits, acceptedLicenses, allowed.values.toSet(), exceptions)
     }
     if (components.isEmpty()) errors += "${module.path}: nenhuma dependência lida (a checagem não achou as configurações do binário)"
     if (errors.isNotEmpty()) {

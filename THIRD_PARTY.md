@@ -43,15 +43,23 @@ dependências, diretas e transitivas, e com os `.so` do APK (`scripts/check-lice
 | SentencePiece | Apache-2.0 | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | TCMalloc | Apache-2.0 | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | Multichannel Audio Tools | Apache-2.0 | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| Eigen | MPL-2.0 | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| Darts-clone | BSD-2-Clause | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| cpuinfo | BSD-2-Clause | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| pthreadpool | BSD-2-Clause | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| FFT de Takuya Ooura | LicenseRef-Ooura | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| libc++, libc++abi e libunwind (LLVM) | Apache-2.0 WITH LLVM-exception | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | Protocol Buffers | BSD-3-Clause | com.google.protobuf:protobuf-javalite, dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | AndroidX (Compose, CameraX, Media3 e outras) | Apache-2.0 | androidx, libandroidx.graphics.path.so, libdatastore_shared_counter.so, libimage_processing_util_jni.so, libsurface_util_jni.so |
 | AndroidX DataStore: cópia do Protocol Buffers | BSD-3-Clause | androidx.datastore:datastore-preferences-external-protobuf |
+| libyuv | BSD-3-Clause | dentro de androidx.camera:camera-core:1.7.0 |
 | Compose Multiplatform | Apache-2.0 | org.jetbrains.compose, org.jetbrains.androidx |
 | Kotlin | Apache-2.0 | org.jetbrains.kotlin |
 | kotlinx-coroutines | Apache-2.0 | org.jetbrains.kotlinx:kotlinx-coroutines-android, org.jetbrains.kotlinx:kotlinx-coroutines-bom, org.jetbrains.kotlinx:kotlinx-coroutines-core, org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm |
 | kotlinx-io | Apache-2.0 | org.jetbrains.kotlinx:kotlinx-io-core, org.jetbrains.kotlinx:kotlinx-io-core-jvm, org.jetbrains.kotlinx:kotlinx-io-bytestring, org.jetbrains.kotlinx:kotlinx-io-bytestring-jvm |
 | kotlinx-datetime | Apache-2.0 | org.jetbrains.kotlinx:kotlinx-datetime, org.jetbrains.kotlinx:kotlinx-datetime-jvm |
 | ThreeTen backport | BSD-3-Clause | dentro de org.jetbrains.kotlin:kotlin-stdlib, dentro de org.jetbrains.kotlinx:kotlinx-datetime-jvm |
+| Boost (funções matemáticas) | BSL-1.0 | dentro de org.jetbrains.kotlin:kotlin-stdlib |
 | kotlinx-serialization | Apache-2.0 | org.jetbrains.kotlinx:kotlinx-serialization-bom, org.jetbrains.kotlinx:kotlinx-serialization-core, org.jetbrains.kotlinx:kotlinx-serialization-core-jvm |
 | kotlinx-atomicfu | Apache-2.0 | org.jetbrains.kotlinx:atomicfu, org.jetbrains.kotlinx:atomicfu-jvm |
 | JetBrains Java Annotations | Apache-2.0 | org.jetbrains:annotations |
@@ -70,28 +78,36 @@ dependências, diretas e transitivas, e com os `.so` do APK (`scripts/check-lice
 | JSpecify | Apache-2.0 | org.jspecify |
 | Common Voice | CC0-1.0 | escrito ou gerado aqui |
 
-### Dentro do `libmediapipe_tasks_jni.so`: falta decidir ou conferir
+### Aceitas pelo dono, por biblioteca
 
-O AAR do MediaPipe 0.10.35 não traz lista nem licença do que foi ligado dentro do `.so`, e o POM declara só Apache-2.0. O inventário abaixo
-foi feito em 01/01/2027 pelos textos que restam no binário. Ele prova o que aparece, não que não haja mais nada, e não diz a versão de cada
+**Decisão de Takeshi, 01/01/2027, 20:15 UTC:** aceita, só para estas bibliotecas, já embutidas no MediaPipe e no Kotlin, licenças que não
+estão na lista permitida. Outra biblioteca com a mesma licença, estas com outra licença ou uma dependência Maven continuam reprovadas
+(`scripts/licenses-exceptions.txt`, conferido pelo `checkLicenses`). Todas estão nos créditos, com o texto copiado da fonte da tabela.
+
+| Biblioteca | Como sabemos que está lá | Licença | Fonte do texto e do copyright |
+| :--- | :--- | :--- | :--- |
+| Eigen | tipos `Eigen::Matrix` do MediaPipe e `Eigen::DefaultDevice` | MPL-2.0 | `COPYING.README`, `COPYING.MPL2` e `Eigen/Core`, gitlab.com/libeigen/eigen, commit `4c38131a16803130b66266a912029504f2cf23cd` |
+| Darts-clone | `third_party/darts_clone/include/darts.h` | BSD-2-Clause | `COPYING.md`, github.com/s-yata/darts-clone, commit `e40ce4627526985a7767444b6ed6893ab6ff8983` |
+| cpuinfo | caminhos `/sys/.../cpu%u/cpufreq/cpuinfo_max_freq`, iguais aos do código dela | BSD-2-Clause | `LICENSE`, github.com/pytorch/cpuinfo, commit `8a9210069b5a37dd89ed118a783945502a30a4ae` |
+| pthreadpool | **provável, não confirmada**: nenhum texto próprio; o XNNPACK, que está lá, depende dela | BSD-2-Clause | `LICENSE`, github.com/google/pthreadpool, commit `995229919303dd98c0f1b3b585b54527067ef893` |
+| FFT de Takuya Ooura | `fft2d memory allocation error`, igual ao do código dela | texto próprio (`LicenseRef-Ooura`): "You may use, copy, modify this code for any purpose and without fee. You may distribute this ORIGINAL package." | `readme2d.txt` e `readme.txt`, github.com/petewarden/OouraFFT, `v1.0` (a que o TensorFlow do MediaPipe fixa) |
+| libc++, libc++abi e libunwind (LLVM) | `out/llvm-project/libcxxabi/...`, `libunwind: ...` | Apache-2.0 WITH LLVM-exception | `libcxx/LICENSE.TXT`, github.com/llvm/llvm-project, ramo principal, commit `dea50c82223f174d06a6fd61bae7810783e37ec7` (o MediaPipe não fixa versão; o texto das outras duas só muda o nome da biblioteca) |
+| Boost (funções matemáticas) | trecho do `MathJVM.kt`, no Kotlin (`license/README.md`) | BSL-1.0 | `license/third_party/boost_LICENSE.txt` e `MathJVM.kt`, github.com/JetBrains/kotlin, `v2.5.0` |
+
+O código-fonte da Eigen, que a MPL-2.0 manda indicar, é o do endereço acima, mostrado também na tela.
+
+### Como foi feito o inventário do `libmediapipe_tasks_jni.so`
+
+O AAR do MediaPipe 0.10.35 não traz lista nem licença do que foi ligado dentro do `.so`, e o POM declara só Apache-2.0. O inventário foi
+feito em 01/01/2027 pelos textos que restam no binário. Ele prova o que aparece, não que não haja mais nada, e não diz a versão de cada
 biblioteca (o binário é uma compilação interna do Google): as licenças foram lidas na versão que o MediaPipe 0.10.35 fixa no `WORKSPACE` dele
-ou, sem isso, no ramo principal do projeto. As que têm licença da lista permitida já estão na tabela acima. **Estas não estão nos créditos:**
+ou, sem isso, no ramo principal do projeto.
 
-| Biblioteca | No binário | Licença (fonte) | Situação |
-| :--- | :--- | :--- | :--- |
-| Eigen | tipos `Eigen::Matrix` do MediaPipe e `Eigen::DefaultDevice` | MPL-2.0 (`COPYING.README` e `COPYING.MPL2`, gitlab.com/libeigen/eigen) | fora da lista permitida: decisão do dono |
-| Darts-clone | `third_party/darts_clone/include/darts.h` | BSD-2-Clause (`COPYING.md`, github.com/s-yata/darts-clone) | fora da lista permitida: decisão do dono |
-| cpuinfo | caminhos `/sys/.../cpu%u/cpufreq/cpuinfo_max_freq`, iguais aos do código dela | BSD-2-Clause (`LICENSE`, github.com/pytorch/cpuinfo) | fora da lista permitida: decisão do dono |
-| pthreadpool | nenhum texto próprio; o XNNPACK, que está lá, depende dela | BSD-2-Clause (`LICENSE`, github.com/google/pthreadpool) | presença não provada; fora da lista permitida |
-| FFT de Takuya Ooura | `fft2d memory allocation error`, igual ao do código dela | texto próprio, curto (`readme2d.txt`, github.com/petewarden/OouraFFT) | fora da lista permitida: decisão do dono |
-| libc++, libc++abi e libunwind (LLVM) | `out/llvm-project/libcxxabi/...`, `libunwind: ...` | Apache-2.0 WITH LLVM-exception (`LICENSE.TXT`, github.com/llvm/llvm-project) | a exceção não está na lista permitida: decisão do dono |
+### Falta conferir
 
-Em outros componentes do app:
-
-| Biblioteca | Onde | Licença (fonte) | Situação |
-| :--- | :--- | :--- | :--- |
-| libyuv | dentro do `libimage_processing_util_jni.so` (`androidx.camera:camera-core`) | BSD-3-Clause (POM e `build.gradle` do `camera-core`) | permitida; falta ler o aviso de copyright na fonte (chromium.googlesource.com) |
-| Boost (funções matemáticas) | trecho do `MathJVM.kt`, no Kotlin | BSL-1.0 (`license/README.md` do Kotlin 2.5.0) | fora da lista permitida: decisão do dono |
+- **libyuv**, dentro do `libimage_processing_util_jni.so` (`androidx.camera:camera-core` 1.7.0): BSD-3-Clause, pelo POM e pelo `build.gradle` do
+  `camera-core`. Falta ler o aviso de copyright na fonte (chromium.googlesource.com). Até lá, a tela diz que ele falta e mostra o modelo geral
+  da licença (`text/BSD-3-Clause.txt`, github.com/spdx/license-list-data, commit `67703f3a37fea2bb626dd88c4ac8adb7f8113209`).
 
 Versão nova do MediaPipe: a CI reprova até a versão mudar também em `componentes.txt`. Refaça o inventário antes de mudá-la.
 

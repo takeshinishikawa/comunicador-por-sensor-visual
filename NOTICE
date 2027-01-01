@@ -7,9 +7,9 @@ Os avisos (NOTICE) exigidos por esses componentes estão abaixo; a lista complet
 com versões e licenças, está em THIRD_PARTY.md.
 
 --------------------------------------------------------------------------------
-Avisos dos componentes do app Comunicador. Os textos integrais das licenças (Apache-2.0,
-BSD-3-Clause, MIT) e o copyright de cada componente estão em app/src/main/assets/creditos/
-e na tela "Créditos e licenças" do app.
+Avisos dos componentes do app Comunicador. Os textos integrais das licenças e o
+copyright de cada componente estão em app/src/main/assets/creditos/ e na tela
+"Créditos e licenças" do app.
 
 Jakarta Dependency Injection (NOTICE.md do componente):
 
