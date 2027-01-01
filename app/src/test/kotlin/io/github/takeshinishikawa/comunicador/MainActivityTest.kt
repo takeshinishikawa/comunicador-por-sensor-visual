@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.os.Looper
 import android.os.Process
 import android.view.WindowManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.lifecycle.Lifecycle
@@ -241,8 +243,7 @@ class MainActivityTest {
     @Test
     fun aCallPastItsCapDoesNotRingAgain() {
         val session = StoredBellSession(openKeyValueStore(application))
-        runBlocking { session.save(System.currentTimeMillis()) }
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofHours(3))
+        runBlocking { session.save(System.currentTimeMillis() - 3 * 3_600_000L) }
         runAndroidComposeUiTest<MainActivity> {
             var rang = false
             passUntil("chamada velha apagada") {
@@ -261,7 +262,8 @@ class MainActivityTest {
         runAndroidComposeUiTest<MainActivity> {
             assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE), state.gaze)
             onNodeWithText("Entendi").performClick()
-            onNodeWithText("Olhar desligado: o app falhou várias vezes", substring = true).assertIsDisplayed().performClick()
+            // Sem letra de verdade neste teste: que a faixa cabe e aceita o dedo está em LayoutTest e ComunicadorScreenTest.
+            onNodeWithText("Olhar desligado: o app falhou várias vezes", substring = true).performSemanticsAction(SemanticsActions.OnClick)
             assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
             onNodeWithText("Ritmo").performClick()
             onNodeWithText("Forçar erro").performScrollTo().assertIsDisplayed()
