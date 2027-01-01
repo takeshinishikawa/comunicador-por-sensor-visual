@@ -187,7 +187,7 @@ private fun Content(
     modifier: Modifier,
 ) {
     when (state.screen) {
-        AppScreen.CALIBRATION -> CalibrationContent(state.calibration, onAction, modifier)
+        AppScreen.CALIBRATION -> CalibrationContent(state.calibration, state.settings, onAction, modifier)
         AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, measurement, onCredits, onAction, modifier)
         AppScreen.PHRASE_EDITOR -> state.editor?.let { PhraseEditorContent(it, formText, onAction, modifier) }
         AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
@@ -197,6 +197,7 @@ private fun Content(
             landscape = landscape,
             onAction = onAction,
             modifier = modifier,
+            vertical = state.settings.isVertical,
             draft = state.draft?.text,
             position = position,
         )
@@ -300,5 +301,5 @@ private fun Bar(state: AppUiState, onAction: (UiAction) -> Unit, bell: Modifier,
         onSilence = { onAction(UiAction.SilenceBell) },
         modifier = bell,
     )
-    if (!onlyBell) barActions(state.screen).forEach { (label, action) -> BarButton(label, { onAction(action) }, other) }
+    if (!onlyBell) barActions(state.screen, state.settings.isVertical).forEach { (label, action) -> BarButton(label, { onAction(action) }, other) }
 }

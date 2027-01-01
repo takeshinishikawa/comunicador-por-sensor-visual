@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.tools.replay
 
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
@@ -44,17 +45,25 @@ internal class GuardedRoom(
     private val gaze: (Long, Direction?) -> GazeTarget? = { _, asked -> obey(asked) },
     /** O modo só vertical: a mesma pessoa, com o horizontal da calibração desligado. */
     verticalOnly: Boolean = false,
+    /** Quem sai de [screen] é posto de volta, para medir cada tela por si; `false` = segue aonde a sessão o levar, como no app. */
+    private val stays: Boolean = true,
+    settings: AppSettings = if (verticalOnly) AppSettings(directionMode = DirectionMode.TWO_VERTICAL) else AppSettings(),
 ) : PositionGuard.Output {
     val calibration: DirectionCalibration = restCalibration.copy(neutralPose = POSE).let { if (verticalOnly) it.verticalOnly() else it }
     val guard = PositionGuard(this, config).also { it.watch(calibration) }
     private var estimator = AppDirectionReading.estimator(calibration)
-    private val session = sessionAt(screen, AppSettings())
+    private val session = sessionAt(screen, settings)
     private val rng = SplitMix64(seed * 31_337L + 3)
     private var fast = DoubleArray(3) { rng.nextGaussian() }
     private var slow = DoubleArray(3) { rng.nextGaussian() }
 
     val speeches = ArrayList<String>()
     var bells = 0
+
+    /** Onde a sessão está agora, e o que saiu enquanto ela estava no Painel rápido. */
+    val at: AppScreen get() = session.state.screen
+    var inPanel = 0
+    var panelMillis = 0L
     var locks = 0
     var suspensions = 0
     var suspendedMillis = 0L
@@ -140,7 +149,9 @@ internal class GuardedRoom(
                 guard.checkingCenter -> CHECK
                 else -> OUT
             }
+            if (at == AppScreen.QUICK_PANEL) panelMillis += dt
             if (session.state.gaze != available) session.onGazeAvailability(available)
+            if (!stays) session.onTick(now)
             if (available == GazeAvailability.Available) read(session, f, millis)
             if (until()) return true
         }
@@ -152,7 +163,9 @@ internal class GuardedRoom(
             phraseEnds = Long.MAX_VALUE
         }
         val sample = estimator.update(f)
+        val panel = at == AppScreen.QUICK_PANEL
         val effects = session.onGaze(sample)
+        if (panel) inPanel += effects.count { it is AppEffect.Speak }
         for (e in effects) {
             if (e is AppEffect.Speak) {
                 speeches += e.text
@@ -165,7 +178,7 @@ internal class GuardedRoom(
             }
         }
         // Como em countFalse: cada tela medida por si.
-        if (session.state.screen != screen && session.state.bellHold == null && sample.direction != Direction.UP) session.open(screen)
+        if (stays && session.state.screen != screen && session.state.bellHold == null && sample.direction != Direction.UP) session.open(screen)
     }
 
     private fun ar1(value: Double, seconds: Double, tau: Double): Double {

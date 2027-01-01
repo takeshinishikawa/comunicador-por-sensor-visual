@@ -24,9 +24,12 @@ import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 class DirectionNavigator private constructor(
     private val mode: DirectionMode, private val keyboard: Boolean, private val levels: List<Level>,
 ) {
-    /** @param keyboard `false` = os itens que abrem o teclado não aparecem. */
-    constructor(tree: PhraseTree, mode: DirectionMode, keyboard: Boolean = false) :
-        this(mode, keyboard, listOf(Level("", tree.root.children.filter { keyboard || !it.opensKeyboard })))
+    /**
+     * @param keyboard `false` = os itens que abrem o teclado não aparecem.
+     * @param last itens do app, e não da árvore, no fim da tela inicial.
+     */
+    constructor(tree: PhraseTree, mode: DirectionMode, keyboard: Boolean = false, last: List<PhraseNode> = emptyList()) :
+        this(mode, keyboard, listOf(Level("", tree.root.children.filter { keyboard || !it.opensKeyboard } + last)))
 
     private data class Level(val title: String, val items: List<PhraseNode>)
 

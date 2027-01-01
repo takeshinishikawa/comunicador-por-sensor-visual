@@ -52,7 +52,7 @@ private val CUE_OPTIONS = listOf(10, 20)
 
 /** Escolhas antes do teste de piscada (TK-036): duração da fase natural, piscada mínima e número de pedidos. */
 @Composable
-internal fun BlinkSetupScreen(calibrated: Boolean, onStart: (LongBlinkTrial.Config) -> Unit, onCancel: () -> Unit) {
+internal fun BlinkSetupScreen(calibrated: Boolean, onStart: (LongBlinkTrial.Config) -> Unit, onRapid: () -> Unit, onCancel: () -> Unit) {
     var natural by remember { mutableStateOf(NATURAL_OPTIONS.first().first) }
     var hold by remember { mutableStateOf(LongBlinkDetector.Config().minHoldMillis) }
     var cues by remember { mutableStateOf(CUE_OPTIONS.first()) }
@@ -61,6 +61,7 @@ internal fun BlinkSetupScreen(calibrated: Boolean, onStart: (LongBlinkTrial.Conf
             modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Button(onClick = onRapid) { Text("Piscadas rápidas (3 ou 4, por voz)") }
             BlinkText("Teste de piscada longa", bold = true)
             BlinkText(
                 "1) Fase natural: siga com os olhos o ponto, que muda de lugar (fica embaixo por 1,5–3 s várias " +

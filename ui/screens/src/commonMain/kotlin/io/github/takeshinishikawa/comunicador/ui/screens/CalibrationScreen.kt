@@ -15,7 +15,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
@@ -25,12 +27,12 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 
 /** Com alvo na tela só há o alvo e a mensagem embaixo; sem alvo, ou quando falha, mensagem grande e o que dá para refazer. */
 @Composable
-internal fun CalibrationContent(calibration: CalibrationUi?, onAction: (UiAction) -> Unit, modifier: Modifier) {
+internal fun CalibrationContent(calibration: CalibrationUi?, settings: AppSettings, onAction: (UiAction) -> Unit, modifier: Modifier) {
     val step = calibration?.step
     if (calibration != null && step != null && !calibration.failed) {
         Collecting(step, calibration.message, modifier)
     } else {
-        Outcome(calibration, onAction, modifier)
+        Outcome(calibration, settings, onAction, modifier)
     }
 }
 
@@ -54,7 +56,7 @@ internal fun LookTarget(step: Direction, modifier: Modifier) {
 internal val MESSAGE_HEIGHT = 56.dp
 
 @Composable
-private fun Outcome(calibration: CalibrationUi?, onAction: (UiAction) -> Unit, modifier: Modifier) {
+private fun Outcome(calibration: CalibrationUi?, settings: AppSettings, onAction: (UiAction) -> Unit, modifier: Modifier) {
     val failed = calibration?.failed == true
     Column(
         modifier = modifier.verticalScrollWithBar().padding(8.dp),
@@ -72,9 +74,18 @@ private fun Outcome(calibration: CalibrationUi?, onAction: (UiAction) -> Unit, m
             BarButton("Refazer só o lado: ${sideName(side)}", { onAction(UiAction.RedoTarget(side)) }, button, Tone.WARNING)
         }
         if (failed) BarButton("Tentar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
+        if (offersVertical(calibration)) {
+            BarButton("Usar só cima e baixo", { onAction(UiAction.UpdateSettings(settings.copy(directionMode = DirectionMode.TWO_VERTICAL))) }, button, Tone.REGION)
+            Text(VERTICAL_WARNING, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            Text(VERTICAL_NO_KEYBOARD, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        }
         if (failed) Text("Se preferir, toque em Cancelar e use só o toque.", style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
     }
 }
+
+/** Falhou, e só os lados que o modo só vertical não usa. Quem escolhe é quem cuida: o app só oferece. */
+internal fun offersVertical(calibration: CalibrationUi?): Boolean =
+    calibration?.failed == true && calibration.weakSides.isNotEmpty() && calibration.weakSides.none { it.isVertical }
 
 private fun targetAlignment(step: Direction): Alignment = when (step) {
     Direction.UP -> Alignment.TopCenter

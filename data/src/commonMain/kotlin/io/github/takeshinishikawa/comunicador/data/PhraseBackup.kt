@@ -12,7 +12,10 @@ class PhraseBackup(val date: String, val phrases: PhraseTree, val settings: AppS
      * não teria como desfazer o que um arquivo mudado à mão trouxesse.
      */
     fun settingsOver(now: AppSettings): AppSettings =
-        now.copy(dwellMillis = settings.dwellMillis, yesNo = settings.yesNo, speechRate = settings.speechRate, speechPitch = settings.speechPitch)
+        now.copy(
+            dwellMillis = settings.dwellMillis, yesNo = settings.yesNo, speechRate = settings.speechRate, speechPitch = settings.speechPitch,
+            directionMode = settings.directionMode.takeIf { it in AppSettings.OFFERED_MODES } ?: now.directionMode,
+        )
 }
 
 /** O que saiu de um arquivo escolhido. */

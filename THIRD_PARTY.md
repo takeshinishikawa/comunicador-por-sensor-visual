@@ -112,7 +112,7 @@ estão na lista permitida. Outra biblioteca com a mesma licença, estas com outr
 | utf (Rob Pike e Ken Thompson) | **provável, não confirmada**: RE2, `util/rune.cc` | LicenseRef-Lucent | `util/rune.cc`, github.com/google/re2, commit `03da4fc0857c285e3a26782f6bc8931c4c950df4` |
 | fdlibm | **provável, não confirmada**: OpenCV, `core/src/softfloat.cpp` | LicenseRef-Sun | `modules/core/src/softfloat.cpp`, github.com/opencv/opencv, `4.13.0` |
 
-As cinco últimas (PFFFT, ICU, cpufeatures, utf e fdlibm): aceitas por ele depois, em 01/01/2027.
+As cinco últimas (PFFFT, ICU, cpufeatures, utf e fdlibm): aceitas por ele em 01/01/2027, 22:20 UTC, com o mesmo alcance.
 
 O código-fonte da Eigen, que a MPL-2.0 manda indicar, é o do endereço acima, mostrado também na tela.
 

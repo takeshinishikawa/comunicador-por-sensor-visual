@@ -7,6 +7,7 @@ import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.BellPhase
 import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
@@ -174,7 +175,10 @@ class AppController(
     private var loading: Job? = null
     private var ignoreFramesUntil = Long.MIN_VALUE
 
-    /** As desta abertura, para a volta de um giro valer na hora e mesmo com o disco falhando. */
+    /** O modo para o qual a calibração em uso foi escolhida. Mudou na sessão, por toque, disco ou cópia? [modeChanged]. */
+    private var mode = session.state.settings.directionMode
+
+    /** As desta abertura, como foram medidas, para a volta de um giro valer na hora e mesmo com o disco falhando. Quem as lê passa por [fitted]. */
     private val known = HashMap<CalibrationKey, DirectionCalibration>()
 
     init {
@@ -410,12 +414,39 @@ class AppController(
         }
     }
 
+    /** [calibration] como o modo em uso a lê: no só vertical, sem o horizontal. `null` = não serve para ele, e a tela convida a calibrar. */
+    private fun fitted(calibration: DirectionCalibration?): DirectionCalibration? {
+        val usable = calibration?.takeIf { CalibrationGuide.isUsable(it, mode) } ?: return null
+        return if (mode == DirectionMode.TWO_VERTICAL && !usable.irisOnly.horizontal.isOff) usable.verticalOnly() else usable
+    }
+
+    /**
+     * Quem cuida trocou as direções do olhar, ou o disco ou uma cópia as trouxe. A calibração que já há vale se servir; senão, falta calibrar.
+     * Da coleta que acabou de falhar só pelos lados, aproveita-se o resto: ninguém precisa medir de novo.
+     */
+    private fun modeChanged() {
+        mode = session.state.settings.directionMode
+        val measured = guide.verticalOfFailed?.takeIf { mode == DirectionMode.TWO_VERTICAL }
+        if (measured != null) key?.let { keep(it, measured) }
+        if (ready) use(key?.let(known::get)) // senão, quem ainda lê o disco a usa
+        if (guide.isCollecting) startCalibration() else guide.cancel()
+        publishCalibration()
+        refreshAvailability()
+    }
+
+    /** Guarda uma calibração recém-medida, em RAM e no disco. */
+    private fun keep(key: CalibrationKey, calibration: DirectionCalibration) {
+        known[key] = calibration
+        scope.launch { calibrations.save(key, DirectionCalibrationCodec.encode(calibration)) }
+    }
+
     /**
      * A gravada pode ser de quando os blendshapes decidiam o lado fraco. Vale a regra da coleta: só o de baixo fraco, usa e avisa;
      * outro, [read] a recusa. Aqui o aviso é só por voz: a tela da coleta deixaria a pessoa sem o olhar a cada abertura.
      */
     private fun warnIfWeak(stored: DirectionCalibration) {
-        if (AppDirectionReading.weakSides(stored).isEmpty() || guide.isActive) return
+        val used = fitted(stored)
+        if (used == null || Direction.DOWN !in AppDirectionReading.weakSides(used) || guide.isActive) return
         weakVoice = desk.guide("Na calibração guardada, olhar para baixo está fraco. Para refazer, abra Ritmo e toque em Calibrar o olhar de novo.")
     }
 
@@ -428,11 +459,11 @@ class AppController(
         warnIfWeak(stored)
     }
 
-    /** `null` também para a que a leitura do app não aceita: é como não haver, e a tela convida a calibrar. */
+    /** `null` também para a que a leitura do app não aceita em modo nenhum: é como não haver, e a tela convida a calibrar. */
     private suspend fun read(new: CalibrationKey): DirectionCalibration? =
         try {
             withTimeoutOrNull(LOAD_LIMIT_MILLIS) { calibrations.load(new) }?.let(DirectionCalibrationCodec::decode)
-                ?.takeIf { CalibrationGuide.isUsable(it) }
+                ?.takeIf { stored -> AppSettings.OFFERED_MODES.any { CalibrationGuide.isUsable(stored, it) } }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             log.event(EventCode.APP_ERROR)
@@ -442,8 +473,9 @@ class AppController(
     /** @param fresh acabou de ser medida; as outras a trava confere antes de o olhar valer. */
     private fun use(calibration: DirectionCalibration?, fresh: Boolean = false) {
         ready = true
-        guard.watch(calibration, fresh)
-        readWith(calibration)
+        val used = fitted(calibration)
+        guard.watch(used, fresh)
+        readWith(used)
     }
 
     /** Estimador novo na mesma posição: [calibration] é a do disco, ou ela com o centro refeito pela trava. */
@@ -479,11 +511,11 @@ class AppController(
 
     private fun startCalibration() {
         val now = clock.nowNanos()
-        if (safeMode) return guide.fail("O olhar está desligado. Volte às frases e toque na faixa de cima.", now)
+        if (safeMode) return guide.fail("O olhar está desligado. Volte às frases e toque na faixa de cima.", now, mode)
         when (tracking.status()) {
-            Tracking.NO_PERMISSION -> guide.fail("Falta permitir a câmera.", now)
-            Tracking.CAMERA_ERROR, Tracking.NO_FRAMES -> guide.fail("A câmera não está funcionando.", now)
-            else -> guide.start(now)
+            Tracking.NO_PERMISSION -> guide.fail("Falta permitir a câmera.", now, mode)
+            Tracking.CAMERA_ERROR, Tracking.NO_FRAMES -> guide.fail("A câmera não está funcionando.", now, mode)
+            else -> guide.start(now, mode)
         }
     }
 
@@ -517,9 +549,8 @@ class AppController(
 
         override fun calibrated(calibration: DirectionCalibration) {
             val key = key ?: return
-            known[key] = calibration
+            keep(key, calibration)
             use(calibration, fresh = true)
-            scope.launch { calibrations.save(key, DirectionCalibrationCodec.encode(calibration)) }
         }
     }
 
@@ -603,6 +634,7 @@ class AppController(
         current.value = session.state
         draft.onChanged(session.unspoken)
         effects.forEach { guarded { run(it) } }
+        if (session.state.settings.directionMode != mode) guarded { modeChanged() }
         return effects
     }
 

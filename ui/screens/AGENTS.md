@@ -25,6 +25,7 @@ O único estado guardado aqui: se o aviso inteiro está à mostra (nunca por cim
 ## Regras
 - Depende só de `:core` e `:ui:designsystem`. Nada de regra de seleção, voz ou disco aqui: isso é de `:interaction` e `:app`.
 - Código em `commonMain`, sem `android.*`. Exceção: `KeyboardThatDoesNotLearn`, em `androidMain`. As telas não se conhecem: quem troca de tela é `AppUiState.screen`.
+- Modo só vertical (`AppSettings.isVertical`): nada fica à esquerda nem à direita; o que perdeu o lado (frases e pausa no painel) vai para a barra. `VERTICAL_WARNING` acompanha todo botão que o liga. Deitado, um grupo cheio de rótulos no limite do editor pode rolar.
 - Letra que não cabe diminui ou rola, nunca corta: `LayoutTest` confere em retrato e paisagem de 6", fonte 1,3× e 2×. Tela nova entra nele.
 - Tela que pode não caber usa `verticalScrollWithBar` (a barra diz que há mais embaixo); o aviso não rola.
 - Nada muda de lugar quando o rosto some, a fala começa ou o gesto da campainha aparece: é para lá que a pessoa está olhando.
