@@ -324,4 +324,49 @@ class VerticalOnlyTest {
         assertNull(center(flat))
         assertNull(center(AxisCalibration(0f, 0.003f, -0.003f, neutralMad = 0.004f)))
     }
+
+    /** Falhou só pelos lados: o que já foi medido serve para o modo, sem calibrar de novo. Qualquer outra falha não oferece nada. */
+    @Test
+    fun aCalibrationThatFailedOnlyOnTheSidesIsKeptForTheVerticalMode() {
+        for (lost in listOf(setOf(Direction.LEFT), sideways)) {
+            val room = Room()
+            room.lost += lost
+            room.calibrate(DirectionMode.THREE)
+            assertEquals(lost, room.guide.ui?.weakSides)
+            assertTrue(room.results.isEmpty())
+            val kept = assertNotNull(room.guide.verticalOfFailed)
+            assertTrue(kept.hasHorizontalOff() && CalibrationGuide.isUsable(kept, DirectionMode.TWO_VERTICAL))
+            room.guide.cancel()
+            assertNull(room.guide.verticalOfFailed)
+            room.use(kept)
+            room.reads(Direction.CENTER)
+            assertEquals(Direction.UP, room.reads(Direction.UP))
+            room.reads(Direction.CENTER)
+            assertEquals(Direction.DOWN, room.reads(Direction.DOWN))
+        }
+        for (lost in listOf(setOf(Direction.UP), setOf(Direction.DOWN), setOf(Direction.LEFT, Direction.DOWN))) {
+            val room = Room()
+            room.lost += lost
+            room.calibrate(DirectionMode.THREE)
+            assertNull(room.guide.verticalOfFailed, "$lost")
+        }
+        val room = Room()
+        room.calibrate(DirectionMode.THREE)
+        room.guide.fail("Falta permitir a câmera.", room.now)
+        assertNull(room.guide.verticalOfFailed, "a coleta era de antes")
+    }
+
+    /** Falha sem coleta, com o motivo de quem usa: refazer depois dela é no modo novo, e nada da coleta do modo antigo se aproveita. */
+    @Test
+    fun redoingAfterAFailureFromOutsideUsesTheModeItWasToldAbout() {
+        val room = Room()
+        room.calibrate(DirectionMode.THREE)
+        room.results.clear()
+        room.said.clear()
+        room.guide.fail("Falta permitir a câmera.", room.now, DirectionMode.TWO_VERTICAL)
+        room.guide.redo(Direction.UP, room.now)
+        room.run(60_000) { !room.guide.isActive }
+        assertTrue(room.results.single().hasHorizontalOff())
+        assertTrue(room.said.none { "esquerda" in it || "direita" in it }, "${room.said}")
+    }
 }

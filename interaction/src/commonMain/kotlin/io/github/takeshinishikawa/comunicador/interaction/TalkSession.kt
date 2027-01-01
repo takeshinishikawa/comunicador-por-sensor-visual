@@ -65,6 +65,8 @@ sealed interface SpeechUpdate {
  * **Teclado:** o rascunho fica guardado aqui, em RAM, em toda ida e volta; entrar mostra sempre a tela inicial dele. Retomar
  * da pausa e terminar a calibração voltam para onde a pessoa conversava, frases ou teclado; o Painel rápido volta às frases.
  *
+ * **Só vertical** ([DirectionMode.TWO_VERTICAL]): o painel fecha sozinho, a Pausa é um item das frases, e retomar são duas olhadas; ver [VerticalAccess].
+ *
  * **Editor de frases** ([PhraseEditor]): o olhar não escolhe nada. CIMA abre o Painel rápido, como no Ritmo, para a pessoa não ficar
  * só com a campainha se quem cuida sair; menos com o formulário aberto, porque jogaria fora o que está digitado. A árvore editada
  * vale na hora, e sai em [AppEffect.SavePhrases].
@@ -78,6 +80,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private val desk = keyboard?.let(::KeyboardDesk)
     private var navigator = navigatorFor(tree)
     private val editor = PhraseEditor(::navigatorFor)
+    private val vertical = VerticalAccess()
 
     /** O texto do teclado que ainda não foi falado ([Keyboard.unspoken]), em qualquer tela. */
     val unspoken: String get() = desk?.keyboard?.unspoken.orEmpty()
@@ -111,6 +114,9 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     /** O teclado de que [regions] saiu: mudou, [input] as refaz. */
     private var shownKeyboard: Keyboard? = null
 
+    /** Idem para a Pausa do modo só vertical: a primeira olhada valeu ou venceu. */
+    private var shownSecondLook = false
+
     private var dwellBySide: Map<Direction, Long> = emptyMap()
     private var gestureTimes = GestureTimes(null, 0L, null)
     private var effects = ArrayList<AppEffect>()
@@ -131,15 +137,16 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         sawFrame = true
         if (gazeCounts()) {
             val command = arbiter.onGaze(sample, speaking != null, gestureTimes, ::dwellFor)
-            if (command != null) onGazeCommand(command)
+            if (command != null) onGazeCommand(command, sample.tsNanos)
             if (!arbiter.gestureActive) beforeUp = null
+            if (verticalOnly && !touchOnly) followVertical(sample)
             remindCenter(sample)
         }
     }
 
     /** Toque: vale na hora e cancela o que o olhar estava fazendo. [nowNanos] = `Clock`. */
     fun onAction(action: UiAction, nowNanos: Long): List<AppEffect> = input {
-        arbiter.cancel()
+        cancelGaze()
         beforeUp = null
         if (action != UiAction.SilenceBell) highlight = null
         when (action) {
@@ -149,7 +156,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             UiAction.Yes -> speak(YES)
             UiAction.No -> speak(NO)
             UiAction.OpenQuickPanel -> goTo(AppScreen.QUICK_PANEL)
-            UiAction.Pause -> goTo(AppScreen.PAUSE)
+            UiAction.Pause -> pause()
             UiAction.Resume -> resume()
             UiAction.RingBell -> effects += AppEffect.RingBell
             UiAction.SilenceBell -> effects += AppEffect.SilenceBell
@@ -187,7 +194,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         if (sawFrame || lastFrame == null) {
             lastFrameTick = nowNanos
         } else if (nowNanos - lastFrame > SelectionArbiter.FREEZE_MILLIS * NANOS_PER_MILLI) {
-            arbiter.cancel()
+            cancelGaze()
         }
         sawFrame = false
 
@@ -199,6 +206,9 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             effects += AppEffect.StopSpeech
             speechFailed(text)
         }
+
+        val inDoubt = verticalOnly && !touchOnly && screen == AppScreen.QUICK_PANEL && gaze == CENTER_CHECK
+        if (vertical.panelIsOverInDoubt(nowNanos, inDoubt, speaking != null)) closePanel()
     }
 
     /** Mudou se o olhar está comandando. Até [GazeAvailability.Available] chegar, os quadros são ignorados. */
@@ -207,7 +217,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             gaze = availability
             cuesSinceArmed = 0
             lastCueNanos = null
-            arbiter.cancel()
+            cancelGaze()
         }
     }
 
@@ -291,7 +301,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         if (effects.isNotEmpty()) effects = ArrayList()
         val before = regions
         block()
-        if (desk?.keyboard !== shownKeyboard) contextChanged()
+        if (desk?.keyboard !== shownKeyboard || vertical.waitsSecondLook != shownSecondLook) contextChanged()
         if (regions !== before) {
             val side = arbiter.direction
             if (side != null && before.at(side) != regions.at(side)) arbiter.restartDwell()
@@ -306,11 +316,35 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             (touchOnly && gaze == GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY))
     }
 
+    /** O que o olhar estava fazendo não vale mais, e ele volta a exigir o centro. */
+    private fun cancelGaze() {
+        arbiter.cancel()
+        vertical.gazeCancelled()
+    }
+
+    /** O que anda com os quadros no modo só vertical: o prazo do Painel rápido e o da segunda olhada da Pausa. */
+    private fun followVertical(sample: GazeSample) {
+        when (screen) {
+            AppScreen.QUICK_PANEL ->
+                if (vertical.panelIsOver(sample, speaking != null, arbiter.ringPending, arbiter.direction != null, settings.dwellMillis)) closePanel()
+            AppScreen.PAUSE -> vertical.onPauseFrame(sample.tsNanos, arbiter.direction != null)
+            else -> Unit
+        }
+    }
+
+    private fun closePanel() {
+        cancelGaze()
+        beforeUp = null
+        goTo(whereTalking())
+    }
+
+    private val verticalOnly: Boolean get() = settings.directionMode == DirectionMode.TWO_VERTICAL
+
     private val touchOnly: Boolean get() = settings.accessMode == AccessMode.TOUCH_ONLY
 
     private fun dwellFor(side: Direction): Long = dwellBySide[side] ?: 0L
 
-    private fun onGazeCommand(command: GazeCommand) {
+    private fun onGazeCommand(command: GazeCommand, atNanos: Long) {
         when (command) {
             GazeCommand.RingBell -> effects += AppEffect.RingBell
             GazeCommand.OpenQuickPanel -> {
@@ -326,7 +360,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             }
             is GazeCommand.Select -> {
                 val before = Place(navigator, desk?.keyboard, talking)
-                selectRegion(command.direction)
+                if (screen == AppScreen.PAUSE) lookedInPause(command.direction, atNanos) else selectRegion(command.direction)
                 val spoke = effects.any { it is AppEffect.Speak }
                 if (spoke) arbiter.spoke()
                 beforeUp = before.takeIf { command.direction == Direction.UP && !spoke }
@@ -356,18 +390,27 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private fun selectRegion(direction: Direction) {
         when (screen) {
             AppScreen.PHRASES -> navigator.choose(direction)?.let(::follow)
-            AppScreen.QUICK_PANEL -> when (YesNoMapper.commands(settings.yesNo)[direction]) {
+            AppScreen.QUICK_PANEL -> when (panelCommands()[direction]) {
                 PanelCommand.YES -> speak(YES)
                 PanelCommand.NO -> speak(NO)
                 PanelCommand.PHRASES -> goTo(AppScreen.PHRASES)
-                PanelCommand.PAUSE -> goTo(AppScreen.PAUSE)
+                PanelCommand.PAUSE -> pause()
                 null -> Unit
             }
-            AppScreen.PAUSE -> if (direction == Direction.RIGHT) resume()
+            AppScreen.PAUSE -> if (direction == resumeSide) resume()
             AppScreen.KEYBOARD -> desk?.keyboard?.choose(direction)?.let(::follow)
             AppScreen.CALIBRATION, AppScreen.PACE, AppScreen.PHRASE_EDITOR -> Unit
         }
     }
+
+    private fun lookedInPause(direction: Direction, atNanos: Long) {
+        if (direction == resumeSide && (!verticalOnly || vertical.looked(atNanos))) resume()
+    }
+
+    private fun panelCommands(): Map<Direction, PanelCommand> =
+        if (verticalOnly) vertical.panelCommands(settings.panelYesNo) else YesNoMapper.commands(settings.panelYesNo)
+
+    private val resumeSide: Direction get() = if (verticalOnly) VerticalAccess.RESUME_SIDE else Direction.RIGHT
 
     /** Toque num item: vale o que a pessoa viu, mesmo que o olhar tenha mudado o nível no meio do toque. */
     private fun selectItem(id: String) {
@@ -382,7 +425,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             ITEM_NO -> speak(NO)
             ITEM_PHRASES -> goTo(AppScreen.PHRASES)
             ITEM_RESUME -> resume()
-            ITEM_PAUSE -> goTo(AppScreen.PAUSE)
+            ITEM_PAUSE -> pause()
             else -> tree.find(id)?.takeIf { !it.hidden }?.let { follow(navigator.openTouched(it)) }
         }
     }
@@ -406,6 +449,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private fun speakPhrase(phrase: PhraseNode) {
         navigator = navigator.root()
         if (phrase.opensKeyboard) return openKeyboard()
+        if (phrase.id == ITEM_PAUSE) return pause()
         speak(checkNotNull(phrase.spoken), phrase.alertCaregiver && !phrase.ringsBell)
         if (phrase.ringsBell) effects += AppEffect.RingBell // a revisão de saúde pede a campainha em "Chamar ajuda"
     }
@@ -413,6 +457,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private fun speak(text: String, alertCaregiver: Boolean = false) {
         effects += AppEffect.Speak(text, alertCaregiver)
         desk?.speechCut()
+        vertical.answered()
         speaking = text
         speakingSince = null
         highlight = null
@@ -448,6 +493,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
             cuesSinceArmed = 0
             editor.reset()
         }
+        vertical.reset()
         if (target == AppScreen.PHRASES || target == AppScreen.KEYBOARD) talking = target
         if (target == AppScreen.KEYBOARD && screen != target) {
             desk?.toRoot()
@@ -456,6 +502,9 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         screen = target
         contextChanged()
     }
+
+    /** Toda entrada na Pausa passa por aqui, e toda saída para voltar a conversar, por [resume]: toque, olhar ou outro gesto que venha a existir. */
+    private fun pause() = goTo(AppScreen.PAUSE)
 
     private fun resume() = goTo(if (screen == AppScreen.PAUSE) whereTalking() else AppScreen.PHRASES)
 
@@ -468,14 +517,18 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private val offersKeyboard: Boolean
         get() = desk != null && (settings.directionMode == DirectionMode.THREE || settings.directionMode == DirectionMode.FOUR)
 
-    private fun navigatorFor(tree: PhraseTree) = DirectionNavigator(tree, settings.directionMode, offersKeyboard)
+    private fun navigatorFor(tree: PhraseTree) =
+        DirectionNavigator(tree, settings.directionMode, offersKeyboard, last = if (verticalOnly) listOf(VerticalAccess.PAUSE_ITEM) else emptyList())
 
     private fun List<Region>.at(side: Direction): Region? = firstOrNull { it.direction == side }
 
     private fun applySettings(new: AppSettings) {
         val changed = new.directionMode != settings.directionMode
         settings = new
-        if (changed) navigator = navigatorFor(tree)
+        if (changed) {
+            navigator = navigatorFor(tree)
+            vertical.reset()
+        }
         if (screen == AppScreen.KEYBOARD && !offersKeyboard) screen = AppScreen.PHRASES
         contextChanged()
     }
@@ -483,9 +536,10 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     /** Refaz o que depende de tela, nível, ajustes e campainha, para não recalcular a cada quadro. Mudança do teclado, [input] vê sozinha. */
     private fun contextChanged() {
         shownKeyboard = desk?.keyboard
+        shownSecondLook = vertical.waitsSecondLook
         regions = when (screen) {
             AppScreen.PHRASES -> navigator.regions
-            AppScreen.QUICK_PANEL -> YesNoMapper.commands(settings.yesNo).map { (direction, command) ->
+            AppScreen.QUICK_PANEL -> panelCommands().map { (direction, command) ->
                 when (command) {
                     PanelCommand.YES -> region(direction, ITEM_YES, YES)
                     PanelCommand.NO -> region(direction, ITEM_NO, NO)
@@ -493,14 +547,14 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
                     PanelCommand.PAUSE -> region(direction, ITEM_PAUSE, "Pausa")
                 }
             }
-            AppScreen.PAUSE -> listOf(region(Direction.RIGHT, ITEM_RESUME, "Retomar"))
+            AppScreen.PAUSE -> listOf(region(resumeSide, ITEM_RESUME, if (verticalOnly) vertical.resumeLabel else "Retomar"))
             AppScreen.KEYBOARD -> desk?.keyboard?.regions.orEmpty()
             AppScreen.CALIBRATION, AppScreen.PACE, AppScreen.PHRASE_EDITOR -> emptyList()
         }
         val dwell = settings.dwellMillis
         dwellBySide = when {
             touchOnly -> emptyMap()
-            screen == AppScreen.PAUSE -> mapOf(Direction.RIGHT to maxOf(MIN_RESUME_MILLIS, dwell * 3 / 2))
+            screen == AppScreen.PAUSE -> mapOf(resumeSide to maxOf(MIN_RESUME_MILLIS, dwell * 3 / 2))
             else -> regions.associate { it.direction to dwell }
         }
         val opensPanel = !touchOnly && (screen == AppScreen.PHRASES || screen == AppScreen.KEYBOARD || screen == AppScreen.PACE ||
@@ -516,7 +570,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
     private fun snapshot(): AppUiState = AppUiState(
         screen = screen,
         regions = regions,
-        progress = if (touchOnly) SelectionProgress() else SelectionProgress(arbiter.direction, arbiter.fraction, arbiter.armed),
+        progress = progress(),
         bell = bell,
         bellHold = arbiter.ringFraction?.let(::BellHold),
         gaze = if (touchOnly && gaze != SAFE_MODE) GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY) else gaze,
@@ -528,6 +582,12 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         draft = desk?.keyboard?.takeIf { screen == AppScreen.KEYBOARD }?.let { Draft(it.text, it.spoken) },
         editor = if (screen == AppScreen.PHRASE_EDITOR) editor.ui(tree) else null,
     )
+
+    private fun progress(): SelectionProgress {
+        if (touchOnly) return SelectionProgress()
+        val progress = SelectionProgress(arbiter.direction, arbiter.fraction, arbiter.armed)
+        return if (verticalOnly && screen == AppScreen.PAUSE) vertical.resumeProgress(progress) else progress
+    }
 
     companion object {
         /** Ids dos itens fixos (Painel rápido e Pausa), para [UiAction.SelectItem]. */
@@ -556,6 +616,7 @@ class TalkSession(tree: PhraseTree, settings: AppSettings = AppSettings(), keybo
         /** Na pausa CIMA não disputa com nenhuma escolha: o extra menor deixa a campainha a ≤ 3 s, já com o atraso do estimador. */
         const val PAUSE_GESTURE_EXTRA_MILLIS: Long = 700L
 
+        private val CENTER_CHECK = GazeAvailability.Unavailable(GazeUnavailableReason.CENTER_CHECK)
         private val SAFE_MODE = GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE)
 
         private const val YES = "Sim"

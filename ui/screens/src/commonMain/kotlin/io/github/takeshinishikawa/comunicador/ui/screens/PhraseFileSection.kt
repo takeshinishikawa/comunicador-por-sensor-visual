@@ -66,7 +66,7 @@ internal fun PhraseFileSection(file: PhraseFile, settings: AppSettings, button: 
 private fun Summary(summary: PhraseCopySummary, settings: AppSettings, file: PhraseFile, button: Modifier) {
     Line("Cópia de ${summary.date.split('-').reversed().joinToString("/")}. Nada mudou ainda.")
     val warning = restoreWarning(settings, summary.settings)
-    warning?.let { Line(it, Tone.WARNING) }
+    listOfNotNull(warning, restoreVerticalWarning(settings, summary.settings)).forEach { Line(it, Tone.WARNING) }
     if (summary.samePhrases) {
         Line("As frases são as mesmas de hoje.")
     } else {
@@ -81,16 +81,33 @@ private fun Summary(summary: PhraseCopySummary, settings: AppSettings, file: Phr
     BarButton("Não restaurar", file.onCancel, button)
 }
 
+/** Os ajustes de [file] com as direções do olhar que vão valer: um modo sem botão no Ritmo não vem do arquivo. */
+private fun inUse(now: AppSettings, file: AppSettings): AppSettings =
+    if (file.directionMode in AppSettings.OFFERED_MODES) file else file.copy(directionMode = now.directionMode)
+
 /** O que muda o que a pessoa consegue dizer: em destaque, antes de tudo. */
-internal fun restoreWarning(now: AppSettings, file: AppSettings): String? =
-    "Atenção: o lugar do Sim e do Não muda. Hoje é ${yesNoLabel(now.yesNo)} Com o arquivo fica ${yesNoLabel(file.yesNo)} Mostre à pessoa."
-        .takeIf { now.yesNo != file.yesNo }
+internal fun restoreWarning(now: AppSettings, file: AppSettings): String? {
+    val then = inUse(now, file).panelYesNo
+    return "Atenção: o lugar do Sim e do Não muda. Hoje é ${yesNoLabel(now.panelYesNo)} Com o arquivo fica ${yesNoLabel(then)} Mostre à pessoa."
+        .takeIf { now.panelYesNo != then }
+}
+
+/** O arquivo liga o modo só vertical: o mesmo aviso de quem o liga no Ritmo. */
+internal fun restoreVerticalWarning(now: AppSettings, file: AppSettings): String? =
+    "Atenção: com o arquivo, o olhar fica só com cima e baixo. $VERTICAL_WARNING $VERTICAL_NO_KEYBOARD"
+        .takeIf { !now.isVertical && inUse(now, file).isVertical }
 
 /** Os outros ajustes que mudam, um por linha: só os que o Ritmo muda vêm do arquivo. */
 internal fun restoreChanges(now: AppSettings, file: AppSettings): List<String> {
     fun line(name: String, of: (AppSettings) -> Any, label: (AppSettings) -> String) =
         "$name: de ${label(now)} para ${label(file)}.".takeIf { of(now) != of(file) }
+    val then = inUse(now, file)
+    fun mode(settings: AppSettings) = DIRECTION_OPTIONS.firstOrNull { it.second == settings.directionMode }?.first?.lowercase() ?: "outro"
     return listOfNotNull(
+        "Direções do olhar: de ${mode(now)} para ${mode(then)}.".takeIf { now.directionMode != then.directionMode },
+        // À parte do aviso em destaque, que fala do que muda já.
+        "Sim e não, quando voltar a três lados: de ${yesNoLabel(now.yesNo)} para ${yesNoLabel(file.yesNo)}"
+            .takeIf { now.yesNo != file.yesNo && then.isVertical && now.panelYesNo == then.panelYesNo },
         line("Tempo olhando para escolher", { it.dwellMillis }) { dwellLabel(it.dwellMillis) },
         line("Velocidade da voz", { it.speechRate }) { rateLabel(it.speechRate) },
         line("Tom da voz", { it.speechPitch }) { pitchLabel(it.speechPitch) },
@@ -98,7 +115,7 @@ internal fun restoreChanges(now: AppSettings, file: AppSettings): List<String> {
 }
 
 @Composable
-private fun Line(text: String, tone: Tone? = null) {
+internal fun Line(text: String, tone: Tone? = null) {
     val spoken = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
     Text(
         text = text,

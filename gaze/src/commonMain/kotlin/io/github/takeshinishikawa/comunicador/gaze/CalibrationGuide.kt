@@ -101,6 +101,20 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
 
     val isActive: Boolean get() = phase != Phase.IDLE
 
+    /** Pedindo ou colhendo alvos, e não à espera de uma decisão. */
+    val isCollecting: Boolean get() = isActive && phase != Phase.CHOOSING && phase != Phase.FAILED
+
+    /**
+     * A coleta que acabou de falhar só por ESQUERDA e/ou DIREITA, já sem o horizontal: serve para [DirectionMode.TWO_VERTICAL] sem medir de
+     * novo. `null` = a falha foi outra, ou não há falha à mostra.
+     */
+    val verticalOfFailed: DirectionCalibration?
+        get() {
+            val weak = ui?.weakSides.orEmpty()
+            if (phase != Phase.FAILED || weak.isEmpty() || !SIDEWAYS.containsAll(weak)) return null
+            return collector.result?.takeIf { isUsable(it, DirectionMode.TWO_VERTICAL) }?.verticalOnly()
+        }
+
     /** Começa do zero, mesmo com outra coleta em curso. Vale para [mode] até o próximo [start]; só [DirectionMode.TWO_VERTICAL] muda o roteiro. */
     fun start(nowNanos: Long, mode: DirectionMode = DEFAULT_MODE) {
         this.mode = mode
@@ -136,8 +150,14 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
         output.stopVoice()
     }
 
-    /** Termina já em falha, com o motivo que quem usa conhece (ex.: sem permissão da câmera). */
-    fun fail(message: String, nowNanos: Long) = fail(message, emptySet(), nowNanos)
+    /** Termina já em falha, com o motivo que quem usa conhece (ex.: sem permissão da câmera). Como em [start], [redo] e [rotated] passam a valer para [mode]. */
+    fun fail(message: String, nowNanos: Long, mode: DirectionMode = this.mode) {
+        if (mode != this.mode) {
+            this.mode = mode
+            collector = newCollector() // a coleta do outro modo não se aproveita
+        }
+        fail(message, emptySet(), nowNanos)
+    }
 
     /** A fala [id] acabou; [audible] = alguma voz falou. Notícia de fala antiga é ignorada. */
     fun speechEnded(id: Int, audible: Boolean, nowNanos: Long) {
@@ -212,8 +232,10 @@ class CalibrationGuide(private val output: Output, private val config: Config = 
         }
     }
 
+    private fun newCollector() = DirectionCalibrationCollector(config.collector.copy(verticalOnly = mode == DirectionMode.TWO_VERTICAL))
+
     private fun begin(nowNanos: Long, opening: String) {
-        collector = DirectionCalibrationCollector(config.collector.copy(verticalOnly = mode == DirectionMode.TWO_VERTICAL))
+        collector = newCollector()
         redone.clear()
         voiceHung = false
         startedAt = nowNanos

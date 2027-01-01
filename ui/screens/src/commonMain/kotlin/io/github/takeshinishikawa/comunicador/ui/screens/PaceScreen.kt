@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
@@ -102,9 +103,22 @@ internal fun PaceContent(
             modifier = button.semantics { selected = normalVoice },
             tone = if (normalVoice) Tone.YES else Tone.QUIET,
         )
+        Title("Direções do olhar")
+        DIRECTION_OPTIONS.forEach { (label, mode) ->
+            val chosen = mode == settings.directionMode
+            BarButton(
+                text = label + if (chosen) " (escolhido)" else "",
+                onClick = { if (!chosen) update(settings.copy(directionMode = mode)) },
+                modifier = button.semantics { selected = chosen },
+                tone = if (chosen) Tone.YES else Tone.QUIET,
+            )
+        }
+        Line(VERTICAL_WARNING, if (settings.isVertical) Tone.WARNING else null)
+        Line(VERTICAL_NO_KEYBOARD)
         Title("Sim e não")
-        YES_NO_OPTIONS.forEach { option ->
-            val chosen = option.isChosen(settings.yesNo)
+        // Nos lados, o olhar não alcança no modo só vertical.
+        YES_NO_OPTIONS.filter { !settings.isVertical || it.mapping == YesNoMapping.UP_YES }.forEach { option ->
+            val chosen = option.isChosen(settings.panelYesNo)
             BarButton(
                 text = option.label + if (chosen) " (escolhido)" else "",
                 onClick = { if (!chosen) update(settings.copy(yesNo = option.mapping)) },
@@ -112,7 +126,7 @@ internal fun PaceContent(
                 tone = if (chosen) Tone.YES else Tone.QUIET,
             )
         }
-        Text(yesNoLabel(settings.yesNo), style = MaterialTheme.typography.bodyLarge)
+        Text(yesNoLabel(settings.panelYesNo), style = MaterialTheme.typography.bodyLarge)
         if (pin != null) Pinning(pin, button)
         if (copy != null) PhraseFileSection(copy, settings, button)
         ForgetWords(button) { onAction(UiAction.ForgetWords) }

@@ -78,6 +78,14 @@ class PhraseBackupTest {
         assertEquals(expected, copy(file(settings = file)).settingsOver(now))
     }
 
+    /** Três lados e só cima e baixo têm botão no Ritmo: vêm do arquivo, nos dois sentidos. */
+    @Test
+    fun theDirectionsOfferedOnThePaceScreenComeFromTheFile() {
+        for (mode in AppSettings.OFFERED_MODES) for (now in DirectionMode.entries) {
+            assertEquals(mode, copy(file(settings = settings.copy(directionMode = mode))).settingsOver(AppSettings(directionMode = now)).directionMode)
+        }
+    }
+
     /** Cheio até o limite do editor, ainda cabe. */
     @Test
     fun theFullestCopyFits() {
