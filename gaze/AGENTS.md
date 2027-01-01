@@ -109,7 +109,7 @@ se vê num arquivo só.
 - **Número de série sintética é sanidade, não evidência:** variante, grade e taxa de falsos só o aparelho decide
   (TK-036/037, TK-064/065).
 - **Piscadas rápidas: o começo do pedido é o último quadro já recebido**, não o `Clock` (bases diferentes). A série se confirma 1 s depois, e por isso
-  pedido e trecho esperam uma série já começada (até 3 s).
+  pedido e trecho esperam uma série já começada (até 3,6 s).
 
 ## Como testar
 `./gradlew :gaze:allTests`, por replay de séries de características (`.ffs` sintético) e `FakeClock`; nunca quadros.
