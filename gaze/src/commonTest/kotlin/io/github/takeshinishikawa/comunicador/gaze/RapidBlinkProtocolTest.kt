@@ -177,6 +177,16 @@ class RapidBlinkProtocolTest {
         assertEquals(1, assertNotNull(lab.run()).parts.getValue(RapidBlinkPart.TV).falses[BlinkRule.THREE])
     }
 
+    /** A mais longa que a regra de 4 aceita: começa no fim do trecho e só se confirma mais de 3 s depois. */
+    @Test
+    fun theSlowestSeriesOfFourAtTheVeryEndIsStillCounted() {
+        val lab = Lab()
+        lab.run { lab.said.lastOrNull() == RapidBlinkPrompt.TV }
+        val from = lab.clock.nowNanos() + (RapidBlinkPrompt.TV.text.length / 19.0 * 1_000 + 49_900).toLong() * MILLI
+        repeat(4) { lab.blinks += from + it * 650 * MILLI }
+        assertEquals(1, assertNotNull(lab.run()).parts.getValue(RapidBlinkPart.TV).falses[BlinkRule.FOUR])
+    }
+
     @Test
     fun onlyASeriesThatStartedAfterTheRequestAnswersIt() {
         // No fim da fala de abertura a pessoa já está piscando; a resposta ao 1º pedido não vem.

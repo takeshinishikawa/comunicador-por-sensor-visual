@@ -168,7 +168,7 @@ pedida/recebida, fps/p50/p95 e ficha do aparelho. Não há CSV nesta versão.
 2. **Teste guiado (3 min):** a voz pede 12 vezes três ou quatro piscadas; depois pede para conversar em voz alta e para olhar a TV.
    Não pisque de propósito nessas duas partes. No fim, fotografe a tela.
 3. **Só se uma regra passou:** **Contagem vendo TV (30 min)**. Assista à TV normalmente, sem piscar de propósito. Dá para encerrar, ver o
-   parcial e continuar depois, sem fechar o Lab nem mudar a posição, o modo ou a resolução.
+   parcial e continuar depois, sem fechar o Lab, recalibrar nem mudar a posição, o modo ou a resolução.
 
 **PASSA** = 5 de 6 pedidos e nenhum falso. **NÃO VALE** = interrompido ou rosto visto em menos de 80% do tempo. Passar no teste de 3
 minutos não prova a meta (até 1 falso por 10 min): só os 30 minutos sem falso provam; de 1 a 3, está na meta, sem prova; 4 ou mais, reprova.

@@ -108,7 +108,8 @@ class RapidBlinkProtocol(
         /** Depois do fim da fala; série já começada ganha [graceMillis]. */
         val responseMillis: Long = 4_000L,
         val partMillis: Long = 50_000L,
-        val graceMillis: Long = 3_000L,
+        /** Cobre a série mais longa aceita: janela de 2 s, último fechamento de 0,4 s, 1 s sem piscar e a folga de um quadro. */
+        val graceMillis: Long = 3_600L,
         val cueSpeechLimitMillis: Long = 5_000L,
         val speechLimitMillis: Long = 15_000L,
         val noFramesMillis: Long = 3_000L,
