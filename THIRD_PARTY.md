@@ -56,6 +56,11 @@ dependências, diretas e transitivas, e com os `.so` do APK (`scripts/check-lice
 | TensorFlow Text | Apache-2.0 | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | glog | BSD-3-Clause | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | Berkeley SoftFloat | BSD-3-Clause | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| PFFFT | LicenseRef-FFTPACKv5 | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| ICU | Unicode-DFS-2016 | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| cpufeatures (Android NDK) | BSD-2-Clause | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| utf (Rob Pike e Ken Thompson) | LicenseRef-Lucent | dentro de com.google.mediapipe:tasks-core:0.10.35 |
+| fdlibm | LicenseRef-Sun | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | libc++, libc++abi e libunwind (LLVM) | Apache-2.0 WITH LLVM-exception | dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | Protocol Buffers | BSD-3-Clause | com.google.protobuf:protobuf-javalite, dentro de com.google.mediapipe:tasks-core:0.10.35 |
 | AndroidX (Compose, CameraX, Media3 e outras) | Apache-2.0 | androidx, libandroidx.graphics.path.so, libdatastore_shared_counter.so, libimage_processing_util_jni.so, libsurface_util_jni.so |
@@ -101,6 +106,13 @@ estão na lista permitida. Outra biblioteca com a mesma licença, estas com outr
 | FFT de Takuya Ooura | `fft2d memory allocation error`, igual ao do código dela | texto próprio (`LicenseRef-Ooura`): "You may use, copy, modify this code for any purpose and without fee. You may distribute this ORIGINAL package." | `readme2d.txt` e `readme.txt`, github.com/petewarden/OouraFFT, `v1.0` (a que o TensorFlow do MediaPipe fixa) |
 | libc++, libc++abi e libunwind (LLVM) | `out/llvm-project/libcxxabi/...`, `libunwind: ...` | Apache-2.0 WITH LLVM-exception | `libcxx/LICENSE.TXT`, github.com/llvm/llvm-project, ramo principal, commit `dea50c82223f174d06a6fd61bae7810783e37ec7` (o MediaPipe não fixa versão; o texto das outras duas só muda o nome da biblioteca) |
 | Boost (funções matemáticas) | trecho do `MathJVM.kt`, no Kotlin (`license/README.md`) | BSL-1.0 | `license/third_party/boost_LICENSE.txt` e `MathJVM.kt`, github.com/JetBrains/kotlin, `v2.5.0` |
+| PFFFT | **provável, não confirmada**: `audio_classifier_graph`, `audio_to_tensor_calculator.cc` | LicenseRef-FFTPACKv5 | `pffft.h`, bitbucket.org/jpommier/pffft, commit `7c3b5a7dc510` |
+| ICU | **provável, não confirmada**: TensorFlow Text, `wordpiece_tokenizer.cc`, pelo cabeçalho `utf8.h` | Unicode-DFS-2016 | `icu4c/LICENSE`, github.com/unicode-org/icu, `release-69-1` |
+| cpufeatures (Android NDK) | **provável, não confirmada**: `mediapipe/util:cpu_util` | BSD-2-Clause | `3rdparty/cpufeatures/cpu-features.c`, github.com/opencv/opencv, `4.13.0`: a cópia que o OpenCV traz. O original, em android.googlesource.com, não abriu |
+| utf (Rob Pike e Ken Thompson) | **provável, não confirmada**: RE2, `util/rune.cc` | LicenseRef-Lucent | `util/rune.cc`, github.com/google/re2, commit `03da4fc0857c285e3a26782f6bc8931c4c950df4` |
+| fdlibm | **provável, não confirmada**: OpenCV, `core/src/softfloat.cpp` | LicenseRef-Sun | `modules/core/src/softfloat.cpp`, github.com/opencv/opencv, `4.13.0` |
+
+As cinco últimas (PFFFT, ICU, cpufeatures, utf e fdlibm): aceitas por ele depois, em 01/01/2027.
 
 O código-fonte da Eigen, que a MPL-2.0 manda indicar, é o do endereço acima, mostrado também na tela.
 
@@ -143,20 +155,6 @@ Procuradas e **fora**, com o motivo:
 - **KleidiAI:** o XNNPACK só a liga com `xnn_enable_arm_i8mm`, que o `.bazelrc` do MediaPipe desliga no Android.
 - **NEON_2_SSE:** só em processador x86. **psimd:** nenhum `BUILD` a traz. **gflags:** no Android entra a versão da glog sem ela.
 - **Cabeçalhos do OpenCL e do Vulkan:** só declarações, sem código que vá para o binário.
-
-### Esperam a decisão do dono
-
-Licença fora da lista permitida e sem resposta ainda: **não estão nos créditos**. Falta resolver antes de publicar o app.
-
-| Biblioteca | Caminho, do `.so` até ela | Licença | Fonte |
-| :--- | :--- | :--- | :--- |
-| PFFFT | `audio_classifier_graph`, `audio_to_tensor_calculator.cc` | FFTPACKv5 (texto próprio, estilo BSD) | `pffft.h`, bitbucket.org/jpommier/pffft, commit `7c3b5a7dc510` |
-| ICU | TensorFlow Text, `wordpiece_tokenizer.cc`, pelo cabeçalho `utf8.h` | licença do Unicode e da ICU (texto próprio, estilo MIT) | `icu4c/LICENSE`, github.com/unicode-org/icu, `release-69-1` |
-| cpufeatures (Android NDK) | `mediapipe/util:cpu_util` | BSD-2-Clause | android.googlesource.com não abriu; lida na cópia que o OpenCV `4.13.0` traz em `3rdparty/cpufeatures` |
-| utf (Rob Pike e Ken Thompson) | RE2, `util/rune.cc` | texto próprio da Lucent, curto | `util/rune.cc`, github.com/google/re2, commit `03da4fc0857c285e3a26782f6bc8931c4c950df4` |
-| fdlibm | OpenCV, `core/src/softfloat.cpp` | texto próprio da Sun, curto | `modules/core/src/softfloat.cpp`, github.com/opencv/opencv, `4.13.0` |
-
-O texto da utf já aparece na tela, na linha do MediaPipe, para uma cópia que ele mesmo traz.
 
 ### Falta conferir
 
