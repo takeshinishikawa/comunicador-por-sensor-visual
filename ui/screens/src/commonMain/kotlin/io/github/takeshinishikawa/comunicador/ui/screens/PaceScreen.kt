@@ -146,7 +146,7 @@ private fun Pinning(pin: ScreenPin, button: Modifier) {
     BarButton(if (pin.pinned) "Soltar o app" else "Fixar o app na tela", { pin.onChange(!pin.pinned) }, button)
     if (pin.pinned) {
         Text(
-            "O celular pode pedir a senha. Se este botão não responder: segure Voltar e Recentes juntos ou, sem botões, deslize de baixo para cima e segure.",
+            "Para usar o telefone, solte o app antes; o celular pode pedir a senha. Se este botão não responder: segure Voltar e Recentes juntos ou, sem botões, deslize de baixo para cima e segure.",
             style = MaterialTheme.typography.bodyLarge,
         )
     }

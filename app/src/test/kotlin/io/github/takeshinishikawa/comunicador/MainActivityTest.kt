@@ -312,7 +312,7 @@ class MainActivityTest {
         assertEquals(true, alone.get().isFinishing)
     }
 
-    /** Antes do Android 11, encerrar-se deixaria a tela em branco: desenha, sem vigia. */
+    /** No Android 8 encerrar-se deixaria a tela em branco, e no 9 e no 10 não há prova: antes do 11, desenha sem vigia. */
     @Test
     fun aloneAndPinnedOnAnOldAndroidItStaysAndDraws() {
         application.guardRestored = false
