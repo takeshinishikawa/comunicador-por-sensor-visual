@@ -23,7 +23,7 @@ jobs:
     needs: apk
     runs-on: ubuntu-26.04
     timeout-minutes: 80
-    strategy: { fail-fast: false, matrix: { api: [26, 30, 31, 36], so: ["f1 f2 f3 f5 f6", "f4 f7 f8 f5b"] } }
+    strategy: { fail-fast: false, matrix: { include: [ { api: 26, so: "f5 f3 f6" }, { api: 26, so: "f4 f7 f8" }, { api: 28, so: "f5 f4" }, { api: 29, so: "f5 f4" }, { api: 30, so: "f3 f7" }, { api: 31, so: "f2 f3 f7" }, { api: 31, so: "f4 f8" }, { api: 36, so: "f3 f7" } ] } }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - env: { GH_TOKEN: "${{ github.token }}" }

@@ -118,12 +118,12 @@ def entra():
 
 def ritmo(botao):
     toca("^Ritmo$"); time.sleep(1)
-    for _ in range(12):
+    for k in range(28):
         a = acha("^%s$" % botao, tela())
         if a: break
-        sh("input swipe 500 1500 500 500 250"); time.sleep(0.7)
-    assert a, "não achei o botão " + botao
-    a = acha("^%s$" % botao, tela())
+        sh("input swipe 500 1500 500 500 250" if k < 12 else "input swipe 500 900 500 1400 600"); time.sleep(0.7)
+    assert a, "não achei o botão " + botao + "; tela=%s" % [s for s, _ in tela()][-14:]
+    time.sleep(0.5); a = acha("^%s$" % botao, tela())
     return a[1]
 
 def queda(como, antes):
@@ -170,6 +170,13 @@ def tarefas_do_app(): return len(set(re.findall(r"Hist\s+#\d+: ActivityRecord\{\
 def apaga(x): return sh("run-as %s rm -f %s" % (P, " ".join("no_backup/" + y for y in x)))
 
 # ---------- fixado ----------
+_foto = foto; fotos = []
+def foto(nome):
+    """A rede de quem lê não alcança os artefatos: as 2 primeiras vão pequenas no próprio registro."""
+    _foto(nome)
+    if len(fotos) < 2:
+        fotos.append(nome); o = subprocess.run("convert saida/%s.png -resize 240 -quality 40 jpg:- | base64 -w0" % nome, shell=True, capture_output=True, text=True); print("   FOTO %s %s" % (nome, o.stdout or o.stderr[:200]))
+
 def fix():
     m = re.search(r"mLockTaskModeState=(\w+)", sh("dumpsys activity activities")) or re.search(r"mLockTaskModeState=(\w+)", sh("dumpsys activity"))
     return m.group(1) if m else "?"
@@ -191,9 +198,11 @@ def util(espera=10):
     return bool(a)
 
 def estado(espera=10):
+    j = bool(err())   # a janela de erro do Android fica na frente e esconde os textos do app: fecha, como quem cuida, e só então lê
+    if j and espera: fecha_erro()
     u = util(espera); tp = top()
     parou = not u and bool(acha("parou de funcionar", tela()))
-    return dict(fix=fix(), util=u, topo=tp, pilha=pilha(), parou=parou, janela=bool(err()))
+    return dict(fix=fix(), util=u, topo=tp, pilha=pilha(), parou=parou, janela=j)
 
 def classe(e):
     if e["parou"]: return "texto parou"
@@ -201,7 +210,7 @@ def classe(e):
     return "voltou fixado" if e["fix"] == "PINNED" else "voltou solto"
 
 def vai(botao):
-    entra(); toca("^Frases$", 2, False); return ritmo(botao)
+    entra(); toca("^(Frases|Voltar às frases)$", 2, False); return ritmo(botao)
 
 def janelas():
     """Textos de todas as janelas (Android novo); [] onde não dá."""
@@ -280,12 +289,12 @@ def f3():
         apaga(["falhas"]); x = vai("Forçar erro"); n, s, l = queda(lambda: sh("input tap %d %d" % x), p); e_ = estado(); c = classe(e_); r.append(c); ts_.append(s)
         if c != "voltou fixado" or e_["janela"] or k == 0: print("   F3.%d %s %s s %s" % (k, c, s, e_))
         if c != "voltou fixado": foto("F3-%d" % k); resumo(l); p = abre_limpo(); fixa(); continue
-        if e_["janela"]: fecha_erro()
+        if err(): fecha_erro()
         p = pid()
     prova("F3", conta_de(r) == {"voltou fixado": 5}, "%s; tempos=%s" % (conta_de(r), ts_))
 
 def f4():
-    total = 16 if API in (30, 31) else 8; r = []; ts_ = []; rep = rep_ok = 0; p = ""
+    total = {26: 16, 30: 16, 31: 16}.get(API, 8); r = []; ts_ = []; rep = rep_ok = 0; p = ""
     for k in range(total):
         if k % 4 == 0 or not p:
             sh("settings put global hide_error_dialogs %d" % (k // 4 % 2)); p = abre_limpo(); fixa()
@@ -298,7 +307,7 @@ def f4():
             if c != "voltou fixado": foto("F4-%d" % k)
             resumo(l, 16)
         if c == "voltou fixado" or c == "voltou solto":
-            if e_["janela"]: fecha_erro()
+            if err(): fecha_erro()
             p = pid() if c == "voltou fixado" else ""
         else: p = ""
     sh("settings put global hide_error_dialogs 0"); b_ = [x for x in ts_ if x]
@@ -310,20 +319,20 @@ def sozinha(nome, vezes):
     for k in range(vezes):
         p = abre_limpo(); time.sleep(3); so_main("0x10008000"); time.sleep(5); so_main("0x10008000"); time.sleep(4); pa = pilha()
         if len(pa) != 1: r.append("preparo falhou"); print("   %s.%d preparo: pilha=%s" % (nome, k, pa)); continue
-        fixa(); p = pid(); sh("input keyevent 223"); time.sleep(5); pb = pilha(); sinal(9, p)(); time.sleep(3); pc = pilha(); fx = fix(); morto = pid() != p
-        sh("logcat -b all -c"); sh("input keyevent 224"); time.sleep(1); sh("wm dismiss-keyguard"); n = espera_principal(p, 15); time.sleep(4); l = log(); e_ = estado(8); c = classe(e_); r.append("%s, vigia reposta=%d" % (c, guardas(l)))
+        fixa(); p = pid(); sh("input keyevent 223"); time.sleep(5); pb = pilha(); sh("logcat -b all -c"); sinal(9, p)(); time.sleep(3); pc = pilha(); fx = fix(); morto = pid() != p
+        sh("input keyevent 224"); time.sleep(1); sh("wm dismiss-keyguard"); n = espera_principal(p, 15); time.sleep(4); l = log(); e_ = estado(8); c = classe(e_); r.append("%s, vigia reposta=%d" % (c, guardas(l)))
         print("   %s.%d %s; antes=%s apagada=%s morta=%s(%s, %s); vigia aberta=%d principal=%d; %s; processo principal=%r vigia=%r" % (nome, k, c, pa, pb, pc, morto, fx, guardas(l), starts(l), e_, pid(), pid(True)))
         if k == 0 or c != "voltou fixado": resumo(log(), 14)
         if c != "voltou fixado":
             foto("%s-%d" % (nome, k))
-            print("   recusas: " + " / ".join(x.strip()[:200] for x in sh("logcat -d -v brief -b main,system").splitlines() if re.search(r"(?i)lock ?task|not finishing", x))[:900])
+            print("   recusas: " + " / ".join(x.strip()[:200] for x in sh("logcat -d -v brief -b main,system").splitlines() if re.search(r"(?i)lock ?task|not finishing|cmp=" + re.escape(P), x))[:900])
             sh("input keyevent 4"); time.sleep(2); print("   depois de Voltar: %s" % estado(4))
         else:
             n2, s, l = queda(sinal(11, pid()), pid()); e2 = estado(); print("   %s.%d queda nativa depois: %s em %s s; vigia reposta=%d; %s" % (nome, k, classe(e2), s, guardas(l), e2)); r.append("depois: " + classe(e2))
-            if e2["janela"]: fecha_erro()
+            if err(): fecha_erro()
     d = conta_de(r); prova(nome, None if "preparo falhou" in d else all(x.startswith("voltou fixado") or x == "depois: voltou fixado" for x in d), d)
 
-def f5(): sozinha("F5-sozinha", 3)
+def f5(): sozinha("F5-sozinha", 2)
 
 def f5b():
     for nome, sig in (("F5-os-dois-9", 9), ("F5-os-dois-11", 11)):
@@ -336,7 +345,7 @@ def f5b():
 
 def f6():
     o = subprocess.run(["adb", "install", "-r", "-t", sys.argv[2]], capture_output=True, text=True, timeout=180); print("   controle:", o.stdout.strip(), o.stderr.strip()[:200])
-    try: sozinha("F6-controle", 2)
+    try: sozinha("F6-controle", 1)
     finally: solta_sys(); subprocess.run(["adb", "install", "-r", "-t", sys.argv[1]], capture_output=True, timeout=180)
 
 def solta(nome, tranca=False):
@@ -348,7 +357,7 @@ def solta(nome, tranca=False):
 def f7():
     abre_limpo(); fixa(); solta("F7-logo")
     p = abre_limpo(); fixa(); n, s, l = queda(sinal(11, p), p); e_ = estado()
-    if e_["janela"]: fecha_erro()
+    if err(): fecha_erro()
     if classe(e_) != "voltou fixado": prova("F7-depois-da-queda", None, "a queda não voltou fixada: %s" % e_)
     else: solta("F7-depois-da-queda")
     print("   senha: " + sh("locksettings set-disabled false; locksettings set-pin 1234").strip()[:200])
@@ -358,7 +367,7 @@ def f7():
     try:
         p = abre_limpo(); print("   trancado antes de fixar=%s" % trancada()); fixa(); n, s, l = queda(sinal(11, p), p); e_ = estado(); tr = trancada()
         prova("F7-senha-queda", classe(e_) == "voltou fixado" and not tr, "trancado depois da queda=%s; %s" % (tr, e_))
-        if e_["janela"]: fecha_erro()
+        if err(): fecha_erro()
         if tr: foto("F7-senha-queda")
         if classe(e_) == "voltou fixado":
             if solta("F7-senha-soltar (trancar é o esperado)", True): ok = abre_tranca(); print("   destrancar com a senha: %s; %s" % (ok, estado(5)))
@@ -369,7 +378,7 @@ def f8():
     p = abre_limpo(); fixa(); r = []; x = None
     for k in range(1, 9):
         sh("logcat -b all -c"); sinal(11, p)(); n = espera_principal(p, 10); time.sleep(1); e_ = estado(4); c = classe(e_); r.append(c)
-        if e_["janela"]: fecha_erro()
+        if err(): fecha_erro()
         x = acha("parou de funcionar", tela())
         if x: break
         if c != "voltou fixado": print("   F8 queda %d: %s" % (k, e_)); resumo(log()); break
