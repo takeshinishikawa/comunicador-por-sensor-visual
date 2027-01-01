@@ -52,8 +52,11 @@ class AppGraph(context: Context) {
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             if (inFront) {
                 // Calado, sem a janela de erro: no Android 8 ela ficaria na frente e o app não voltaria. Quem reabre é a GuardActivity.
-                log.event(EventCode.APP_CRASHED)
-                Process.killProcess(Process.myPid())
+                try {
+                    log.event(EventCode.APP_CRASHED)
+                } finally {
+                    Process.killProcess(Process.myPid())
+                }
             } else {
                 system?.uncaughtException(thread, error)
             }

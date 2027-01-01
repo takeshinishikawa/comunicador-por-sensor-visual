@@ -8,4 +8,7 @@ class ComunicadorApp : Application() {
      * o monta: o processo da [GuardActivity], ou um aberto só para o serviço da campainha, não tem nada disto.
      */
     val graph: AppGraph by lazy { AppGraph(this) }
+
+    /** A [MainActivity] já refez a vigia neste processo. Uma vez só: num Android que sempre a perdesse, as duas se abririam sem fim. */
+    var guardRestored = false
 }

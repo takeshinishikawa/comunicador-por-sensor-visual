@@ -13,22 +13,22 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 | `wiring/DeviceAlerts` | lê o aparelho a cada 2 s, só com o app à frente e fora da thread principal; mostra e fala o que a `DeviceAlertRules` de `:safety` manda, só com o canal livre. Quem precisa da voz corta o aviso, que sai inteiro depois (até 3 tentativas, 20 s entre elas) |
 | `wiring/VoiceChain` | voz do sistema → texto e bipe; refaz o motor que morreu e mantém cada motor na thread dele |
 | `wiring/WordMemory` | dicionário (lido em `Dispatchers.Default`) e aprendizado do teclado; só grava depois de ler (se a leitura falhou, tenta de novo a cada fala), e esquecer ganha de uma leitura em curso |
-| `wiring/DraftMemory` | o texto do teclado ainda não falado, no disco por menos de 12 h: uma leitura, depois uma gravação por vez, só do último. Falado ou vazio, sai do disco; o que a pessoa já escreveu ganha do que o disco trouxer |
+| `wiring/DraftMemory` | o texto do teclado ainda não falado, no disco até ser falado ou apagado; o de 12 h ou mais, contadas da última letra, não volta, e só sai do disco na abertura seguinte. Uma leitura, depois uma gravação por vez, só do último. Falado ou vazio, sai do disco; o que a pessoa já escreveu ganha do que o disco trouxer |
 | `wiring/RestartNotice` | a voz depois de uma falha, só com o canal livre: "O comunicador reiniciou." (até 3 tentativas) ou, no modo seguro, um chamado repetido até alguém tocar na tela |
 | `wiring/VisibleScreens` | app à frente = alguma Activity à frente, em qualquer ordem de `onStart`/`onStop` |
 | `wiring/GazeMeter`, `wiring/Invites` | medição de teste (só agregados em RAM; conta nas frases, no sim ou não e na pausa, não no teclado; vertical a partir do centro calibrado e o que o app usou, igual com a correção do descanso desligada; abertura do olho e `eyeBlink` da calibração e no mais fechado visto, em médias de 1 s, nunca por quadro); convites da abertura e textos da medição |
 | `AppGraph`, `ComunicadorApp` | as peças de verdade, uma vez por processo, montadas só pela `MainActivity`; exceção que ninguém tratou, com a tela à vista: `APP_CRASHED` e encerra calado |
 | `GuardActivity` | o ícone do app: a tela-vigia, em processo próprio e embaixo da principal. O processo do app morreu à vista, por qualquer motivo, e o Android a mostra: ela reabre, com o `ReopenBrake` de `:safety` |
 | `AndroidCamera`, `AndroidVoice` | câmera (`:vision`) e voz do sistema (`:voice`) atrás de `CameraPort` e `VoiceOutput` |
-| `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente |
+| `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente; sozinha na tarefa (o Android encerrou a vigia junto), refaz a vigia embaixo, uma vez por processo, antes de tocar no `AppGraph` |
 
 ## Regras
 - **`wiring/` não usa `android.*`**: o caminho inteiro, da câmera à voz, roda em teste comum. O que é do Android fica fora dela, fino.
-- **A `MainActivity` nunca se encerra** (`finish`): a vigia, embaixo, abriria outra. Voltar do Android manda para trás.
+- **A `MainActivity` nunca se encerra** (`finish`), a não ser para refazer a vigia: ela, embaixo, abriria outra. Voltar do Android manda para trás.
 - **Modo seguro** (3 falhas à vista em 5 min, `FailureHistory` de `:safety`): o `TrackingController` não recebe a permissão, então a câmera nunca é aberta; `SAFE_MODE` ganha de todo outro estado.
-  Sai pelo toque na faixa (`LeaveSafeMode`, que zera a conta) ou abrindo de novo depois de 5 min.
+  Sai pelo toque na faixa (`LeaveSafeMode`, que zera a conta) ou sozinho, só quando a tela é criada de novo com menos de 3 falhas nos últimos 5 min; voltar à frente não basta (o Voltar do Android só manda para trás).
 - "Forçar erro" e "Forçar queda", no fim do Ritmo, só com `BuildConfig.DEBUG`.
-- **Nada do app no processo `:guard`:** nem `graph`, nem disco, câmera ou voz do sistema.
+- **Nada do app no processo `:guard`:** nem `graph`, nem câmera, voz do sistema ou o disco do app; só o arquivo `vigia`, do freio, que o processo principal não abre.
 - **Frases editadas:** a sessão manda; o que o repositório publicar depois do primeiro toque é ignorado. No editor, o Voltar do Android anda um passo.
 - **Toque e campainha não esperam nem dependem de câmera, voz ou disco.** Peça que falha vira estado; exceção solta vira
   `EventCode.APP_ERROR` e as outras seguem.

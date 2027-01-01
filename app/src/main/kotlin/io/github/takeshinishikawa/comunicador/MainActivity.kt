@@ -59,11 +59,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (restoreGuard(savedInstanceState)) return
         if (savedInstanceState == null) graph.app.onReopened()
         enableEdgeToEdge()
         // Quem usa o olhar não toca na tela: sem isto ela apagaria no meio de uma frase.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent { Screen() }
+    }
+
+    /**
+     * Numa falha nativa, o Android 8 e o 11 às vezes encerram a vigia junto, e esta tela volta sozinha: a falha seguinte fecharia o app.
+     * Encerrada no `onCreate`, ela não desenha, não chega ao `onStart` e não toca no [AppGraph]: para ele, só a próxima existe.
+     *
+     * @return se esta tela deu a vez à vigia.
+     */
+    private fun restoreGuard(savedInstanceState: Bundle?): Boolean {
+        val app = application as ComunicadorApp
+        if (!isTaskRoot || app.guardRestored) return false
+        app.guardRestored = true
+        // Sem estado, quem a abriu foi a vigia, que já contou; com estado, foi o Android, e a queda ainda não está na conta.
+        startActivity(GuardActivity.restore(this, counted = savedInstanceState == null))
+        finish()
+        return true
     }
 
     override fun onStart() {

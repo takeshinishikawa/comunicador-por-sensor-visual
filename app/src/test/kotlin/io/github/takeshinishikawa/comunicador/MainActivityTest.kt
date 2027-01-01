@@ -1,7 +1,9 @@
 package io.github.takeshinishikawa.comunicador
 
 import android.Manifest
+import android.content.Intent
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.Looper
 import android.os.Process
 import android.view.WindowManager
@@ -39,8 +41,10 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowProcess
+import java.io.File
 import java.time.Duration
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -58,6 +62,15 @@ import kotlin.test.assertTrue
 class MainActivityTest {
     private val application = RuntimeEnvironment.getApplication() as ComunicadorApp
     private val state get() = application.graph.app.state.value
+
+    /**
+     * Estes testes abrem a [MainActivity] sozinha na tarefa. Começam como o processo que já refez a vigia, quando ela abre normal; a
+     * reposição tem testes próprios, que soltam esta marca.
+     */
+    @BeforeTest
+    fun guardAlreadyRestored() {
+        application.guardRestored = true
+    }
 
     /** O arquivo do DataStore é um por processo de teste: uma campainha deixada tocando voltaria no teste seguinte. */
     @AfterTest
@@ -241,6 +254,64 @@ class MainActivityTest {
             passUntil("calada") { !second.state.value.bell.isActive }
             second.onVisible(false)
         }
+    }
+
+    /**
+     * A queda levou a vigia junto, e o Android trouxe só a principal: ela põe a vigia embaixo sem desenhar nem mexer na marca das
+     * falhas, e a tela seguinte conta a queda uma vez só.
+     */
+    @Test
+    fun aloneInTheTaskItPutsTheGuardBackBeforeAnythingElse() {
+        application.guardRestored = false
+        openFailureHistory(application).onScreen(false)
+        repeat(2) { openFailureHistory(application) } // a próxima abertura é a 2ª falha; contada duas vezes, seria modo seguro
+        val mark = File(application.noBackupFilesDir, "falhas")
+        val before = mark.readText()
+
+        val alone = Robolectric.buildActivity(MainActivity::class.java).create(Bundle())
+        val intent = assertNotNull(shadowOf(alone.get()).nextStartedActivity)
+        assertEquals(GuardActivity::class.java.name, intent.component?.className)
+        val newTask = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        assertEquals(newTask, intent.flags and newTask)
+        assertEquals(true, alone.get().isFinishing)
+        assertEquals(before, mark.readText())
+
+        val guard = Robolectric.buildActivity(GuardActivity::class.java, intent).create().start().resume()
+        assertEquals(MainActivity::class.java.name, shadowOf(guard.get()).nextStartedActivity?.component?.className)
+        val back = Robolectric.buildActivity(MainActivity::class.java).create().start()
+        alone.destroy()
+        assertEquals(false, back.get().isFinishing, "ainda sozinha: não refaz outra vez, para não virar ciclo")
+        assertEquals(null, shadowOf(back.get()).nextStartedActivity)
+        assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze, "à frente, e fora do modo seguro")
+        assertEquals(2, mark.readText().split(',').size, "as duas falhas, uma vez cada")
+        back.stop()
+    }
+
+    /** O mesmo com o processo ainda vivo e a campainha tocando: as peças seguem as mesmas, e ela não para. */
+    @Test
+    fun puttingTheGuardBackDoesNotStopARingingBell() {
+        val graph = application.graph
+        val first = Robolectric.buildActivity(MainActivity::class.java).create().start()
+        graph.app.act(UiAction.RingBell)
+        fun settle() = repeat(20) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        }
+        settle()
+        assertEquals(true, state.bell.isActive)
+        val startedAt = state.bell.startedAtEpochMillis
+        first.stop()
+
+        application.guardRestored = false
+        val alone = Robolectric.buildActivity(MainActivity::class.java).create(Bundle())
+        assertEquals(true, alone.get().isFinishing)
+        val back = Robolectric.buildActivity(MainActivity::class.java).create().start()
+        alone.destroy()
+        settle()
+        assertSame(graph, application.graph)
+        assertEquals(true to startedAt, state.bell.isActive to state.bell.startedAtEpochMillis)
+        assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
+        back.stop()
     }
 
     /** A chamada de horas atrás já passou do teto: abrir o app não assusta ninguém. */

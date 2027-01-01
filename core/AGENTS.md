@@ -20,7 +20,7 @@ Tipos imutáveis do domínio e **contratos (portas)** que os outros módulos imp
 - `core.ui` (dados, sem Compose): `AppUiState` (o que as telas mostram), `PositionUi` (olhar travado por posição; sai de `:app`, à parte do estado), `UiAction` (o que o toque pede), `AppEffect` (o que `:app` executa).
   Caminho: olhar, toque e tempo → `:interaction` → `AppUiState` + `AppEffect`.
 - `core.port`: `PhraseRepository`, `SettingsRepository`, `CalibrationRepository`, `BellPort`, `BellSessionStore`. Leitura que falha
-  devolve o padrão; nada disso lança para a tela. `PhraseRepository.storage` diz se as frases já foram lidas e guardadas: sem ler, não se edita. `LearnedWordsRepository`, idem, mas `load` devolve `null` se não deu para ler agora: aí não se grava por cima. `DraftRepository`: o texto ainda não falado; dado pessoal, apagado quando falado ou velho.
+  devolve o padrão; nada disso lança para a tela. `PhraseRepository.storage` diz se as frases já foram lidas e guardadas: sem ler, não se edita. `LearnedWordsRepository`, idem, mas `load` devolve `null` se não deu para ler agora: aí não se grava por cima. `DraftRepository`: o texto ainda não falado; dado pessoal, apagado quando falado ou, se velho, na abertura seguinte do app.
 - `core.port.Keyboard` (`KeyStep`, `KeyCommand`): o teclado visto por `:interaction`, imutável; quem implementa é `:communication`.
 
 ## Fixtures de teste

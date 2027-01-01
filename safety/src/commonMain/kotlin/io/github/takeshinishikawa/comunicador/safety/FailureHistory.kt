@@ -1,6 +1,6 @@
 package io.github.takeshinishikawa.comunicador.safety
 
-/** Um texto pequeno, lido e gravado na hora, na thread de quem chama. Pode lançar: quem trata é a [FailureHistory]. */
+/** Um texto pequeno, lido e gravado na hora, na thread de quem chama. Pode lançar: quem trata é a [FailureHistory] e o [ReopenBrake]. */
 interface FailureFile {
     /** `null` = nunca gravado. */
     fun read(): String?
@@ -57,13 +57,6 @@ class FailureHistory(private val file: FailureFile, private val wallClockMillis:
         quietly { file.write(encode(marked, failures)) }
     }
 
-    private fun <T> quietly(block: () -> T): T? =
-        try {
-            block()
-        } catch (e: Exception) {
-            null
-        }
-
     companion object {
         const val REPEATED: Int = 3
         const val WINDOW_MILLIS: Long = 5 * 60_000L
@@ -79,3 +72,10 @@ class FailureHistory(private val file: FailureFile, private val wallClockMillis:
         }
     }
 }
+
+internal fun <T> quietly(block: () -> T): T? =
+    try {
+        block()
+    } catch (e: Exception) {
+        null
+    }

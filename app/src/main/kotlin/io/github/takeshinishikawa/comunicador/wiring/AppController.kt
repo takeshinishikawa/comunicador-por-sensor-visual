@@ -258,7 +258,7 @@ class AppController(
 
     /**
      * Aberto de novo, e não só de volta à frente ou refeito num giro: a correção do descanso volta ao padrão, e o aviso dispensado, à
-     * tela. Do modo seguro, sai se as falhas já são antigas.
+     * tela. Do modo seguro, sai sozinho só aqui, se as falhas já são antigas.
      */
     fun onReopened() {
         setRestCorrection(REST_CORRECTION)
