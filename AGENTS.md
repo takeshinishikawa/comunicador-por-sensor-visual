@@ -56,7 +56,7 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 ## 3. Licenças
 - App: MIT. Ao entrar o 1º arquivo com outra licença, acrescentar ao `LICENSE` a nota "exceto arquivos marcados com outra licença". Arquivo copiado de projeto Apache-2.0 (ex.: Project Gameface)
   mantém o cabeçalho original + linha "modificado por", e entra em `THIRD_PARTY.md` e `NOTICE`.
-- Toda dependência nova: registrar em `THIRD_PARTY.md` (nome, versão, licença, uso).
+- Toda dependência nova: registrar em `THIRD_PARTY.md` (nome, versão, licença, uso) e, se entra no `:app`, nos créditos (`app/AGENTS.md`).
 - **Proibido em qualquer binário (APK, IPA, Windows):** espeak-ng; `piper1-gpl`; piper-phonemize com espeak; qualquer
   GPL/AGPL; modelos de olhar treinados em GazeCapture ou Gaze360 (ou outro modelo só para pesquisa/não comercial);
   SDKs de análise, anúncio ou rede. espeak-ng só como oráculo fora do repositório.
@@ -77,7 +77,7 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 ./gradlew :lab:f0:assembleDebug     # APK do laboratório (precisa do Android SDK e de python3 ≥ 3.12 com venv: gera as vozes int8)
 scripts/test/check-permissions-test.sh   # teste do próprio script (fixtures)
 scripts/check-face-points           # pontos do rosto só em vision/ e lab/f0/ (§1); teste: scripts/test/check-face-points-test.sh
-scripts/check-licenses              # licença (POM) de tudo que vai para o binário + nomes proibidos no APK (precisa do SDK e do APK gerado)
+scripts/check-licenses              # licença (POM) de tudo que vai para o binário + nomes proibidos no APK + créditos do `:app` (precisa do SDK e do APK gerado)
 scripts/test/build-rules-test.sh    # prova que as regras entre módulos e de licença reprovam (violações plantadas; `modulos` roda sem SDK)
 scripts/check-permissions           # manifesto mesclado x lista permitida (debug e release; precisa do SDK)
 ./gradlew :tools:replay:run --args="serie.ffs"   # replay de .ffs pelos componentes de :gaze (ferramenta JVM)

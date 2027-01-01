@@ -168,12 +168,37 @@ EOF
   reject "licença permitida herdada do POM pai passa" "teste:limpa-pelo-pai"
   reject "licença dupla com uma opção permitida passa" "teste:limpa-dupla"
 
+  # A tela de créditos do :app contra as dependências de verdade: a lista do repositório passou em scripts/check-licenses; esta
+  # cópia tem uma violação de cada.
+  local credits="$TMP/componentes.txt"
+  sed -e '/^JSpecify /d' -e '/^Okio /s/Apache-2.0/MIT/' -e '/^ruy /s/Apache-2.0/MPL-2.0/' \
+    -e '/^MediaPipe |/s/tasks-vision:0.10.35/tasks-vision:0.10.34/' "$ROOT/app/src/main/assets/creditos/componentes.txt" > "$credits"
+  echo "Fantasma | MIT | MIT-comunicador.txt | ninguém | nada | maven:teste.fantasma" >> "$credits"
+  run --no-configuration-cache "-Pcreditos=$credits" :app:checkLicenses
+  expect "dependência do app sem crédito" "org.jspecify:jspecify:1.0.0: sem linha nos créditos (componentes.txt)"
+  expect "crédito com outra licença" "com.squareup.okio:okio:3.17.0: nos créditos (com.squareup.okio) a licença é MIT, e no POM é Apache-2.0"
+  expect "crédito de componente que saiu" "créditos, Fantasma: 'teste.fantasma' não casa com nenhuma dependência"
+  expect "versão nova do MediaPipe pede novo inventário" "com.google.mediapipe:tasks-vision:0.10.35: sem linha nos créditos"
+  expect "código dentro do MediaPipe com licença fora da lista" "créditos, ruy: licença fora da lista permitida: MPL-2.0"
+  reject "grupo cobre o subgrupo, e o trecho mais longo ganha" "androidx.datastore:datastore-preferences-external-protobuf"
+
   mkdir -p "$TMP/apk/lib/arm64-v8a"; touch "$TMP/apk/classes.dex" "$TMP/apk/lib/arm64-v8a/libonnxruntime.so"
   (cd "$TMP/apk" && zip -qr ../limpo.apk . && touch lib/arm64-v8a/libespeak-ng.so && zip -qr ../sujo.apk .)
   out="$("$ROOT/scripts/check-licenses" --apk "$TMP/sujo.apk" 2>&1)"; code=$?
   expect "espeak-ng dentro do APK" "sujo.apk contém lib/arm64-v8a/libespeak-ng.so: componente proibido"
   out="$("$ROOT/scripts/check-licenses" --apk "$TMP/limpo.apk" 2>&1)"; code=$?
   pass "APK sem nome proibido passa"
+
+  echo "Motor | MIT | x.txt | alguém | nada | maven:a.b so:libonnxruntime.so arquivo:classes.dex" > "$credits"
+  credits() { out="$("$ROOT/scripts/check-licenses" --creditos "$1" "$credits" 2>&1)"; code=$?; }
+  credits "$TMP/limpo.apk"
+  pass "APK com todo .so nos créditos passa"
+  credits "$TMP/sujo.apk"
+  expect ".so sem crédito" "sujo.apk contém libespeak-ng.so, sem linha nos créditos"
+  sed -i 's/classes.dex/assets\/modelo.task so:libsumiu.so/' "$credits"
+  credits "$TMP/limpo.apk"
+  expect "crédito de .so que não está no APK" "os créditos citam libsumiu.so, que não está em limpo.apk"
+  expect "crédito de arquivo que não está no APK" "os créditos citam assets/modelo.task, que não está em limpo.apk"
 
   # O modo completo, que é o que a CI usa: script real numa raiz temporária, com um gradlew falso que só imita o resultado.
   local root="$TMP/raiz" apks="$TMP/raiz/lab/f0/build/outputs/apk/debug"
@@ -192,6 +217,13 @@ EOF
   pass "modo completo com licenças e APK limpos passa"
   full 1
   expect "modo completo com licença reprovada e APK limpo" "checkLicenses falso saiu com 1"
+  local app="$root/app/build/outputs/apk/debug"
+  mkdir -p "$app" "$root/app/src/main/assets/creditos"
+  cp "$TMP/limpo.apk" "$app/app.apk"
+  echo "Motor | MIT | x.txt | alguém | nada | maven:a.b" > "$root/app/src/main/assets/creditos/componentes.txt"
+  full 0
+  expect "modo completo com .so do app sem crédito" "app.apk contém libonnxruntime.so, sem linha nos créditos"
+  rm -r "$app"
   cp "$TMP/sujo.apk" "$apks/a-sujo.apk"
   full 0
   expect "modo completo com licenças limpas e um APK sujo antes de um limpo" "a-sujo.apk contém lib/arm64-v8a/libespeak-ng.so"
