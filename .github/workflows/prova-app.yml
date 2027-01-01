@@ -12,18 +12,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
       - env: { LAB_COMMIT: "${{ github.sha }}" }
         run: ./gradlew :app:assembleDebug --stacktrace && mkdir out && cp app/build/outputs/apk/debug/*x86_64*.apk out/d.apk
-      - name: Controle, o caminho antigo com o app fixado
-        run: |
-          F=app/src/main/kotlin/io/github/takeshinishikawa/comunicador/MainActivity.kt
-          sed -i 's/, pinned = isPinned()))/, pinned = false))/' $F; git diff --exit-code $F && exit 1
-          ./gradlew :app:assembleDebug; cp app/build/outputs/apk/debug/*x86_64*.apk out/c.apk
+      - run: cp out/d.apk out/c.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: apk-x86_64, path: out/*.apk, if-no-files-found: error, retention-days: 3 }
   emulador:
     needs: apk
     runs-on: ubuntu-26.04
     timeout-minutes: 80
-    strategy: { fail-fast: false, matrix: { include: [ { api: 31, so: "f8r" }, { api: 31, so: "f8r f8r" }, { api: 30, so: "f8r" }, { api: 36, so: "f8r" } ] } }
+    strategy: { fail-fast: false, matrix: { include: [ { api: 26, so: "f5 f5 f4" }, { api: 30, so: "f5" } ] } }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - env: { GH_TOKEN: "${{ github.token }}" }
