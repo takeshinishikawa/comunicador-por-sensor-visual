@@ -212,6 +212,22 @@ class MainActivityTest {
         }
     }
 
+    /** As frases saem pelo canal de mídia: em zero, a pessoa fala e ninguém ouve. O toque não mexe no alarme, que tem som. */
+    @Test
+    fun aMutedVoiceIsShownAndATouchTurnsItOnWithoutTouchingTheAlarm() {
+        val audio = application.getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        runAndroidComposeUiTest<MainActivity> {
+            val alerts = application.graph.app.alerts
+            passUntil("aviso de voz sem som") { alerts.shown.value != null }
+            onNodeWithText("Voz sem som", substring = true).assertIsDisplayed().performClick()
+            passUntil("aviso fora da tela") { alerts.shown.value == null }
+            assertTrue(audio.getStreamVolume(AudioManager.STREAM_MUSIC) > 0)
+            assertEquals(1, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+        }
+    }
+
     /** O interruptor do teste sobrevive a um giro e volta ao padrão numa abertura nova, mesmo com o processo ainda vivo. */
     @Test
     fun theRestCorrectionComesBackOnAFreshOpeningOnly() {
