@@ -170,6 +170,10 @@ class MainActivityTest {
         onNodeWithContentDescription("Tocar a campainha").performClick()
         passUntil("campainha tocando") { state.bell.isActive }
         onNodeWithText("Voltar à lista").performClick()
+        onNodeWithText("Eigen").performScrollTo().performClick()
+        onNodeWithText("gitlab.com/libeigen/eigen", substring = true).assertIsDisplayed() // a MPL-2.0 manda dizer onde está o código
+        onNodeWithText("Mozilla Public License Version 2.0", substring = true).assertExists()
+        onNodeWithText("Voltar à lista").performClick()
         onNodeWithText("Voltar ao Ritmo").performClick()
         onNodeWithText("Editar frases").assertIsDisplayed()
     }

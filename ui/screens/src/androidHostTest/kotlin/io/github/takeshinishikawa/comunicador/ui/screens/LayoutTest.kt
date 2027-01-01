@@ -424,15 +424,16 @@ class LayoutTest : UiHostTest() {
     ) { readingProblems(scrolls = true) }
 
     /**
-     * A lista e o texto de uma licença, com a campainha à vista. Na fonte 2×, só em pé: deitado, um componente é mais alto que a área que rola. O
-     * endereço do projeto não tem espaço onde quebrar, e na 2× ele quebra.
+     * A lista e o texto de uma licença, com a campainha à vista. Na fonte 2×, só em pé: deitado, um componente é mais alto que a área que rola. Um
+     * endereço não tem espaço onde quebrar, e na 2× ele quebra.
      */
     @Test
     fun theCreditsAndALicenseAreWholeWhenScrolled() = runComposeUiTest {
         val text = "Licença de exemplo, com várias linhas de texto para rolar.\n\n".repeat(40).trim()
         val credits = listOf(
             Credit("AndroidX (Compose, CameraX, Media3 e outras)", "Apache-2.0", "Copyright 2019 The Android Open Source Project", "Telas, câmera e ligação com o Android.", text),
-            Credit("Okio", "Apache-2.0", "Copyright (C) 2019 Square, Inc.", "Leitura e escrita de arquivos.", text),
+            Credit("libc++, libc++abi e libunwind (LLVM)", "Apache-2.0 WITH LLVM-exception", "Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT", "Peças básicas da linguagem C++.", text),
+            Credit("Eigen", "MPL-2.0", "Copyright (C) 2008 Gael Guennebaud", "Contas com matrizes. O código-fonte é livre e está em gitlab.com/libeigen/eigen", text),
         )
         var phone by mutableStateOf(PORTRAIT)
         var scale by mutableStateOf(1f)
@@ -445,11 +446,11 @@ class LayoutTest : UiHostTest() {
             scale = fontScale
             waitForIdle()
             fun check(what: String) {
-                problems += readingProblems(scrolls = true).filterNot { fontScale == 2f && "palavra partida" in it && "github.com" in it }.map { "$what, $size, $fontScale×: $it" }
+                problems += readingProblems(scrolls = true).filterNot { fontScale == 2f && "palavra partida" in it && ("github.com" in it || "gitlab.com" in it) }.map { "$what, $size, $fontScale×: $it" }
                 onNodeWithText("Campainha").assertIsDisplayed()
             }
             check("lista")
-            onNodeWithText("Okio").performScrollTo().performClick()
+            onNodeWithText("Eigen").performScrollTo().performClick()
             check("licença")
             onNodeWithText("Voltar à lista").performClick()
         }
