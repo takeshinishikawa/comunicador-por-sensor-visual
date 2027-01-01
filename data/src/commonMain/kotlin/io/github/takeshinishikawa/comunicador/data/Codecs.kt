@@ -21,6 +21,7 @@ internal object SettingsCodec {
         "accessMode=${s.accessMode.name}",
         "yesNo=${s.yesNo.name}",
         "speechRate=${s.speechRate}",
+        "speechPitch=${s.speechPitch}",
         "bellHoldMillis=${s.bellHoldMillis}",
         "bellCapMinutes=${s.bellCapMinutes}",
     ).joinToString(";", postfix = END)
@@ -37,6 +38,7 @@ internal object SettingsCodec {
             accessMode = fields.enumOr("accessMode", default.accessMode),
             yesNo = fields.enumOr("yesNo", default.yesNo),
             speechRate = fields["speechRate"]?.toFloatOrNull()?.takeIf { it in AppSettings.SPEECH_RATE } ?: default.speechRate,
+            speechPitch = fields["speechPitch"]?.toFloatOrNull()?.takeIf { it in AppSettings.SPEECH_PITCH } ?: default.speechPitch,
             bellHoldMillis = fields["bellHoldMillis"]?.toLongOrNull()?.takeIf { it in AppSettings.BELL_HOLD_MILLIS }
                 ?: default.bellHoldMillis,
             bellCapMinutes = fields["bellCapMinutes"]?.toIntOrNull()?.takeIf { it in AppSettings.BELL_CAP_MINUTES }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Um motor de voz do sistema. Qualquer chamada, inclusive parar, pode prender a thread: só [VoiceChain] o usa. */
 interface SystemVoice : SpeechEngine {
     var speechRate: Float
+    var speechPitch: Float
 
     /** Há voz utilizável. Vale para quando o motor começou: não percebe se ele morrer depois. */
     suspend fun awaitReady(): Boolean
@@ -62,6 +63,7 @@ class VoiceChain(
     private var waitMillis = 0L
     private var lastTryAt = 0L
     private var rate = 1f
+    private var pitch = 1f
     private val speech = SpeechOrchestrator(listOf(Current(), lastResort), clock, log)
 
     /** Prepara a voz e, se ela não serve, procura de novo já: a pessoa pode ter acabado de instalar uma. Chame ao abrir. */
@@ -74,7 +76,7 @@ class VoiceChain(
     }
 
     /** `true` = a voz do sistema falou até o fim. */
-    suspend fun say(text: String, rate: Float): Boolean = withContext(lane) {
+    suspend fun say(text: String, rate: Float, pitch: Float): Boolean = withContext(lane) {
         fresh?.let {
             current?.close()
             current = it
@@ -82,6 +84,7 @@ class VoiceChain(
         }
         if (current == null) current = Engine()
         this@VoiceChain.rate = rate
+        this@VoiceChain.pitch = pitch
         val spoke = speech.speakDetailed(text).spokenBy == EngineKind.SYSTEM_TTS
         broken = !spoke
         if (spoke) {
@@ -140,10 +143,13 @@ class VoiceChain(
         }
 
         suspend fun speak(text: String, onFirstAudio: () -> Unit): SpeechResult {
-            val rateNow = rate // o ajuste de quem pediu esta fala
+            // O ajuste de quem pediu esta fala.
+            val rateNow = rate
+            val pitchNow = pitch
             val speaking = scope.async(worker) {
                 val voice = voice.await() ?: return@async SpeechResult.Failed(EventCode.SPEECH_FAILED)
                 voice.speechRate = rateNow
+                voice.speechPitch = pitchNow
                 voice.speak(text, onFirstAudio)
             }
             try {

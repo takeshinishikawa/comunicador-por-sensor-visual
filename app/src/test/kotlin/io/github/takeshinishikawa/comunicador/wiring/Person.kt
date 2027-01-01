@@ -144,7 +144,7 @@ class FakeCamera(private val clock: Clock) : CameraPort {
 
 /** Voz de mentira: guarda o que falou e quando. */
 class FakeVoice(private val clock: Clock) : VoiceOutput {
-    class Said(val text: String, val rate: Float, val fromMillis: Long, var toMillis: Long? = null)
+    class Said(val text: String, val rate: Float, val pitch: Float, val fromMillis: Long, var toMillis: Long? = null)
 
     val said = mutableListOf<Said>()
     val beeps = mutableListOf<Beep>()
@@ -163,9 +163,9 @@ class FakeVoice(private val clock: Clock) : VoiceOutput {
     /** O que a pessoa falou, sem a orientação, que sai mais rápida. */
     val phrases get() = said.filter { it.rate == 1f }.map { it.text }
 
-    override suspend fun say(text: String, rate: Float): Boolean {
+    override suspend fun say(text: String, rate: Float, pitch: Float): Boolean {
         failure?.let { throw it() }
-        val entry = Said(text, rate, clock.nowNanos() / 1_000_000L)
+        val entry = Said(text, rate, pitch, clock.nowNanos() / 1_000_000L)
         said += entry
         try {
             if (hangs) awaitCancellation()

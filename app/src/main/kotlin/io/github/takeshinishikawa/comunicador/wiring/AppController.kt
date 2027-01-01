@@ -116,7 +116,7 @@ class AppController(
     /** O olhar está parado porque o celular saiu do lugar, ou até conferir o centro; `null` = não está. */
     val position: StateFlow<PositionUi?> = shownPosition.asStateFlow()
 
-    private val desk = VoiceDesk(voice, scope, log) { session.state.settings.speechRate }
+    private val desk = VoiceDesk(voice, scope, log) { session.state.settings }
     private val guide = CalibrationGuide(GuideOutput(), CalibrationGuide.Config(variant = AppDirectionReading.VARIANT))
     private val guard = PositionGuard(GuardOutput())
 
@@ -172,6 +172,7 @@ class AppController(
                 if (now.isActive) {
                     alerts.hush()
                     restart.hush()
+                    desk.stopSample()
                 }
                 feed { onBell(now) }
             }
@@ -188,9 +189,18 @@ class AppController(
         if (action is UiAction.UpdateSettings) settingsTouched = true
         if (action == UiAction.LeaveSafeMode) leaveSafeMode()
         guarded { guard.touched(clock.nowNanos()) }
+        val before = session.state.settings
         val done = feed { onAction(action, clock.nowNanos()) } != null
         if (!done && action == UiAction.RingBell) bell.ring()
         if (!done && action == UiAction.SilenceBell) bell.silence()
+        if (action is UiAction.UpdateSettings) sampleIfVoiceChanged(before)
+    }
+
+    /** Quem muda a voz a ouve na hora, sem tirar a vez de ninguém. */
+    private fun sampleIfVoiceChanged(before: AppSettings) {
+        val now = session.state.settings
+        val changed = now.speechRate != before.speechRate || now.speechPitch != before.speechPitch
+        if (changed && voiceIsFree()) desk.sample(VOICE_SAMPLE)
     }
 
     /** Alguém tocou na tela, em qualquer lugar. */
@@ -488,7 +498,7 @@ class AppController(
         guard.guidanceSpeaking = weakVoice?.isActive == true
     }
 
-    /** Para um aviso do aparelho, que nunca corta ninguém. No meio de um acerto da trava ele tiraria a pessoa do ponto que ela olha. */
+    /** Para um aviso do aparelho ou um exemplo da voz, que nunca cortam ninguém. No meio de um acerto da trava ele tiraria a pessoa do ponto que ela olha. */
     private fun voiceIsFree(): Boolean {
         val look = guard.scene?.look
         val adjusting = look != null && (guard.locked || look == Direction.UP)
@@ -622,6 +632,9 @@ class AppController(
         const val NANOS_PER_MILLI = 1_000_000L
         const val TICK_MILLIS = 200L
         const val MEASURE_TICKS = 5
+
+        /** Ninguém confunde com um pedido da pessoa. */
+        const val VOICE_SAMPLE = "Esta é a voz do comunicador."
         const val LOAD_LIMIT_MILLIS = 3_000L
         val LOAD_WAITS_MILLIS = longArrayOf(0L, 3_000L, 10_000L, 30_000L)
         const val ROTATION_SETTLE_MILLIS = 500L

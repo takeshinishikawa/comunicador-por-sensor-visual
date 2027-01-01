@@ -42,7 +42,7 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
   aplicada; `awaitStatus()` → `SystemVoiceStatus` (pacote do motor, motores instalados, escolha, aplicada) para a tela.
   1ª amostra = `onStart` do utterance (aproximação). `synthesizeToFile` para o teste de ouvintes. `close()` no fim.
   `speechRate` (0,5–2,5; padrão 1): `setSpeechRate` antes de cada `speak` (a guia do teste guiado usa ~1,3);
-  `synthesizeToFile` fala sempre em 1.
+  `speechPitch` (0,5–2; padrão 1), idem com `setPitch`. `synthesizeToFile` fala sempre em 1, nos dois.
 - `OnnxPiperEngine.load(context, threads, log, voice = EmbeddedVoices.DEFAULT)` (**motor A**, TK-049): voz Piper medium
   pt_BR (`voice`; `engine.voice` diz qual) no ONNX Runtime 1.28.0 (CPU,
   `threads` intra-op, sem espera ativa). Lê o `.onnx.json` dos assets e cria a sessão **uma vez** direto do APK: o

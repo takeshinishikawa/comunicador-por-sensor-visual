@@ -19,7 +19,7 @@ enum class Beep {
 /** Voz e sons do aparelho. Pode lançar: quem trata é o [VoiceDesk]. Cancelar uma chamada para o som dela. */
 interface VoiceOutput {
     /** Fala e volta no fim; `false` = nenhuma voz falou. Uma fala por vez. */
-    suspend fun say(text: String, rate: Float): Boolean
+    suspend fun say(text: String, rate: Float, pitch: Float): Boolean
 
     /** Som curto que chama quem cuida. */
     suspend fun attention()
@@ -37,26 +37,29 @@ interface VoiceOutput {
  *
  * Toda fala começa depois de a chamada voltar ([scope] despacha), e o aviso de fim não vem se ela foi trocada ou parada.
  *
- * @param rate velocidade das frases; a orientação sai [GUIDE_SPEEDUP] vezes mais rápida e segue o mesmo ajuste de ritmo.
+ * @param settings velocidade e tom das frases. A orientação sai [GUIDE_SPEEDUP] vezes mais rápida e acompanha a voz mais devagar, mas nunca
+ *   passa disso nem muda de tom: quem cuida pode estar longe.
  */
 class VoiceDesk(
     private val output: VoiceOutput,
     private val scope: CoroutineScope,
     private val log: SafeLog,
-    private val rate: () -> Float,
+    private val settings: () -> AppSettings,
 ) {
     private var phrase: Job? = null
     private var guide: Job? = null
+    private var sample: Job? = null
 
     val isSpeakingPhrase: Boolean get() = phrase?.isActive == true
     val isGuiding: Boolean get() = guide?.isActive == true
 
     fun phrase(text: String, attention: Boolean, onEnd: (heard: Boolean) -> Unit) {
         stopGuide()
+        stopSample()
         stopPhrase()
         phrase = scope.launch {
             if (attention) safely { output.attention() }
-            onEnd(safely { output.say(text, rate()) } ?: false)
+            onEnd(sayLikeThePerson(text))
         }
     }
 
@@ -66,12 +69,26 @@ class VoiceDesk(
      */
     fun guide(text: String, attention: Boolean = false, onAlarm: Boolean = false, onEnd: (heard: Boolean) -> Unit = {}): Job {
         stopGuide()
+        stopSample()
         val before = phrase
         return scope.launch {
             before?.join()
             if (attention) safely { if (onAlarm) output.attentionOnAlarm() else output.attention() }
-            onEnd(safely { output.say(text, (rate() * GUIDE_SPEEDUP).coerceIn(AppSettings.SPEECH_RATE)) } ?: false)
+            onEnd(safely { output.say(text, minOf(settings().speechRate, 1f) * GUIDE_SPEEDUP, pitch = 1f) } ?: false)
         }.also { guide = it }
+    }
+
+    /**
+     * Um exemplo da voz das frases, para quem a ajusta. Troca o anterior, e qualquer outra fala o corta: não conta em [isGuiding]. Só chame
+     * com o canal livre.
+     */
+    fun sample(text: String) {
+        stopSample()
+        val before = phrase
+        sample = scope.launch {
+            before?.join()
+            sayLikeThePerson(text)
+        }
     }
 
     /** Sai em outro canal: não corta fala nem é cortado por ela. Cancelar o cala. */
@@ -93,6 +110,13 @@ class VoiceDesk(
     fun stopGuide() {
         guide?.cancel()
     }
+
+    fun stopSample() {
+        sample?.cancel()
+    }
+
+    private suspend fun sayLikeThePerson(text: String): Boolean =
+        settings().let { now -> safely { output.say(text, now.speechRate, now.speechPitch) } } ?: false
 
     private suspend fun <T : Any> safely(block: suspend () -> T): T? =
         try {

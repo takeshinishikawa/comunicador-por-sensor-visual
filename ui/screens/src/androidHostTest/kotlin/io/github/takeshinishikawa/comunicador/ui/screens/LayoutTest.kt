@@ -388,6 +388,7 @@ class LayoutTest : UiHostTest() {
     fun paceAndCalibrationResultAreWholeWhenScrolled() = forEachCase(
         mapOf(
             "ritmo" to AppUiState(AppScreen.PACE, gaze = available),
+            "ritmo com a voz no mínimo" to AppUiState(AppScreen.PACE, gaze = available, settings = AppSettings(speechRate = 0.5f, speechPitch = 0.7f)),
             "calibração começando" to AppUiState(AppScreen.CALIBRATION),
             "calibração com lados fracos" to AppUiState(
                 AppScreen.CALIBRATION,

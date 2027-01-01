@@ -352,6 +352,9 @@ class ComunicadorScreenTest : UiHostTest() {
             onNodeWithContentDescription("Aumentar o tempo").performScrollTo().performClick()
             onNodeWithContentDescription("Voz mais devagar").performScrollTo().performClick()
             onNodeWithContentDescription("Voz mais rápida").performScrollTo().performClick()
+            onNodeWithContentDescription("Voz mais grave").performScrollTo().performClick()
+            onNodeWithContentDescription("Voz mais aguda").performScrollTo().performClick()
+            onNodeWithText("Voltar à voz normal").performScrollTo().performClick()
             onNodeWithText("Calibrar o olhar de novo").performScrollTo().performClick()
             onNodeWithText("Voltar às frases").performClick()
             assertEquals(
@@ -361,6 +364,9 @@ class ComunicadorScreenTest : UiHostTest() {
                     UiAction.UpdateSettings(settings.copy(dwellMillis = 1_600)),
                     UiAction.UpdateSettings(settings.copy(speechRate = 1.1f)),
                     UiAction.UpdateSettings(settings.copy(speechRate = 1.3f)),
+                    UiAction.UpdateSettings(settings.copy(speechPitch = 0.9f)),
+                    UiAction.UpdateSettings(settings.copy(speechPitch = 1.1f)),
+                    UiAction.UpdateSettings(settings.copy(speechRate = 1f)),
                     UiAction.StartCalibration,
                     UiAction.Back,
                 ),

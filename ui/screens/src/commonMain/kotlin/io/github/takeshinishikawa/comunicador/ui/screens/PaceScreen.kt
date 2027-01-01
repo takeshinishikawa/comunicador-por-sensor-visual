@@ -81,7 +81,21 @@ internal fun PaceContent(
             value = rateLabel(settings.speechRate),
             less = "Voz mais devagar",
             more = "Voz mais rápida",
-            onStep = { update(settings.copy(speechRate = stepRate(settings.speechRate, it))) },
+            onStep = { update(settings.copy(speechRate = stepVoice(settings.speechRate, it, AppSettings.SPEECH_RATE))) },
+        )
+        Stepper(
+            title = "Tom da voz",
+            value = pitchLabel(settings.speechPitch),
+            less = "Voz mais grave",
+            more = "Voz mais aguda",
+            onStep = { update(settings.copy(speechPitch = stepVoice(settings.speechPitch, it, AppSettings.SPEECH_PITCH))) },
+        )
+        val normalVoice = settings.speechRate == 1f && settings.speechPitch == 1f
+        BarButton(
+            text = if (normalVoice) "Voz normal (escolhido)" else "Voltar à voz normal",
+            onClick = { if (!normalVoice) update(settings.copy(speechRate = 1f, speechPitch = 1f)) },
+            modifier = button.semantics { selected = normalVoice },
+            tone = if (normalVoice) Tone.YES else Tone.QUIET,
         )
         Title("Sim e não")
         YES_NO_OPTIONS.forEach { option ->
