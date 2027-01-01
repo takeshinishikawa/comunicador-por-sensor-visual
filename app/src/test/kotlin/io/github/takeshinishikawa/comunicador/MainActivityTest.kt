@@ -5,15 +5,17 @@ import android.media.AudioManager
 import android.os.Looper
 import android.os.Process
 import android.view.WindowManager
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.lifecycle.Lifecycle
@@ -74,7 +76,8 @@ class MainActivityTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
             waitForIdle()
         }
-        throw AssertionError("não aconteceu: $what; estado: gaze=${state.gaze} tela=${state.screen} campainha=${state.bell}")
+        val seen = onAllNodes(hasText("", substring = true)).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text) }
+        throw AssertionError("não aconteceu: $what; estado: gaze=${state.gaze} tela=${state.screen} campainha=${state.bell}; na tela: $seen")
     }
 
     @Test
@@ -262,8 +265,9 @@ class MainActivityTest {
         runAndroidComposeUiTest<MainActivity> {
             assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.SAFE_MODE), state.gaze)
             onNodeWithText("Entendi").performClick()
-            // Sem letra de verdade neste teste: que a faixa cabe e aceita o dedo está em LayoutTest e ComunicadorScreenTest.
-            onNodeWithText("Olhar desligado: o app falhou várias vezes", substring = true).performSemanticsAction(SemanticsActions.OnClick)
+            val strip = "Olhar desligado: o app falhou várias vezes"
+            passUntil("faixa do modo seguro") { onAllNodesWithText(strip, substring = true).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(strip, substring = true).performClick()
             assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
             onNodeWithText("Ritmo").performClick()
             onNodeWithText("Forçar erro").performScrollTo().assertIsDisplayed()
