@@ -13,13 +13,15 @@ Este software é uma ferramenta de comunicação. **Não é um dispositivo médi
 - Gratuito e sem limite de uso.
 - Funciona sem internet: o app não pede permissão de internet.
 - Privacidade: imagens da câmera e pontos do rosto ficam só na memória e nunca são gravados.
-- Voz pronta no primeiro uso e cadeia de fallback para nunca ficar mudo.
+- Usa a voz em português do Brasil instalada no celular, sem internet. Sem ela, o app mostra o texto na tela e toca um som, mas não fala.
 - O toque do cuidador sempre funciona.
-- Feito para rodar bem em celulares de entrada.
+- Meta: rodar bem em celulares de entrada. Ainda não foi testado em um.
 
 ## Estado
 
-- Fase 0: prova técnica de câmera, rastreamento do olhar por direção, piscada longa, desempenho e voz em aparelhos de entrada.
+- Em desenvolvimento, só em versão de teste: nenhuma versão foi publicada.
+- O app de teste já tem frases por categoria, sim ou não, teclado, editor de frases, campainha e pausa, por toque e pelo olhar.
+- A Fase 0 (prova técnica) continua aberta: o olhar, a voz e o desempenho ainda estão sendo testados em aparelhos.
 - Depois: v1.0 para Android. iOS e Windows estão previstos para versões seguintes, sem data.
 
 ## Stack
@@ -39,4 +41,4 @@ Veja [`SECURITY.md`](SECURITY.md) para relatar vulnerabilidades.
 
 ## Licença
 
-[MIT](LICENSE). Componentes de terceiros e suas licenças estão em [`THIRD_PARTY.md`](THIRD_PARTY.md) e [`NOTICE`](NOTICE).
+[MIT](LICENSE). Componentes de terceiros e suas licenças estão em [`THIRD_PARTY.md`](THIRD_PARTY.md), em [`NOTICE`](NOTICE) e no app, em Ritmo → Créditos e licenças.
