@@ -1,12 +1,18 @@
 package io.github.takeshinishikawa.comunicador.wiring
 
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
+import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
+import io.github.takeshinishikawa.comunicador.core.model.LearnedWords
+import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopyUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
+import io.github.takeshinishikawa.comunicador.data.BackupReading
 import io.github.takeshinishikawa.comunicador.data.KeyValueStore
 import io.github.takeshinishikawa.comunicador.data.PhraseBackupCodec
+import io.github.takeshinishikawa.comunicador.data.StoredBellSession
+import io.github.takeshinishikawa.comunicador.data.StoredCalibrationRepository
 import io.github.takeshinishikawa.comunicador.data.StoredDraftRepository
 import io.github.takeshinishikawa.comunicador.data.StoredLearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.data.StoredPhraseRepository
@@ -22,6 +28,7 @@ import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -148,6 +155,25 @@ class PhraseCopyWiringTest {
             assertEquals("Quero tomar banho.", touch("minha-1"))
             assertEquals(AppSettings(dwellMillis = 1_500, speechRate = 1.2f, yesNo = YesNoMapping.DOWN_YES), state.settings)
         }
+    }
+
+    /** O disco cheio de tudo o que o app guarda; só frases e ajustes vão para o arquivo. */
+    @Test
+    fun nothingElseFromTheDiskGoesIntoTheFile() {
+        val disk = Disk()
+        runTest {
+            StoredLearnedWordsRepository(disk).save(LearnedWords(mapOf("xilofone" to 7), mapOf("xilofone" to mapOf("azul" to 2))))
+            StoredCalibrationRepository(disk).save(CalibrationKey(0, 640, 480), StoredCalibration(1, listOf(0.123456f, 0.654321f)))
+            StoredBellSession(disk).save(1_797_123_456_789L)
+            StoredDraftRepository(disk) { 1_797_999_999_999L }.save("segredo meu")
+        }
+        savedFile(disk)
+        assertEquals(6, disk.texts.size, "${disk.texts.keys}")
+        val bytes = files.files.getValue(FILE)
+        val text = bytes.decodeToString()
+        for (secret in listOf("xilofone", "azul", "0.123456", "0.654321", "1797123456789", "1797999999999", "segredo", "calibra")) assertFalse(secret in text, secret)
+        // E não há mais nada: o que o arquivo traz, escrito de novo, é ele mesmo.
+        assertTrue(PhraseBackupCodec.encode(assertIs<BackupReading.Copy>(PhraseBackupCodec.read(bytes)).backup).contentEquals(bytes))
     }
 
     /** O Android encerrou o app com a tela de arquivos aberta: a resposta chega a um app novo, com o disco ainda por ler. */
