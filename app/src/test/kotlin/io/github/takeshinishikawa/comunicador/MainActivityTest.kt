@@ -160,6 +160,27 @@ class MainActivityTest {
         passUntil("texto em destaque") { state.highlightText == "Quero mudar de posição." }
     }
 
+    /** A lista e os textos que vão no APK, da tela Ritmo à licença inteira, com a campainha funcionando. */
+    @Test
+    fun theCreditsInsideTheAppOpenFromThePace() = runAndroidComposeUiTest<MainActivity> {
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        passUntil("lista de créditos") { onAllNodesWithText("Okio").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Protocol Buffers").performScrollTo().performClick()
+        onNodeWithText("Neither the name of Google Inc.", substring = true).assertExists()
+        onNodeWithContentDescription("Tocar a campainha").performClick()
+        passUntil("campainha tocando") { state.bell.isActive }
+        onNodeWithText("Voltar à lista").performClick()
+        onNodeWithText("Eigen").performScrollTo().performClick()
+        onNodeWithText("gitlab.com/libeigen/eigen", substring = true).assertIsDisplayed() // a MPL-2.0 manda dizer onde está o código
+        onNodeWithText("Mozilla Public License Version 2.0", substring = true).assertExists()
+        onNodeWithText("Voltar à lista").performClick()
+        onNodeWithText("Voltar ao Ritmo").performClick()
+        onNodeWithText("Editar frases").assertIsDisplayed()
+    }
+
     /** O teclado e o dicionário de verdade, por toque. */
     @Test
     fun touchWritesAWordAndShowsItWithoutAVoice() = runAndroidComposeUiTest<MainActivity> {

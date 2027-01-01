@@ -452,6 +452,40 @@ class LayoutTest : UiHostTest() {
         voice = voice,
     ) { readingProblems(scrolls = true) }
 
+    /**
+     * A lista e o texto de uma licença, com a campainha à vista. Na fonte 2×, só em pé: deitado, um componente é mais alto que a área que rola. Um
+     * endereço não tem espaço onde quebrar, e na 2× ele quebra.
+     */
+    @Test
+    fun theCreditsAndALicenseAreWholeWhenScrolled() = runComposeUiTest {
+        val text = "Licença de exemplo, com várias linhas de texto para rolar.\n\n".repeat(40).trim()
+        val credits = listOf(
+            Credit("AndroidX (Compose, CameraX, Media3 e outras)", "Apache-2.0", "Copyright 2019 The Android Open Source Project", "Telas, câmera e ligação com o Android.", text),
+            Credit("libc++, libc++abi e libunwind (LLVM)", "Apache-2.0 WITH LLVM-exception", "Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT", "Peças básicas da linguagem em que o MediaPipe é escrito.", text),
+            Credit("Eigen", "MPL-2.0", "Copyright (C) 2008 Gael Guennebaud", "Contas com matrizes. O código-fonte é livre:\ngitlab.com/libeigen/eigen", text),
+        )
+        var phone by mutableStateOf(PORTRAIT)
+        var scale by mutableStateOf(1f)
+        setContent { Phone(phone, scale) { ComunicadorScreen(AppUiState(AppScreen.PACE, gaze = available), {}, "0.1.7", credits = { credits }) } }
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        val problems = mutableListOf<String>()
+        for ((size, fontScale) in listOf(PORTRAIT to 1f, PORTRAIT to 1.3f, PORTRAIT to 2f, LANDSCAPE to 1f, LANDSCAPE to 1.3f)) {
+            phone = size
+            scale = fontScale
+            waitForIdle()
+            fun check(what: String) {
+                problems += readingProblems(scrolls = true).filterNot { fontScale == 2f && "palavra partida" in it && ("github.com" in it || "gitlab.com" in it) }.map { "$what, $size, $fontScale×: $it" }
+                onNodeWithText("Campainha").assertIsDisplayed()
+            }
+            check("lista")
+            onNodeWithText("Eigen").performScrollTo().performClick()
+            check("licença")
+            onNodeWithText("Voltar à lista").performClick()
+        }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
+    }
+
     private fun paceIsWholeWith(copy: PhraseCopyUi) = forEachCase(
         mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),
         scales = listOf(1f, 1.3f, 2f),

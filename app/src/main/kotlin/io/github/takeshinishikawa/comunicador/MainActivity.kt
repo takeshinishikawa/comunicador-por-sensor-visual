@@ -59,7 +59,9 @@ import io.github.takeshinishikawa.comunicador.wiring.inviteFor
 import io.github.takeshinishikawa.comunicador.wiring.leadsToPace
 import io.github.takeshinishikawa.comunicador.wiring.lines
 import io.github.takeshinishikawa.comunicador.wiring.textOn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** A tela do app, aberta pela [GuardActivity]: mostra o estado do [AppGraph], devolve os toques e cuida do que só uma Activity pode (permissão, ajustes). */
 class MainActivity : ComponentActivity() {
@@ -231,6 +233,7 @@ class MainActivity : ComponentActivity() {
                     measurement = remember(measurement, restCorrection) {
                         TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement)
                     },
+                    credits = ::credits,
                 )
             }
         }
@@ -246,6 +249,10 @@ class MainActivity : ComponentActivity() {
             asked = asked,
             onFix = { toFix?.let(::accept) },
         )
+    }
+
+    private suspend fun credits() = withContext(Dispatchers.IO) {
+        readCredits { name -> assets.open("$CREDITS_FOLDER/$name").bufferedReader().use { it.readText() } }
     }
 
     private fun act(action: UiAction) {

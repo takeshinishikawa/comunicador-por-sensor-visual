@@ -104,7 +104,6 @@ class VoiceEnginesTest {
         FakeEngines.voices = mapOf(FakeEngines.DEFAULT to emptyList())
         runAndroidComposeUiTest<MainActivity> {
             passUntil("faixa da voz") { app.alerts.shown.value?.kind == AlertKind.NO_VOICE }
-            onNodeWithText("Entendi").performClick()
             onNodeWithText(AlertKind.NO_VOICE.text).performClick()
             assertEquals(AppScreen.PACE, app.state.value.screen)
             onNodeWithText(InviteKind.INSTALL_VOICE.message).assertIsDisplayed()

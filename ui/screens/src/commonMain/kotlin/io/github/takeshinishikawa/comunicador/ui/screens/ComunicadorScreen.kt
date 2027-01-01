@@ -50,7 +50,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
 
 /**
  * O app inteiro: desenha [state] e devolve em [onAction] o que foi tocado. Não decide seleção nem troca de tela.
- * Só guarda se o aviso inteiro está à mostra e o que está sendo digitado no editor de frases. Use dentro de `ComunicadorTheme`.
+ * Só guarda se o aviso inteiro ou os créditos estão à mostra e o que está sendo digitado no editor de frases. Use dentro de `ComunicadorTheme`.
  *
  * @param versionLabel versão instalada, mostrada no aviso e no Ritmo.
  * @param position o olhar travado por posição, por cima das telas de direção; `null` = não está.
@@ -60,6 +60,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
  * @param copy a cópia das frases em arquivo, no Ritmo; `null` = sem ela.
  * @param voice a voz do celular, no Ritmo; `null` = sem essa parte.
  * @param measurement medição de teste, no fim do Ritmo; `null` = sem ela.
+ * @param credits lê os créditos e licenças, abertos pelo Ritmo; `null` = sem a opção.
  */
 @Composable
 fun ComunicadorScreen(
@@ -73,10 +74,20 @@ fun ComunicadorScreen(
     pin: ScreenPin? = null,
     copy: PhraseFile? = null,
     voice: VoiceSetup? = null,
+    credits: (suspend () -> List<Credit>)? = null,
 ) {
     var noticeOpen by rememberSaveable { mutableStateOf(true) }
     val started = hasStarted(state) || position?.look != null // há um ponto para a pessoa olhar
     LaunchedEffect(started) { if (started) noticeOpen = false }
+    var creditsOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.screen) { if (state.screen != AppScreen.PACE) creditsOpen = false }
+    val voiceAsked = voice?.asked ?: 0
+    LaunchedEffect(voiceAsked) {
+        if (voiceAsked > 0) { // tocaram na faixa da voz: nada pode cobrir a resposta
+            noticeOpen = false
+            creditsOpen = false
+        }
+    }
     val act: (UiAction) -> Unit = { action ->
         noticeOpen = false
         onAction(action)
@@ -104,7 +115,8 @@ fun ComunicadorScreen(
             when {
                 noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
                 invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, modifier)
-                else -> Content(state, position, versionLabel, pin, copy, voice, measurement, formText, landscape, act, modifier)
+                creditsOpen && credits != null && state.screen == AppScreen.PACE -> CreditsContent(credits, onClose = { creditsOpen = false }, modifier)
+                else -> Content(state, position, versionLabel, pin, copy, voice, measurement, credits?.let { { creditsOpen = true } }, formText, landscape, act, modifier)
             }
         }
         if (landscape) {
@@ -178,6 +190,7 @@ private fun Content(
     copy: PhraseFile?,
     voice: VoiceSetup?,
     measurement: TestMeasurement?,
+    onCredits: (() -> Unit)?,
     formText: FormText,
     landscape: Boolean,
     onAction: (UiAction) -> Unit,
@@ -185,7 +198,7 @@ private fun Content(
 ) {
     when (state.screen) {
         AppScreen.CALIBRATION -> CalibrationContent(state.calibration, state.settings, onAction, modifier)
-        AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, voice, measurement, onAction, modifier)
+        AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, voice, measurement, onCredits, onAction, modifier)
         AppScreen.PHRASE_EDITOR -> state.editor?.let { PhraseEditorContent(it, formText, onAction, modifier) }
         AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
             slots = remember(state.screen, state.regions, state.breadcrumb, state.settings, state.bell) { slotsFor(state) },

@@ -545,18 +545,24 @@ class ComunicadorScreenTest : UiHostTest() {
     fun paceSaysHowTheVoiceIsAndOffersOneButton() = runComposeUiTest {
         var fixed = 0
         var voice by mutableStateOf(VoiceSetup("Voz em português: pronta.", missing = false, action = null, asked = 0) { fixed++ })
-        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", voice = voice) } }
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", voice = voice, credits = { emptyList() }) } }
+        fun asked() {
+            voice = VoiceSetup("Falta.", missing = true, action = "Baixar a voz", asked = voice.asked + 1) { fixed++ }
+            waitForIdle()
+            onNodeWithText("Voz e campainha").assertIsDisplayed()
+        }
         onNodeWithText("Entendi").performClick()
         onNodeWithText("Voz em português: pronta.").assertIsDisplayed()
         voice = VoiceSetup("Falta.", missing = true, action = "Baixar a voz", asked = 0) { fixed++ }
         waitForIdle()
         onNodeWithText("Baixar a voz").assertIsDisplayed().performClick()
         assertEquals(1, fixed)
-        // Com o Ritmo rolado, tocar na faixa traz esta parte de volta.
+        // Com o Ritmo rolado, ou coberto pelos créditos, tocar na faixa traz esta parte de volta.
         onNodeWithText("Versão instalada: 0.1.7").performScrollTo()
-        voice = VoiceSetup("Falta.", missing = true, action = "Baixar a voz", asked = 1) { fixed++ }
-        waitForIdle()
-        onNodeWithText("Voz e campainha").assertIsDisplayed()
+        asked()
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        assertTrue(onAllNodesWithText("Voz e campainha").fetchSemanticsNodes().isEmpty())
+        asked()
     }
 
     @Test
@@ -651,6 +657,40 @@ class ComunicadorScreenTest : UiHostTest() {
         onNodeWithText("Os ajustes são os mesmos de hoje.").performScrollTo().assertIsDisplayed()
         gone("Atenção")
         gone("Não junta")
+    }
+
+    @Test
+    fun theCreditsOpenFromThePaceSurviveTurningThePhoneAndCloseWithTheScreen() = runComposeUiTest {
+        var state by mutableStateOf(AppUiState(AppScreen.PACE))
+        var phone by mutableStateOf(PORTRAIT)
+        var list by mutableStateOf<List<Credit>?>(null)
+        setContent { Phone(phone, 1f) { ComunicadorScreen(state, {}, "0.1.7", credits = list?.let { { it } }) } }
+        onNodeWithText("Entendi").performClick()
+        assertTrue(onAllNodesWithText("Créditos e licenças").fetchSemanticsNodes().isEmpty())
+        list = listOf(Credit("Okio", "Apache-2.0", "Copyright da Okio", "Arquivos", "Texto inteiro da licença"))
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        onNodeWithText(CREDITS_INTRO).assertIsDisplayed()
+        assertTrue(onAllNodesWithText("Texto inteiro da licença").fetchSemanticsNodes().isEmpty())
+        phone = LANDSCAPE
+        onNodeWithText("Okio").performScrollTo().performClick()
+        onNodeWithText("Copyright da Okio").assertIsDisplayed()
+        onNodeWithText("Texto inteiro da licença").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Voltar à lista").performClick()
+        onNodeWithText("Voltar ao Ritmo").performClick()
+        onNodeWithText("Editar frases").assertIsDisplayed()
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        state = AppUiState(AppScreen.PHRASES)
+        waitForIdle()
+        state = AppUiState(AppScreen.PACE)
+        onNodeWithText("Editar frases").assertIsDisplayed()
+    }
+
+    @Test
+    fun creditsThatCannotBeReadSayWhereTheyAre() = runComposeUiTest {
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", credits = { emptyList() }) } }
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        onNodeWithText(CREDITS_MISSING).assertIsDisplayed()
     }
 
     @Test

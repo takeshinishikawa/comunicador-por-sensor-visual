@@ -22,6 +22,7 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 | `GuardActivity` | o ícone do app: a tela-vigia, em processo próprio e embaixo da principal. O processo do app morreu à vista, por qualquer motivo, e o Android a mostra: ela reabre, com o `ReopenBrake` de `:safety` |
 | `AndroidCopyFiles` | os arquivos da tela do Android (`CopyFiles`) e os dois pedidos, sem permissão: salvar só no próprio celular |
 | `AndroidCamera`, `AndroidVoice` | câmera (`:vision`) e voz do sistema (`:voice`) atrás de `CameraPort` e `VoiceOutput` |
+| `Credits` | lê de `assets/creditos` a lista e os textos da tela de créditos |
 | `MainActivity` | desenha o estado, pede a permissão, avisa quando está à frente; sozinha na tarefa (o Android encerrou a vigia junto), refaz a vigia embaixo, uma vez por processo, antes de tocar no `AppGraph`. Fixa e solta o app na tela |
 
 ## Regras
@@ -53,9 +54,11 @@ O app de verdade: junta os módulos, abre a `MainActivity` e tem o manifesto. DI
 - Cópia de segurança e transferência entre aparelhos desligadas: arquivo ou preferência nova continua coberta pelas duas listas em `res/xml`.
 - O ONNX Runtime que vem com `:voice` fica fora do APK (`packaging` no build e conferência na CI) até a voz embutida entrar.
 - O modelo do rosto entra no build por `gradle/face-landmarker.gradle.kts` (SHA-256 conferido); nunca no git.
+- **Créditos:** dependência nova, `.so` novo ou versão nova do MediaPipe pede linha em `assets/creditos/componentes.txt` (o formato está no começo dele), com a licença e o copyright
+  lidos na fonte, e a mesma linha em "Créditos do app", no `THIRD_PARTY.md`; o texto, o hash em `scripts/licenses-texts.sha256`. A CI reprova sem isso.
 - `versionName` = `0.1.<execução da CI>-<commit>`, mostrado na tela para conferir o APK instalado.
 
 ## Como testar
 `wiring/PhraseWiringTest`: o editor de frases com repositório, sessão e estimador de verdade. `wiring/PositionWiringTest`: o celular sai do lugar (`FakeCamera.place`) com a trava, a sessão e a voz de verdade, e volta com o meio torto (`Place.by`). `wiring/VerticalWiringTest`: o modo só vertical do começo ao fim, e a calibração que serve ou não a cada modo. `wiring/KeyboardWiringTest`: teclado e dicionário de verdade, com disco lento, quebrado ou mudo. `wiring/ReopenWiringTest`: o app que morre e abre de novo, dois `AppController` sobre o mesmo disco. `wiring/PhraseCopyWiringTest`: a cópia de um celular a outro, com dois discos. `wiring/VoiceSettingsWiringTest`: velocidade e tom, do toque ao exemplo falado e ao disco. `wiring/VoiceStateWiringTest`: a voz que falta, da faixa ao exemplo quando ela chega. `VoiceEnginesTest` (Robolectric): o mesmo com motores de mentira (`FakeEngines`) e o resto de verdade. `wiring/DeviceAlertsWiringTest`: do aparelho (`FakeDevice`) à faixa e à voz. `./gradlew :app:testDebugUnitTest` (precisa do SDK, a CI roda). `wiring/AppControllerTest` usa `AppRig` (`Person.kt`): câmera, voz e
 disco de mentira, com estimador, roteiro e sessão de verdade. `VoiceChainTest`: motor de voz que morre, trava e volta. `MainActivityTest` abre a Activity e o `AppGraph` reais no
-Robolectric, onde câmera, voz e áudio falham; `ManifestTest` confere permissões e backup no manifesto mesclado.
+Robolectric, onde câmera, voz e áudio falham; `CreditsTest` compara os créditos com o `THIRD_PARTY.md`; `ManifestTest` confere permissões e backup no manifesto mesclado.
