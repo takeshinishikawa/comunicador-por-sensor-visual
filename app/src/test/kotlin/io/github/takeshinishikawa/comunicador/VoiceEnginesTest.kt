@@ -205,13 +205,10 @@ class FakeEngines {
     private var chosen: Voice? = null
     private var listener: UtteranceProgressListener? = null
 
+    /** O construtor em que os outros dois acabam. */
     @Implementation
     @Suppress("FunctionName", "UNUSED_PARAMETER")
-    fun __constructor__(context: Context, listener: TextToSpeech.OnInitListener) = listener.onInit(TextToSpeech.SUCCESS)
-
-    @Implementation
-    @Suppress("FunctionName", "UNUSED_PARAMETER")
-    fun __constructor__(context: Context, listener: TextToSpeech.OnInitListener, engine: String?) {
+    fun __constructor__(context: Context, listener: TextToSpeech.OnInitListener, engine: String?, packageName: String?, useFallback: Boolean) {
         this.engine = engine ?: DEFAULT
         listener.onInit(TextToSpeech.SUCCESS)
     }
