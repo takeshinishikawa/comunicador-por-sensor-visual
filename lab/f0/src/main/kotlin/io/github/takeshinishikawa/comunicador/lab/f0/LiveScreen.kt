@@ -60,12 +60,14 @@ import io.github.takeshinishikawa.comunicador.gaze.HorizontalSource
 import io.github.takeshinishikawa.comunicador.gaze.LongBlinkTrial
 import io.github.takeshinishikawa.comunicador.gaze.LookTestProtocol
 import io.github.takeshinishikawa.comunicador.gaze.PoseCompensationParams
+import io.github.takeshinishikawa.comunicador.gaze.RapidBlinkEnd
+import io.github.takeshinishikawa.comunicador.gaze.RapidBlinkTally
 import io.github.takeshinishikawa.comunicador.gaze.SignalVariant
 import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
 import io.github.takeshinishikawa.comunicador.vision.CameraStatus
 import io.github.takeshinishikawa.comunicador.vision.device.DeviceProbe
 
-private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, GUIDED, LOOK, BENCH, LONG_SETUP, LONG, LATENCY }
+private enum class LabMode { LIVE, CALIBRATING, REVIEW, BLINK_SETUP, BLINK, BLINK_SUMMARY, RAPID_BLINK, GUIDED, LOOK, BENCH, LONG_SETUP, LONG, LATENCY }
 
 /** Leitura de um quadro para a tela: sinais brutos e, por variante, normalizados e direção. */
 private data class LiveReading(
@@ -168,6 +170,10 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     var look by remember { mutableStateOf<LookSession?>(null) }
     val eightWayRuns = remember { EightWayRuns() }
 
+    // Piscadas rápidas (TK-243): idem. A soma das contagens longas em condições iguais também vive só aqui, em RAM.
+    var rapid by remember { mutableStateOf<RapidBlinkSession?>(null) }
+    val rapidTallies = remember { mutableMapOf<String, RapidBlinkTally>() }
+
     // Benchmark (TK-039): força a configuração da câmera (ou a desliga na pausa) sem criar outra fonte nem outro
     // Landmarker; a coleta abaixo recomeça a cada troca. A sonda conta coletas e resultados para quem mede.
     var benchConfig by remember { mutableStateOf<PipelineConfig?>(null) }
@@ -244,6 +250,11 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         look = null
         mode = LabMode.LIVE
     }
+    fun exitRapid() {
+        rapid?.close()
+        rapid = null
+        mode = LabMode.LIVE
+    }
     fun perfSnapshot() = PerfSnapshot(
         fps = perf.measuredFps,
         p50 = perf.inferenceP50Millis,
@@ -255,6 +266,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
         onDispose {
             guided?.close()
             look?.close()
+            rapid?.close()
         }
     }
     // Segundo plano pausa o roteiro (a câmera desliga); girar não pausa: o roteiro decide pela orientação.
@@ -263,6 +275,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
             if (event == Lifecycle.Event.ON_STOP) {
                 guided?.pause()
                 look?.pause()
+                rapid?.stop(RapidBlinkEnd.BACKGROUND)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -271,6 +284,7 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
     LaunchedEffect(rotation) {
         guided?.onRotation(rotation)
         look?.onRotation(rotation)
+        rapid?.stop(RapidBlinkEnd.ROTATION)
     }
 
     fun startCalibration() {
@@ -373,9 +387,10 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                         val primary = if (blendEstimator.isCalibrated && f.hasBlendshapes) b.direction else i.direction
                         latencyProbe.onFrame(f.tsNanos, collectNanos, SystemClock.elapsedRealtimeNanos() - collectNanos, primary)
                     }
-                    // No benchmark, na latência e no teste do olhar o painel fica coberto: sem recompor a cada quadro (menos ruído na
+                    // No benchmark, na latência, no teste do olhar e nas piscadas rápidas o painel fica coberto: sem recompor a cada quadro (menos ruído na
                     // medida; na latência, a recomposição atrasaria a coleta e o desenho do marcador).
-                    if (mode != LabMode.BENCH && mode != LabMode.LATENCY && mode != LabMode.LOOK) reading = LiveReading(
+                    val covered = mode == LabMode.BENCH || mode == LabMode.LATENCY || mode == LabMode.LOOK || mode == LabMode.RAPID_BLINK
+                    if (!covered) reading = LiveReading(
                         features = f,
                         rawH = if (f.facePresent) DirectionSignals.horizontal(f) else Float.NaN,
                         rawHBlend = if (f.facePresent) DirectionSignals.horizontalBlendshapes(f) else Float.NaN,
@@ -389,12 +404,14 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     if (mode == LabMode.BLINK) onBlinkFrame(f)
                     if (mode == LabMode.GUIDED) guided?.onFrame(f)
                     if (mode == LabMode.LOOK) look?.onFrame(f)
+                    if (mode == LabMode.RAPID_BLINK) rapid?.onFrame(f)
                 }
             } catch (e: FeatureSourceException) {
                 failure = "Falha: ${e.code.name} (${e.code.code})"
                 // As telas dos testes cobrem o painel: sem isto a falha ficaria invisível.
                 guided?.pause(GuidedOrientationProtocol.PauseReason.NO_FRAMES)
                 look?.pause(LookTestProtocol.PauseReason.NO_FRAMES)
+                rapid?.stop(RapidBlinkEnd.NO_FRAMES)
             } finally {
                 collectionProbe.onCollectionEnd()
             }
@@ -554,6 +571,14 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
                     blinkTrial = LongBlinkTrial(calibration, seed = System.nanoTime(), config = config)
                     mode = LabMode.BLINK
                 },
+                onRapid = {
+                    rapid?.close()
+                    rapid = RapidBlinkSession(context, scope, rapidTallies) {
+                        val p = perfSnapshot()
+                        "${orientationLabel(rotation)}, modo ${p.mode}, ${p.resolution}"
+                    }
+                    mode = LabMode.RAPID_BLINK
+                },
                 onCancel = { mode = LabMode.LIVE },
             )
         }
@@ -619,6 +644,16 @@ fun LiveScreen(lifecycleOwner: LifecycleOwner) {
 
         if (mode == LabMode.LOOK) {
             look?.let { session -> LookTestScreen(session, specs, onExit = { exitLook() }) }
+        }
+
+        if (mode == LabMode.RAPID_BLINK) {
+            rapid?.let { session ->
+                RapidBlinkScreen(
+                    session, calibration, deviceLine(specs),
+                    onCalibrate = { exitRapid(); startCalibration() },
+                    onExit = { exitRapid() },
+                )
+            }
         }
 
         if (mode == LabMode.BLINK_SUMMARY) {
