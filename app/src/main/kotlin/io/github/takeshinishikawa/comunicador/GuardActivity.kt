@@ -90,7 +90,7 @@ class GuardActivity : Activity() {
         calling?.cancel()
         calling = CoroutineScope(Dispatchers.Main).launch {
             while (SystemClock.elapsedRealtime() < until) {
-                AttentionSound().play()
+                AttentionSound(onAlarm = true).play() // no canal da campainha: a mídia pode estar sem som
                 delay(CALL_EVERY_MILLIS)
             }
         }
