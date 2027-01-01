@@ -432,8 +432,8 @@ class LayoutTest : UiHostTest() {
         val text = "Licença de exemplo, com várias linhas de texto para rolar.\n\n".repeat(40).trim()
         val credits = listOf(
             Credit("AndroidX (Compose, CameraX, Media3 e outras)", "Apache-2.0", "Copyright 2019 The Android Open Source Project", "Telas, câmera e ligação com o Android.", text),
-            Credit("libc++, libc++abi e libunwind (LLVM)", "Apache-2.0 WITH LLVM-exception", "Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT", "Peças básicas da linguagem C++.", text),
-            Credit("Eigen", "MPL-2.0", "Copyright (C) 2008 Gael Guennebaud", "Contas com matrizes. O código-fonte é livre e está em gitlab.com/libeigen/eigen", text),
+            Credit("libc++, libc++abi e libunwind (LLVM)", "Apache-2.0 WITH LLVM-exception", "Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT", "Peças básicas da linguagem em que o MediaPipe é escrito.", text),
+            Credit("Eigen", "MPL-2.0", "Copyright (C) 2008 Gael Guennebaud", "Contas com matrizes. O código-fonte é livre:\ngitlab.com/libeigen/eigen", text),
         )
         var phone by mutableStateOf(PORTRAIT)
         var scale by mutableStateOf(1f)

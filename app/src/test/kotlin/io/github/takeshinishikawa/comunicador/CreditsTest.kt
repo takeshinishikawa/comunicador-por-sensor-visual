@@ -40,6 +40,11 @@ class CreditsTest {
         assertTrue(listed != table(document.replace("| Okio |", "| Outra |")))
     }
 
+    /** A MPL-2.0 manda dizer onde está o código-fonte. */
+    @Test
+    fun theSourceOfEigenIsOnALineOfItsOwn() =
+        assertEquals("gitlab.com/libeigen/eigen", lines.single { it.name == "Eigen" }.use.lines().last())
+
     @Test
     fun theLicenseOfThisAppIsTheOneInTheRepository() =
         assertEquals(root.resolve("LICENSE").readText(), folder.resolve("MIT-comunicador.txt").readText())
