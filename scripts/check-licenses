@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Confere o que vai para o binário: (1) a licença de cada dependência, lida do POM (tarefa checkLicenses, debug e release,
 # gradle/licenses.gradle.kts); (2) os nomes de arquivo dentro dos APKs já gerados contra scripts/forbidden-components.txt,
-# porque um AAR com POM Apache pode trazer, por exemplo, um libespeak-ng.so.
+# porque um AAR com POM Apache pode trazer, por exemplo, um libespeak-ng.so; (3) no APK do :app, se todo .so tem linha na tela de
+# créditos (app/src/main/assets/creditos/componentes.txt) e se cada arquivo de lá está no APK.
 #
 # Uso:
-#   scripts/check-licenses              # os dois (precisa do SDK e de um APK gerado: ./gradlew :lab:f0:assembleDebug)
+#   scripts/check-licenses              # os três (precisa do SDK e de um APK gerado: ./gradlew :lab:f0:assembleDebug)
 #   scripts/check-licenses --apk F      # só os nomes dentro de um arquivo (testes)
+#   scripts/check-licenses --creditos F LISTA   # só o item 3 (testes)
 # Limite: só vê nomes de arquivo. Código nativo ligado estaticamente dentro de outro .so não aparece, e a CI não gera o
 # APK de release (dele, só as dependências são conferidas).
 set -euo pipefail
@@ -27,12 +29,33 @@ check_apk() { # apk -> 0 ok / 1 violação
   echo "OK: $(basename "$1"): nenhum dos $(wc -l <<<"$names") arquivos tem nome proibido"
 }
 
+credited() { # tipo, componentes.txt -> os valores "tipo:valor" do último campo
+  grep -v '^#' "$2" | sed 's/.*|//' | tr ' ' '\n' | sed -n "s/^$1://p" | sort -u
+}
+
+check_credits() { # apk, componentes.txt -> 0 ok / 1 violação
+  local names inside listed missing extra bad=0
+  names="$(unzip -Z1 "$1")" || { echo "ERRO: não consegui ler $1" >&2; return 1; }
+  inside="$(sed -n 's#^.*/\([^/]*\.so\)$#\1#p' <<<"$names" | sort -u)"
+  listed="$(credited so "$2")"
+  missing="$(comm -23 <(echo "$inside") <(echo "$listed"))"
+  extra="$({ comm -13 <(echo "$inside") <(echo "$listed"); comm -13 <(sort -u <<<"$names") <(credited arquivo "$2"); } | sed '/^$/d')"
+  for f in $missing; do echo "ERRO: $(basename "$1") contém $f, sem linha nos créditos ($(basename "$2")): descubra de quem é e a licença" >&2; bad=1; done
+  for f in $extra; do echo "ERRO: os créditos citam $f, que não está em $(basename "$1")" >&2; bad=1; done
+  [ "$bad" -eq 0 ] && echo "OK: $(basename "$1"): $(wc -w <<<"$inside") arquivos .so, todos nos créditos"
+  return "$bad"
+}
+
 if [ "${1:-}" = "--apk" ]; then check_apk "$2"; exit; fi
+if [ "${1:-}" = "--creditos" ]; then check_credits "$2" "$3"; exit; fi
 [ $# -eq 0 ] || { echo "argumento desconhecido: $1" >&2; exit 2; }
 
 status=0
 (cd "$ROOT" && ./gradlew --console=plain --no-configuration-cache checkLicenses) || status=1
 mapfile -t apks < <(find "$ROOT" -path '*/build/outputs/apk/*' -name '*.apk' | sort)
 [ "${#apks[@]}" -gt 0 ] || { echo "ERRO: nenhum APK encontrado (rode antes ./gradlew :lab:f0:assembleDebug)" >&2; exit 1; }
-for apk in "${apks[@]}"; do check_apk "$apk" || status=1; done
+for apk in "${apks[@]}"; do
+  check_apk "$apk" || status=1
+  case "$apk" in "$ROOT"/app/*) check_credits "$apk" "$ROOT/app/src/main/assets/creditos/componentes.txt" || status=1 ;; esac
+done
 exit "$status"
