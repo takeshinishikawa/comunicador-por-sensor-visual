@@ -261,6 +261,9 @@ class DiagnosisWiringTest {
         light.value.value = 1f
         pass(35_000)
         assertEquals(listOf<Any?>(2, 1, 1, null), now.run { listOf(cameraStops, faceReadStops, otherFailures, lux) })
+        camera.muted = true // depois da falha do rosto, a da câmera volta a ser dela
+        pass(5_000)
+        assertEquals(3 to 1, now.cameraStops to now.faceReadStops)
     }
 
     /** O erro some antes de a câmera voltar, ou fica velho até ela religar: a parada é a mesma. */
