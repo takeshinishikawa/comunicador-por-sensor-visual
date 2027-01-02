@@ -30,14 +30,13 @@ fun FitText(
     maxSp: Int = 22,
     floorDp: Int = TEXT_FLOOR_DP,
     textAlign: TextAlign = TextAlign.Center,
-    stepSp: Int = 2,
 ) {
     val align = if (textAlign == TextAlign.Center) Alignment.Center else Alignment.CenterStart
     BoxWithConstraints(modifier, contentAlignment = align) {
         val measurer = rememberTextMeasurer()
         val style = MaterialTheme.typography.titleLarge
         val fontScale = LocalDensity.current.fontScale
-        val sizes = remember(maxSp, floorDp, fontScale, stepSp) { fitSizes(maxSp, fontScale, floorDp, stepSp) }
+        val sizes = remember(maxSp, floorDp, fontScale) { fitSizes(maxSp, fontScale, floorDp) }
         val fitting = remember(text, sizes, constraints, measurer, style) {
             sizes.firstOrNull { size ->
                 val height = measurer.heightOf(text, style, size, constraints.maxWidth)

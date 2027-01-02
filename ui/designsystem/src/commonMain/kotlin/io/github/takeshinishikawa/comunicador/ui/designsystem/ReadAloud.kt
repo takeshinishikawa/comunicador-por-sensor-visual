@@ -13,7 +13,7 @@ val LocalQuiet = compositionLocalOf { false }
 
 /**
  * O leitor de tela lê [text], o texto deste item, sozinho quando ele muda, menos em [LocalQuiet]. O que mudou nesse meio tempo é lido no fim; o
- * que não mudou, não. Use sempre isto, e não `liveRegion`, para a tela nova não falar por cima da pessoa.
+ * que não mudou, não, enquanto o item continua na tela (um item que sai e volta é novo). Use sempre isto, e não `liveRegion`, para a tela nova não falar por cima da pessoa.
  */
 @Composable
 fun Modifier.readAloud(text: String): Modifier {
