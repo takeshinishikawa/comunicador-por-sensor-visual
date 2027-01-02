@@ -5,12 +5,12 @@ const val TEXT_FLOOR_DP: Int = 13
 
 /**
  * Tamanhos (sp) a tentar, do maior ao menor. A fonte aumentada do sistema vale sempre que couber; quando não cabe, a
- * letra diminui até [floorDp] **efetivos** em vez de cortar o texto.
+ * letra diminui de [stepSp] em [stepSp] até [floorDp] **efetivos** em vez de cortar o texto.
  */
-fun fitSizes(maxSp: Int, fontScale: Float, floorDp: Int = TEXT_FLOOR_DP): List<Float> {
+fun fitSizes(maxSp: Int, fontScale: Float, floorDp: Int = TEXT_FLOOR_DP, stepSp: Int = 2): List<Float> {
     val floorSp = floorDp / fontScale
     if (maxSp <= floorSp) return listOf(maxSp.toFloat())
-    return generateSequence(maxSp.toFloat()) { it - 2f }.takeWhile { it > floorSp }.toList() + floorSp
+    return generateSequence(maxSp.toFloat()) { it - stepSp }.takeWhile { it > floorSp }.toList() + floorSp
 }
 
 /** @property fits `false` = não coube nem no menor tamanho: quem desenha deixa rolar, nunca corta. */

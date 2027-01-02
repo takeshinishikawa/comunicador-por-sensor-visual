@@ -2,21 +2,20 @@ name: Prova letra e leitor
 on: { push: { branches: ["prova/voz-sistema"] } }
 permissions: { contents: read, actions: read }
 jobs:
-  medida:
-    if: contains(github.event.head_commit.message, '[medida]')
+  quebras:
+    if: contains(github.event.head_commit.message, '[quebras]')
     runs-on: ubuntu-26.04
     timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { q: [ "0-sem-quebra", "1-so-campainha", "2-so-fala", "3-religa-tudo", "4-nunca-religa", "5-aviso-fixo", "6-passo-2", "7-setas-ao-lado", "8-ritmo-sem-nome", "9-seta-sem-rotulo", "10-faixa-direta" ] } }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-      - run: ./gradlew :ui:screens:testAndroidHostTest --tests '*MedidaA11y*' --stacktrace
-      - run: cat ui/screens/build/medida.txt
-        if: always()
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with: { name: medida, path: ui/screens/build/medida.txt, retention-days: 7 }
+      - run: |
+          [ "${{ matrix.q }}" = 0-sem-quebra ] || python3 prova/quebra.py "${{ matrix.q }}"
+          ./gradlew :ui:designsystem:testAndroidHostTest :ui:screens:testAndroidHostTest :app:testDebugUnitTest --tests '*MainActivityTest*' --continue >g.txt 2>&1; echo "SAIDA $?"
+          grep -E "FAILED|^e: |BUILD|No tests|> Task .*[tT]est|tests completed" g.txt | head -40; tail -5 g.txt
   apk:
     if: contains(github.event.head_commit.message, '[celular]')
     runs-on: ubuntu-26.04
@@ -38,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh run download ${{ github.run_id }} -n apk-x86_64 -D apk
+        run: gh run download ${{ github.run_id }} -n apk-x86_64 -D apk && gh run download 53250232040 -n apk-x86_64 -D base
       - name: Emulador e casos
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
@@ -50,7 +49,7 @@ jobs:
           emulator -avd t -no-window -no-audio -camera-front emulated -no-boot-anim -no-snapshot -memory 4096 -gpu swiftshader_indirect -change-locale pt-BR >emu.log 2>&1 &
           E=$!; sleep 15; kill -0 $E || { cat emu.log; exit 1; }
           timeout 120 adb wait-for-device || { cat emu.log; exit 1; }; timeout 480 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done' || { tail -20 emu.log; exit 1; }
-          sleep 75; timeout 900 python3 -u prova/ouvir.py apk/d.apk
+          sleep 75; timeout 900 python3 -u prova/comparar.py apk/d.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: "saida-${{ matrix.api }}-${{ matrix.img }}", path: saida, retention-days: 7 }

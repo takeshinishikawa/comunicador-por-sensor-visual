@@ -12,14 +12,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.ui.designsystem.FitText
 import io.github.takeshinishikawa.comunicador.ui.designsystem.PlaceGuide
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
+import io.github.takeshinishikawa.comunicador.ui.designsystem.readAloud
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -33,7 +31,7 @@ internal fun LivePlacement(placement: StateFlow<PositionUi?>, beside: Boolean, m
     val now by placement.collectAsState()
     val guide: @Composable (Modifier) -> Unit = { PlaceGuide(now?.mold, now?.outline, now?.arrow, it) }
     val line: @Composable (Modifier) -> Unit = {
-        FitText(now?.message.orEmpty(), Tone.SCREEN, it.testTag(PLACEMENT_TAG).semantics { liveRegion = LiveRegionMode.Polite }, maxSp = 26)
+        FitText(now?.message.orEmpty(), Tone.SCREEN, it.testTag(PLACEMENT_TAG).readAloud(now?.message.orEmpty()), maxSp = 26)
     }
     if (beside) {
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
