@@ -228,6 +228,11 @@ class FakeDevice : DevicePort {
     var obeys = true
     var reads = 0
 
+    /** Da campainha, de 0 a 10. */
+    var bellVolume = 3
+
+    var bellRaises = 0
+
     override fun read(): DeviceReading {
         reads++
         failure?.let { throw it() }
@@ -237,6 +242,19 @@ class FakeDevice : DevicePort {
     override fun raiseMutedVolumes() {
         failure?.let { throw it() }
         if (obeys) reading = reading.copy(alarmMuted = false, voiceMuted = false)
+    }
+
+    override fun raiseBellVolume() {
+        failure?.let { throw it() }
+        bellRaises++
+        if (!obeys) return
+        bellVolume = if (bellVolume < 7 || reading.alarmMuted == true) 7 else 10
+        reading = reading.copy(alarmMuted = false)
+    }
+
+    override fun isBellAtMaximum(): Boolean? {
+        failure?.let { throw it() }
+        return bellVolume == 10
     }
 }
 

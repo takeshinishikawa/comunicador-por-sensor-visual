@@ -43,6 +43,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
 import io.github.takeshinishikawa.comunicador.ui.screens.AlertNotice
+import io.github.takeshinishikawa.comunicador.ui.screens.BellTestButton
 import io.github.takeshinishikawa.comunicador.ui.screens.ComunicadorScreen
 import io.github.takeshinishikawa.comunicador.ui.screens.Invite
 import io.github.takeshinishikawa.comunicador.ui.screens.PhraseFile
@@ -54,10 +55,12 @@ import io.github.takeshinishikawa.comunicador.wiring.InviteKind
 import io.github.takeshinishikawa.comunicador.wiring.InviteStep
 import io.github.takeshinishikawa.comunicador.wiring.VoiceState
 import io.github.takeshinishikawa.comunicador.wiring.closedAfter
+import io.github.takeshinishikawa.comunicador.wiring.hasRoomForBellCheck
 import io.github.takeshinishikawa.comunicador.wiring.invite
 import io.github.takeshinishikawa.comunicador.wiring.inviteFor
 import io.github.takeshinishikawa.comunicador.wiring.leadsToPace
 import io.github.takeshinishikawa.comunicador.wiring.lines
+import io.github.takeshinishikawa.comunicador.wiring.onButton
 import io.github.takeshinishikawa.comunicador.wiring.textOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -159,6 +162,8 @@ class MainActivity : ComponentActivity() {
         val restCorrection by graph.app.restCorrection.collectAsState()
         val copy by graph.app.copy.ui.collectAsState()
         val voice by graph.app.voiceState.collectAsState()
+        val bellCheck = graph.app.bellCheck
+        val bellTest by bellCheck.shown.collectAsState()
         val preview by graph.camera.preview.collectAsState()
         // O convite é da abertura. Depois do primeiro toque ou do olhar funcionando, a faixa de estado basta.
         var closed by rememberSaveable { mutableStateOf(emptySet<InviteStep>()) }
@@ -212,6 +217,8 @@ class MainActivity : ComponentActivity() {
                             else -> null
                         }
                         AlertNotice(it.textOn(state.screen), it.onTop, onFix) { graph.app.alerts.dismiss(it.kind) }
+                    } ?: bellTest?.takeIf { state.hasRoomForBellCheck() }?.let {
+                        AlertNotice(it.text, onTop = false, onFix = if (it.step.leads) bellCheck::press else null, onDismiss = bellCheck::close)
                     },
                     invite = invite?.let { kind ->
                         Invite(
@@ -229,7 +236,9 @@ class MainActivity : ComponentActivity() {
                             onCancel = graph.app.copy::dismiss,
                         )
                     },
-                    voice = remember(voice, pinned, voiceAsked) { voiceSetup(voice, voiceAsked) },
+                    voice = remember(voice, pinned, voiceAsked, bellTest) {
+                        voiceSetup(voice, voiceAsked, BellTestButton(bellTest.onButton(), bellCheck::press))
+                    },
                     measurement = remember(measurement, restCorrection) {
                         TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement)
                     },
@@ -239,7 +248,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun voiceSetup(voice: VoiceState, asked: Int): VoiceSetup {
+    private fun voiceSetup(voice: VoiceState, asked: Int, bell: BellTestButton): VoiceSetup {
         val toFix = voice.invite
         val message = toFix?.message ?: if (voice == VoiceState.READY) "Voz em português: pronta." else "Voz em português: conferindo."
         return VoiceSetup(
@@ -247,6 +256,7 @@ class MainActivity : ComponentActivity() {
             missing = toFix != null,
             action = toFix?.action?.takeIf { !pinned },
             asked = asked,
+            bell = bell,
             onFix = { toFix?.let(::accept) },
         )
     }

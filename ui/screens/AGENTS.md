@@ -15,7 +15,7 @@ dentro de `ComunicadorTheme`.
 | `AlertNotice` + `AlertStrip` | aviso do aparelho no lugar da faixa de estado, com "Fechar" à parte; o gesto da campainha ganha dele, e sem `onTop` só aparece quando a faixa diria que está tudo bem |
 | `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
 | `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app`. O que toma o lugar de outro ignora o toque por 0,7 s |
-| `VoiceSection` | "Voz e campainha", no alto do Ritmo (`VoiceSetup`): uma linha com a voz pronta; faltando, o que fazer e um botão |
+| `VoiceSection` | "Voz e campainha", no alto do Ritmo (`VoiceSetup`): uma linha com a voz pronta; faltando, o que fazer e um botão; e o botão que testa a campainha, que só muda de texto |
 | `PaceScreen` + `Pace` | ritmo e voz (velocidade e tom) do cuidador e lugar do sim e não; fixar o app na tela (`ScreenPin`, quem fixa é `:app`); os três prontos partem do padrão de `AppSettings` |
 | `PhraseFileSection` | a cópia das frases em arquivo, no Ritmo (`PhraseFile`): resposta e resumo vêm à vista sozinhos; sim e não trocados, em destaque |
 | `CreditsScreen` | créditos e licenças, abertos pelo fim do Ritmo, no lugar dele: a lista e, ao tocar, o texto inteiro. Quem lê os arquivos é `:app` |

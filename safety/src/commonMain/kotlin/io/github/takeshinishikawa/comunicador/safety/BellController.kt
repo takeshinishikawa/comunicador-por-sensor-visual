@@ -26,6 +26,8 @@ import kotlinx.coroutines.selects.select
  *
  * Tempo: [clock], monotônico, mede repetição e teto; [wallClockMillis], a hora do dia, só diz há quanto tempo a chamada
  * começou quando o app reabre ([resume]).
+ *
+ * O teste ([test]) anda na mesma fila: o pedido de verdade que chega no meio dele o encerra e é cumprido na hora.
  */
 class BellController internal constructor(
     private val sound: BellSound,
@@ -38,11 +40,15 @@ class BellController internal constructor(
     private sealed interface Command {
         data object Ring : Command
         data object Silence : Command
+        data object Try : Command
         class Resume(val startedAtEpochMillis: Long?) : Command
     }
 
     private val current = MutableStateFlow(BellState())
     override val state: StateFlow<BellState> = current.asStateFlow()
+
+    private val trying = MutableStateFlow(false)
+    override val testing: StateFlow<Boolean> = trying.asStateFlow()
 
     private val commands = Channel<Command>(Channel.UNLIMITED)
 
@@ -64,6 +70,10 @@ class BellController internal constructor(
         commands.trySend(Command.Silence)
     }
 
+    override fun test() {
+        commands.trySend(Command.Try)
+    }
+
     /**
      * Retoma a chamada que estava em curso quando o app caiu, pelo tempo que falta até o teto. Chame uma vez por abertura,
      * depois de ler os ajustes (o teto vem deles). Não faz nada se já houve chamada neste processo.
@@ -78,9 +88,16 @@ class BellController internal constructor(
 
     private suspend fun obey() {
         var rang = false
-        for (command in commands) {
+        var next: Command? = null // o que encerrou um teste
+        while (true) {
+            val command = next ?: commands.receive()
+            next = null
             when (command) {
                 Command.Silence -> continue // sem chamada em curso
+                Command.Try -> {
+                    next = soundOnce()
+                    continue
+                }
                 Command.Ring -> call(startedAt = wallClockMillis(), elapsedMillis = 0L)
                 is Command.Resume -> {
                     val start = command.startedAtEpochMillis
@@ -92,6 +109,23 @@ class BellController internal constructor(
                 }
             }
             rang = true
+        }
+    }
+
+    /** O teste, por [TEST_MILLIS]. @return o pedido que o encerrou antes; `null` = tocou até o fim. */
+    private suspend fun soundOnce(): Command? {
+        trying.value = true
+        try {
+            quietly { sound.test() }
+            val end = nowMillis() + TEST_MILLIS
+            while (true) {
+                val command = nextBefore(end) ?: return null
+                val nothing = command == Command.Try || (command is Command.Resume && command.startedAtEpochMillis == null)
+                if (!nothing) return command
+            }
+        } finally {
+            quietlyNow { sound.stop() }
+            trying.value = false
         }
     }
 
@@ -124,17 +158,24 @@ class BellController internal constructor(
      * Espera até [deadlineMillis]; `true` assim que alguém silenciar. Tocar de novo encerra a espera se [ringAgain] (entre
      * repetições, para soar já); com a campainha soando não muda nada.
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun silencedUntil(deadlineMillis: Long, ringAgain: Boolean): Boolean {
         while (true) {
-            val left = deadlineMillis - nowMillis()
-            if (left <= 0) return false
-            val command = select<Command?> {
-                commands.onReceive { it }
-                onTimeout(left) { null }
-            }
+            val command = nextBefore(deadlineMillis) ?: return false
             if (command == Command.Silence) return true
             if (command == Command.Ring && ringAgain) return false
+        }
+    }
+
+    /** O próximo comando da fila; `null` = nenhum até [deadlineMillis], contado no [clock]. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun nextBefore(deadlineMillis: Long): Command? {
+        while (true) {
+            val left = deadlineMillis - nowMillis()
+            if (left <= 0) return null
+            select<Command?> {
+                commands.onReceive { it }
+                onTimeout(left) { null }
+            }?.let { return it }
         }
     }
 
@@ -164,6 +205,9 @@ class BellController internal constructor(
 
         /** Quanto dura cada toque: um bipe único não chama ninguém (RF-33), e o silêncio deixa a pessoa ser ouvida. */
         const val SOUND_MILLIS: Long = 10_000L
+
+        /** Quanto dura o teste: três voltas do som, o bastante para ouvir de outro cômodo sem parecer chamada. */
+        const val TEST_MILLIS: Long = 3_000L
 
         private const val MILLIS_PER_MINUTE = 60_000L
         private const val NANOS_PER_MILLI = 1_000_000L
