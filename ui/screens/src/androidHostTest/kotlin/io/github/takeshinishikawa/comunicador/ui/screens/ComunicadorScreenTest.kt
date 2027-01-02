@@ -6,6 +6,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -20,10 +22,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -415,7 +420,7 @@ class ComunicadorScreenTest : UiHostTest() {
             onNodeWithContentDescription("Voz mais grave").performScrollTo().performClick()
             onNodeWithContentDescription("Voz mais aguda").performScrollTo().performClick()
             onNodeWithText("Voltar à voz normal").performScrollTo().performClick()
-            onNodeWithText("Voltar aos ajustes").performClick()
+            backToSettings()
             onNodeWithText("Calibrar o olhar de novo").performScrollTo().performClick()
             onNodeWithText("Voltar às frases").performClick()
             assertEquals(
@@ -434,6 +439,82 @@ class ComunicadorScreenTest : UiHostTest() {
                 actions,
             )
         }
+    }
+
+    /**
+     * Um toque duplo no botão da seção não muda o ajuste que aparece embaixo do dedo, nem na volta; passado o tempo, o mesmo toque vale.
+     * A campainha e as frases, na barra, valem na hora.
+     */
+    @Test
+    fun aDoubleTouchOnASectionDoesNotReachWhatAppearsUnderTheFinger() = runComposeUiTest {
+        val voice = VoiceSetup("Voz em português: pronta.", problem = null, action = null, asked = 0, bell = BellTestButton("Testar a campainha") {}) {}
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), { actions += it }, "0.1.7", voice = voice) } }
+        onNodeWithText("Entendi").performClick()
+        fun paneTitle() = every(SemanticsProperties.PaneTitle).single()
+        fun touch(at: Offset) {
+            onRoot().performTouchInput { click(at) }
+            mainClock.advanceTimeBy(100)
+        }
+        fun under(one: Rect, other: Rect): Offset {
+            assertTrue(one.overlaps(other), "$one e $other: o dedo não cairia nos dois")
+            return one.intersect(other).center
+        }
+        for ((part, target) in listOf(SettingsPart.DIRECTIONS to hasText("Nos lados"), SettingsPart.VOICE to hasContentDescription("Voz mais grave"))) {
+            val button = onNodeWithText(part.title).fetchSemanticsNode().boundsInRoot
+            openPart(part)
+            val finger = under(button, onNode(target).fetchSemanticsNode().boundsInRoot)
+            backToSettings()
+            actions.clear()
+            mainClock.autoAdvance = false
+            touch(finger)
+            assertEquals(part.title, paneTitle())
+            touch(finger)
+            assertEquals(emptyList(), actions, part.title)
+            onNodeWithContentDescription("Tocar a campainha").performClick()
+            onNodeWithText("Voltar às frases").performClick()
+            mainClock.advanceTimeBy(100)
+            assertEquals(listOf(UiAction.RingBell, UiAction.Back), actions, "a barra, ${part.title}")
+            mainClock.advanceTimeBy(SETTLE_MILLIS)
+            touch(finger)
+            assertTrue(actions.size == 3 && actions.last() is UiAction.UpdateSettings, "${part.title}: $actions")
+
+            onNodeWithText("Voltar aos ajustes").performClick()
+            mainClock.advanceTimeBy(100)
+            assertEquals("Ajustes", paneTitle())
+            onNodeWithText("Editar frases").performClick()
+            mainClock.advanceTimeBy(100)
+            assertEquals(3, actions.size, "na volta de ${part.title}")
+            mainClock.advanceTimeBy(SETTLE_MILLIS)
+            onNodeWithText("Editar frases").performClick()
+            mainClock.advanceTimeBy(100)
+            assertEquals(UiAction.OpenPhraseEditor, actions.last())
+            mainClock.autoAdvance = true
+        }
+    }
+
+    /** O que muda sem trocar de parte não deixa a tela surda. */
+    @Test
+    fun turningThePhoneOrANewAnswerInTheSamePartDoesNotHoldTheTouch() = runComposeUiTest {
+        val asked = mutableListOf<String>()
+        var phone by mutableStateOf(PORTRAIT)
+        var copy by mutableStateOf(PhraseCopyUi())
+        setContent { Phone(phone, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", copy = PhraseFile(copy, { asked += "salvar" }, {}, {}, {})) } }
+        onNodeWithText("Entendi").performClick()
+        openPart(SettingsPart.COPY)
+        mainClock.autoAdvance = false
+        fun save(what: String) {
+            mainClock.advanceTimeBy(100)
+            onNodeWithText("Salvar em arquivo").performScrollTo()
+            mainClock.advanceTimeBy(400) // a rolagem; com os 100 de antes, ainda menos que SETTLE_MILLIS
+            onNodeWithText("Salvar em arquivo").performClick()
+            mainClock.advanceTimeBy(100)
+            assertEquals(listOf("salvar"), asked, what)
+            asked.clear()
+        }
+        copy = PhraseCopyUi(message = "Salvo.")
+        save("resposta nova")
+        phone = LANDSCAPE
+        save("girou")
     }
 
     @Test
@@ -654,10 +735,10 @@ class ComunicadorScreenTest : UiHostTest() {
     @Test
     fun paceSaysHowTheVoiceIsAndOffersOneButton() = runComposeUiTest {
         var fixed = 0
-        var voice by mutableStateOf(VoiceSetup("Voz em português: pronta.", missing = false, action = null, asked = 0) { fixed++ })
+        var voice by mutableStateOf(VoiceSetup("Voz em português: pronta.", problem = null, action = null, asked = 0) { fixed++ })
         setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", voice = voice, credits = { emptyList() }) } }
         fun asked() {
-            voice = VoiceSetup("Falta.", missing = true, action = "Baixar a voz", asked = voice.asked + 1) { fixed++ }
+            voice = VoiceSetup("Falta.", problem = "falta a voz", action = "Baixar a voz", asked = voice.asked + 1) { fixed++ }
             waitForIdle()
             onNodeWithText("Falta.").assertIsDisplayed()
             assertEquals(listOf("Voz e campainha"), every(SemanticsProperties.PaneTitle))
@@ -666,18 +747,23 @@ class ComunicadorScreenTest : UiHostTest() {
         onNodeWithText("Voz e campainha").assertIsDisplayed()
         openPart(SettingsPart.VOICE)
         onNodeWithText("Voz em português: pronta.").assertIsDisplayed()
-        onNodeWithText("Voltar aos ajustes").performClick()
-        voice = VoiceSetup("Falta.", missing = true, action = "Baixar a voz", asked = 0) { fixed++ }
+        backToSettings()
+        voice = VoiceSetup("Falta.", problem = "falta a voz", action = "Baixar a voz", asked = 0) { fixed++ }
         waitForIdle()
-        onNodeWithText("Voz e campainha: falta a voz").assertIsDisplayed().performClick()
+        onNodeWithText("Voz e campainha: falta a voz").assertIsDisplayed()
+        voice = VoiceSetup("Não respondeu.", problem = "a voz não respondeu", action = null, asked = 0) {}
+        onNodeWithText("Voz e campainha: a voz não respondeu").assertIsDisplayed()
+        absent("falta a voz")
+        voice = VoiceSetup("Falta.", problem = "falta a voz", action = "Baixar a voz", asked = 0) { fixed++ }
+        openPart(SettingsPart.VOICE)
         onNodeWithText("Falta.").assertIsDisplayed()
         onNodeWithText("Baixar a voz").assertIsDisplayed().performClick()
         assertEquals(1, fixed)
         // Da primeira tela, de outra seção, dos créditos ou com o aviso por cima, tocar na faixa abre esta parte.
-        onNodeWithText("Voltar aos ajustes").performClick()
+        backToSettings()
         asked()
         for (other in listOf(SettingsPart.COPY, SettingsPart.CREDITS)) {
-            onNodeWithText("Voltar aos ajustes").performClick()
+            backToSettings()
             openPart(other)
             absent("Falta.")
             asked()
@@ -691,7 +777,7 @@ class ComunicadorScreenTest : UiHostTest() {
     @Test
     fun paceTestsTheBellWithoutMovingAnyButton() = runComposeUiTest {
         var pressed = 0
-        fun setup(label: String) = VoiceSetup("Voz em português: pronta.", missing = false, action = null, asked = 0, bell = BellTestButton(label) { pressed++ }) {}
+        fun setup(label: String) = VoiceSetup("Voz em português: pronta.", problem = null, action = null, asked = 0, bell = BellTestButton(label) { pressed++ }) {}
         var voice by mutableStateOf(setup("Testar a campainha"))
         setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), { actions += it }, "0.1.7", voice = voice) } }
         onNodeWithText("Entendi").performClick()
@@ -782,10 +868,11 @@ class ComunicadorScreenTest : UiHostTest() {
         onNodeWithText("Lendo o arquivo…").assertIsDisplayed()
         gone("Salvar em arquivo")
         gone("Restaurar de um arquivo")
-        onNodeWithText("Voltar aos ajustes").performClick()
+        backToSettings()
         openPart(SettingsPart.VOICE)
         copy = PhraseCopyUi(message = "Não consegui ler o arquivo. Nada mudou.", failed = true)
         onNodeWithText("Não consegui ler o arquivo. Nada mudou.").assertIsDisplayed()
+        settle()
         onNodeWithText("sem senha", substring = true).performScrollTo().assertIsDisplayed()
         onNodeWithText("Salvar em arquivo").performScrollTo().performClick()
         onNodeWithText("Restaurar de um arquivo").performScrollTo().performClick()
@@ -827,7 +914,7 @@ class ComunicadorScreenTest : UiHostTest() {
             shows(part.title)
             phone = PORTRAIT
             shows(part.title)
-            onNodeWithText("Voltar aos ajustes").performClick()
+            backToSettings()
         }
         openPart(SettingsPart.DIRECTIONS)
         state = AppUiState(AppScreen.PHRASES)
@@ -853,7 +940,7 @@ class ComunicadorScreenTest : UiHostTest() {
         state = AppUiState(AppScreen.PACE)
         shows(SettingsPart.COPY.title)
         onNodeWithText("Salvo.").assertIsDisplayed()
-        onNodeWithText("Voltar aos ajustes").performClick()
+        backToSettings()
         shows("Ajustes")
         state = AppUiState(AppScreen.PACE, settings = AppSettings(dwellMillis = 1_500))
         phone = LANDSCAPE
@@ -872,7 +959,7 @@ class ComunicadorScreenTest : UiHostTest() {
     }
 
     private fun ComposeUiTest.openVoiceAgain() {
-        onNodeWithText("Voltar aos ajustes").performClick()
+        backToSettings()
         openPart(SettingsPart.VOICE)
     }
 
@@ -887,6 +974,7 @@ class ComunicadorScreenTest : UiHostTest() {
         assertTrue(onAllNodesWithText("Créditos e licenças").fetchSemanticsNodes().isEmpty())
         list = listOf(Credit("Okio", "Apache-2.0", "Copyright da Okio", "Arquivos", "Texto inteiro da licença"))
         onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        settle()
         onNodeWithText(CREDITS_INTRO).assertIsDisplayed()
         assertEquals(listOf("Créditos e licenças"), every(SemanticsProperties.PaneTitle))
         assertTrue(onAllNodesWithText("Texto inteiro da licença").fetchSemanticsNodes().isEmpty())
@@ -895,7 +983,7 @@ class ComunicadorScreenTest : UiHostTest() {
         onNodeWithText("Copyright da Okio").assertIsDisplayed()
         onNodeWithText("Texto inteiro da licença").performScrollTo().assertIsDisplayed()
         onNodeWithText("Voltar à lista").performClick()
-        onNodeWithText("Voltar aos ajustes").performClick()
+        backToSettings()
         onNodeWithText("Editar frases").performScrollTo().assertIsDisplayed()
         openPart(SettingsPart.CREDITS)
         state = AppUiState(AppScreen.PHRASES)
@@ -916,7 +1004,7 @@ class ComunicadorScreenTest : UiHostTest() {
     fun theDiagnosisIsReadOnlyWhileShownAndClosesWithTheScreen() = runComposeUiTest {
         var state by mutableStateOf(AppUiState(AppScreen.PACE))
         var phone by mutableStateOf(PORTRAIT)
-        var voice by mutableStateOf(VoiceSetup("Falta.", missing = true, action = null, asked = 0) {})
+        var voice by mutableStateOf(VoiceSetup("Falta.", problem = "falta a voz", action = null, asked = 0) {})
         var setup by mutableStateOf<DiagnosisSetup?>(null)
         val live = MutableStateFlow(emptyList<String>())
         setContent { Phone(phone, 1f) { ComunicadorScreen(state, {}, "0.1.7", diagnosis = setup, voice = voice) } }
@@ -930,7 +1018,7 @@ class ComunicadorScreenTest : UiHostTest() {
         onNodeWithText("Entendi").performClick()
         openPart(SettingsPart.PHONE)
         absent(SettingsPart.DIAGNOSIS.title)
-        onNodeWithText("Voltar aos ajustes").performClick()
+        backToSettings()
         setup = DiagnosisSetup({ live.collectAsState().value }, { true })
         collected("nos Ajustes", 0)
         open()
@@ -943,12 +1031,14 @@ class ComunicadorScreenTest : UiHostTest() {
         collected("girou", 1)
         onNodeWithText("Olhar: funcionando").performScrollTo().assertIsDisplayed()
         onNodeWithContentDescription("Tocar a campainha").assertIsDisplayed()
-        onNodeWithText("Voltar aos ajustes").performClick()
+        backToSettings()
         collected("voltou aos Ajustes", 0)
         open()
-        voice = VoiceSetup("Falta.", missing = true, action = null, asked = 1) {}
+        voice = VoiceSetup("Falta.", problem = "falta a voz", action = null, asked = 1) {}
         collected("tocaram na faixa da voz", 0)
+        settle()
         onNodeWithText("Voltar aos ajustes").performScrollTo().performClick()
+        settle()
         open()
         state = AppUiState(AppScreen.PHRASES)
         collected("saiu dos Ajustes", 0)

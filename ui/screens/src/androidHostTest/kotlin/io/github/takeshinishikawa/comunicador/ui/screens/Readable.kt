@@ -102,6 +102,22 @@ internal fun SemanticsNode.textLayout(): TextLayoutResult {
 internal fun ComposeUiTest.openPart(part: SettingsPart) {
     if (part !in SettingsPart.SECTIONS) openPart(SettingsPart.PHONE)
     onNodeWithText(part.title, substring = true).performScrollTo().performClick()
+    settle()
+}
+
+/** De uma parte dos Ajustes à primeira tela, pelo botão do alto. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.backToSettings() {
+    settle()
+    onNodeWithText("Voltar aos ajustes").performClick()
+    settle()
+}
+
+/** Passa o tempo em que a parte que acabou de aparecer ainda não aceita toque. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.settle() {
+    waitForIdle()
+    mainClock.advanceTimeBy(SETTLE_MILLIS + 100)
     waitForIdle()
 }
 

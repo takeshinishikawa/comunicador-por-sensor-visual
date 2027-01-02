@@ -48,7 +48,7 @@ class ReachTest : UiHostTest() {
                 ComunicadorScreen(
                     AppUiState(AppScreen.PACE, gaze = GazeAvailability.Available), {}, "0.1.7",
                     pin = ScreenPin(false) {}, copy = PhraseFile(PhraseCopyUi(), {}, {}, {}, {}),
-                    voice = VoiceSetup("Voz em português: pronta.", false, null, 0, BellTestButton("Testar a campainha") {}) {},
+                    voice = VoiceSetup("Voz em português: pronta.", null, null, 0, BellTestButton("Testar a campainha") {}) {},
                     diagnosis = DiagnosisSetup({ emptyList() }, { true }), credits = { emptyList() },
                 )
             }
@@ -66,8 +66,7 @@ class ReachTest : UiHostTest() {
             for ((part, names) in inside) {
                 openPart(part)
                 check(part.title, names)
-                onNodeWithText("Voltar aos ajustes").performClick()
-                waitForIdle()
+                backToSettings()
             }
         }
         assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))

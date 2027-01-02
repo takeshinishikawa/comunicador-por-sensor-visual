@@ -66,6 +66,7 @@ import io.github.takeshinishikawa.comunicador.wiring.inviteFor
 import io.github.takeshinishikawa.comunicador.wiring.leadsToPace
 import io.github.takeshinishikawa.comunicador.wiring.lines
 import io.github.takeshinishikawa.comunicador.wiring.onButton
+import io.github.takeshinishikawa.comunicador.wiring.problem
 import io.github.takeshinishikawa.comunicador.wiring.textOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -272,7 +273,7 @@ class MainActivity : ComponentActivity() {
         val message = toFix?.message ?: if (voice == VoiceState.READY) "Voz em português: pronta." else "Voz em português: conferindo."
         return VoiceSetup(
             message = if (toFix != null && pinned) "$message $LET_GO_FIRST" else message,
-            missing = toFix != null,
+            problem = voice.problem,
             action = toFix?.action?.takeIf { !pinned },
             asked = asked,
             bell = bell,

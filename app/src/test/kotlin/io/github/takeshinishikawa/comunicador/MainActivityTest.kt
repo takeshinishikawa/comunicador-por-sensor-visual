@@ -123,12 +123,25 @@ class MainActivityTest {
     /** Da primeira tela dos Ajustes a uma seção, pelo botão. */
     private fun AndroidComposeUiTest<MainActivity>.openPart(title: String) {
         onNodeWithText(title, substring = true).performScrollTo().performClick()
+        settle()
+    }
+
+    private fun AndroidComposeUiTest<MainActivity>.backToSettings() {
+        settle()
+        onNodeWithText("Voltar aos ajustes").performClick()
+        settle()
+    }
+
+    /** Passa o tempo em que a parte dos Ajustes que acabou de aparecer ainda não aceita toque. */
+    private fun AndroidComposeUiTest<MainActivity>.settle() {
+        waitForIdle()
+        mainClock.advanceTimeBy(1_000)
         waitForIdle()
     }
 
     private fun AndroidComposeUiTest<MainActivity>.pressBack() {
         assertNotNull(activity).onBackPressedDispatcher.onBackPressed()
-        waitForIdle()
+        settle()
     }
 
     @Test
@@ -172,10 +185,10 @@ class MainActivityTest {
         for (part in listOf("Voz e campainha", "Direções, sim e não", "Cópia das frases e teclado", "App e celular")) {
             openPart(part)
             ringAndSilence()
-            onNodeWithText("Voltar aos ajustes").performClick()
+            backToSettings()
         }
         openPart("App e celular")
-        onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+        openPart("Diagnóstico do app")
         ringAndSilence()
         onNodeWithText("Zerar a medição").performScrollTo().assertIsDisplayed()
         onNodeWithText("Voltar às frases").performClick()
@@ -196,7 +209,7 @@ class MainActivityTest {
         passUntil("texto em destaque") { state.highlightText != null }
         onNodeWithText("Ajustes").performClick()
         openPart("App e celular")
-        onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+        openPart("Diagnóstico do app")
         passUntil("relatório") { onAllNodesWithText("Copiar relatório").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(false, clipboard.hasPrimaryClip())
         onNodeWithText("Copiar relatório").performClick()
@@ -225,7 +238,7 @@ class MainActivityTest {
                 passUntil("campainha parada pelo teto") { !state.bell.isActive }
                 onNodeWithText("Ajustes").performClick()
                 openPart("App e celular")
-                onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+                openPart("Diagnóstico do app")
                 val line = "Campainha que parou sem ninguém silenciar: 1"
                 passUntil("relatório") { onAllNodesWithText(line).fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithText("Campainha: 0 pelo olhar, 1 por toque").assertExists()
@@ -242,7 +255,7 @@ class MainActivityTest {
         onNodeWithText("Agora não, usar o toque").performClick()
         onNodeWithText("Ajustes").performClick()
         openPart("App e celular")
-        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        openPart("Créditos e licenças")
         passUntil("lista de créditos") { onAllNodesWithText("Okio").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("Protocol Buffers").performScrollTo().performClick()
         onNodeWithText("Neither the name of Google Inc.", substring = true).assertExists()
@@ -253,7 +266,7 @@ class MainActivityTest {
         onNodeWithText("gitlab.com/libeigen/eigen", substring = true).assertIsDisplayed() // a MPL-2.0 manda dizer onde está o código
         onNodeWithText("Mozilla Public License Version 2.0", substring = true).assertExists()
         onNodeWithText("Voltar à lista").performClick()
-        onNodeWithText("Voltar aos ajustes").performClick()
+        backToSettings()
         onNodeWithText("Editar frases").assertIsDisplayed()
     }
 
@@ -357,6 +370,7 @@ class MainActivityTest {
         assertNotNull(activity).recreate()
         answer(openCode)
         passUntil("resumo") { copy.summary != null }
+        settle()
         assertEquals(YesNoMapping.UP_YES, state.settings.yesNo)
         onNodeWithText("Atenção: o lugar do Sim e do Não muda.", substring = true).performScrollTo().assertIsDisplayed()
         onNodeWithText("Restaurar agora").performScrollTo().performClick()
@@ -438,7 +452,7 @@ class MainActivityTest {
         onNodeWithText("Agora não, usar o toque").performClick()
         onNodeWithText("Ajustes").performClick()
         openPart("App e celular")
-        onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+        openPart("Diagnóstico do app")
         onNodeWithText("Versão de teste").performClick()
         onNodeWithText("Versão de teste.").assertIsDisplayed()
         pressBack()
@@ -470,7 +484,7 @@ class MainActivityTest {
                 openPart("Direções, sim e não")
                 onNodeWithText("Nos lados").performScrollTo().performClick()
                 onNodeWithText("Nos lados (escolhido)").assertIsDisplayed()
-                onNodeWithText("Voltar aos ajustes").performClick()
+                backToSettings()
                 openPart("Voz e campainha")
                 onNodeWithContentDescription("Voz mais devagar").performScrollTo().performClick()
                 val changed = before.copy(yesNo = YesNoMapping.LEFT_YES, speechRate = 0.9f)
@@ -728,7 +742,7 @@ class MainActivityTest {
             assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
             onNodeWithText("Ajustes").performClick()
             openPart("App e celular")
-            onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+            openPart("Diagnóstico do app")
             passUntil("relatório") { onAllNodesWithText("Copiar relatório").fetchSemanticsNodes().isNotEmpty() } // ao chegar, ele empurra o que está embaixo
             onNodeWithText("Forçar erro").performScrollTo().assertIsDisplayed()
             onNodeWithText("Forçar queda").performScrollTo().assertIsDisplayed()
@@ -848,7 +862,7 @@ class MainActivityTest {
             onNodeWithText("Agora não, usar o toque").performClick()
             onNodeWithText("Ajustes").performClick()
             openPart("App e celular")
-            onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+            openPart("Diagnóstico do app")
             passUntil("relatório") { onAllNodesWithText("Copiar relatório").fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("Correção do descanso: ligada").performScrollTo().performClick()
             onNodeWithText("Correção do descanso: ligada (escolhido)").assertIsDisplayed()

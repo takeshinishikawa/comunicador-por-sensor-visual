@@ -83,6 +83,8 @@ class LayoutTest : UiHostTest() {
     /** Como a sessão manda dentro de um nível: pedaços sem nome e "Voltar" como item de BAIXO. */
     private val inside = long.map { it.copy(title = "") } + Region(Direction.DOWN, "Voltar", listOf(RegionItem("@voltar", "Voltar")))
 
+    private suspend fun noCredits() = emptyList<Credit>()
+
     /** Mostra cada caso em cada tamanho e escala, com o aviso já fechado ou, com [notice], aberto; os Ajustes, em cada uma de [parts]. */
     private fun forEachCase(
         cases: Map<String, AppUiState>,
@@ -100,7 +102,8 @@ class LayoutTest : UiHostTest() {
         var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
         val problems = mutableListOf<String>()
         val place = ScreenPlace()
-        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", pin = pin, copy = copy, voice = voice, place = place) } }
+        val diagnosis = DiagnosisSetup({ emptyList() }, { true }) // com ele e os créditos, a parte App e celular tem todos os botões
+        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", diagnosis = diagnosis, pin = pin, copy = copy, voice = voice, credits = ::noCredits, place = place) } }
         if (!notice) onNodeWithText("Entendi").performClick()
         for (size in sizes) for (fontScale in scales) for ((name, case) in cases) {
             phone = size
@@ -523,7 +526,7 @@ class LayoutTest : UiHostTest() {
     fun paceIsWholeWithTheVoiceMissing() = paceIsWholeWith(
         VoiceSetup(
             noVoice + "Toque em Baixar a voz e, na lista, escolha português (Brasil). Precisa de internet só para baixar.",
-            missing = true, action = "Abrir os ajustes de voz", asked = 0, bell = BellTestButton("Campainha sem som. Aumente o volume do alarme nos ajustes do celular.") {},
+            problem = LONGEST_PROBLEM, action = "Abrir os ajustes de voz", asked = 0, bell = BellTestButton("Campainha sem som. Aumente o volume do alarme nos ajustes do celular.") {},
         ) {},
     )
 
@@ -531,7 +534,7 @@ class LayoutTest : UiHostTest() {
     fun paceIsWholeWithTheVoiceMissingAndTheAppPinned() = paceIsWholeWith(
         VoiceSetup(
             noVoice + "Toque em Abrir a loja e instale o app de voz do Google. Depois volte aqui. Solte o app antes: volte aos ajustes e abra App e celular.",
-            missing = true, action = null, asked = 0, bell = BellTestButton("Está no volume máximo. Deixe o celular mais perto.") {},
+            problem = LONGEST_PROBLEM, action = null, asked = 0, bell = BellTestButton("Está no volume máximo. Deixe o celular mais perto.") {},
         ) {},
     )
 
@@ -700,9 +703,16 @@ class LayoutTest : UiHostTest() {
             mapOf("ajustes com tudo" to cases.getValue("ajustes")), sizes = listOf(SMALL), pin = ScreenPin(true) {}, copy = PhraseFile(PhraseCopyUi(), {}, {}, {}, {}),
             voice = VoiceSetup(
                 noVoice + "Toque em Baixar a voz e, na lista, escolha português (Brasil). Precisa de internet só para baixar.",
-                missing = true, action = "Abrir os ajustes de voz", asked = 0, bell = BellTestButton("Está no volume máximo. Deixe o celular mais perto.") {},
+                problem = LONGEST_PROBLEM, action = "Abrir os ajustes de voz", asked = 0, bell = BellTestButton("Está no volume máximo. Deixe o celular mais perto.") {},
             ) {},
         ) { readingProblems(scrolls = true) }
+        forEachCase(
+            mapOf("ajustes com a voz em aviso" to cases.getValue("ajustes")), scales = listOf(1f, 1.3f, 2f), sizes = listOf(SMALL), parts = listOf(null),
+            voice = VoiceSetup("", LONGEST_PROBLEM, null, 0) {},
+        ) {
+            onNodeWithText("Voz e campainha: $LONGEST_PROBLEM").assertExists()
+            readingProblems(scrolls = true)
+        }
     }
 
     /** "Editar", "Ocultar" e os outros crescem com a fonte: com ela grande, as setas descem. Na normal, tudo numa linha só. */
@@ -857,3 +867,6 @@ class LayoutTest : UiHostTest() {
         }
     }
 }
+
+/** O maior rótulo de `VoiceState.problem` (`:app`), no botão da seção. */
+private const val LONGEST_PROBLEM = "a voz não respondeu"

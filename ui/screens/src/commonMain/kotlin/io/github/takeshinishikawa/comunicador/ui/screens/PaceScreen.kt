@@ -40,7 +40,7 @@ class ScreenPin(val pinned: Boolean, val onChange: (Boolean) -> Unit)
 
 /**
  * Ajustes: a tela de quem cuida, só por toque. Cada mudança vale na hora. Na primeira tela, o que mais se usa e as seções; o resto, a um toque.
- * A parte aberta está em [place].
+ * A parte aberta está em [place]; a que toma o lugar de outra só aceita toque na tela depois de [SETTLE_MILLIS].
  */
 @Composable
 internal fun PaceContent(
@@ -59,15 +59,16 @@ internal fun PaceContent(
     val close = { place.part = null }
     val button = Modifier.fillMaxWidth().height(64.dp)
     val scroll = rememberScrollState() // voltar de uma parte devolve a primeira tela onde estava
+    val area = modifier.ignoringTouchUntil(rememberSettled(place.part))
     when (place.part) {
-        null -> FirstScreen(settings, voice?.missing == true, { place.part = it }, update, onAction, modifier, scroll)
-        SettingsPart.VOICE -> Section(SettingsPart.VOICE, close, modifier) { VoiceSettings(settings, voice, button, update) }
-        SettingsPart.DIRECTIONS -> Section(SettingsPart.DIRECTIONS, close, modifier) { Directions(settings, update) }
-        SettingsPart.COPY -> Section(SettingsPart.COPY, close, modifier) {
+        null -> FirstScreen(settings, voice?.problem, { place.part = it }, update, onAction, area, scroll)
+        SettingsPart.VOICE -> Section(SettingsPart.VOICE, close, area) { VoiceSettings(settings, voice, button, update) }
+        SettingsPart.DIRECTIONS -> Section(SettingsPart.DIRECTIONS, close, area) { Directions(settings, update) }
+        SettingsPart.COPY -> Section(SettingsPart.COPY, close, area) {
             if (copy != null) PhraseFileSection(copy, settings, button)
             ForgetWords(button) { onAction(UiAction.ForgetWords) }
         }
-        SettingsPart.PHONE -> Section(SettingsPart.PHONE, close, modifier) {
+        SettingsPart.PHONE -> Section(SettingsPart.PHONE, close, area) {
             if (pin != null) Pinning(pin, button)
             Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)
             SideBySide(listOfNotNull(SettingsPart.DIAGNOSIS.takeIf { diagnosis != null }, SettingsPart.CREDITS.takeIf { credits != null })) { next, half ->
@@ -75,15 +76,15 @@ internal fun PaceContent(
             }
         }
         // Só se abrem pelos botões acima, que só existem com eles.
-        SettingsPart.DIAGNOSIS -> if (diagnosis != null) DiagnosisContent(diagnosis, close, modifier)
-        SettingsPart.CREDITS -> if (credits != null) CreditsContent(credits, close, modifier)
+        SettingsPart.DIAGNOSIS -> if (diagnosis != null) DiagnosisContent(diagnosis, close, area)
+        SettingsPart.CREDITS -> if (credits != null) CreditsContent(credits, close, area)
     }
 }
 
 @Composable
 private fun FirstScreen(
     settings: AppSettings,
-    voiceMissing: Boolean,
+    voiceProblem: String?,
     onOpen: (SettingsPart) -> Unit,
     update: (AppSettings) -> Unit,
     onAction: (UiAction) -> Unit,
@@ -112,8 +113,8 @@ private fun FirstScreen(
         }
         SettingsPart.SECTIONS.chunked(2).forEach { pair ->
             SideBySide(pair) { part, half ->
-                val warns = voiceMissing && part == SettingsPart.VOICE
-                BarButton(part.title + if (warns) ": falta a voz" else "", { onOpen(part) }, half, if (warns) Tone.WARNING else Tone.QUIET)
+                val problem = voiceProblem.takeIf { part == SettingsPart.VOICE }
+                BarButton(part.title + if (problem != null) ": $problem" else "", { onOpen(part) }, half, if (problem != null) Tone.WARNING else Tone.QUIET)
             }
         }
     }

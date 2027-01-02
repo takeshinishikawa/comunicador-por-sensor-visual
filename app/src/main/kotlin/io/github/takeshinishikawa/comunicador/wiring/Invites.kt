@@ -22,8 +22,8 @@ enum class InviteKind(
     ),
     UNBLOCK_CAMERA(
         InviteStep.CAMERA,
-        "O celular está bloqueando a câmera para este app. Nos ajustes, toque em Permissões, depois em Câmera e em Permitir.",
-        "Abrir os ajustes",
+        "O celular está bloqueando a câmera para este app. Nos ajustes do celular, toque em Permissões, depois em Câmera e em Permitir.",
+        "Abrir os ajustes do celular",
     ),
     DOWNLOAD_VOICE(
         InviteStep.VOICE,
@@ -70,6 +70,14 @@ val VoiceState.invite: InviteKind?
         VoiceState.TO_DOWNLOAD -> InviteKind.DOWNLOAD_VOICE
         VoiceState.TO_INSTALL -> InviteKind.INSTALL_VOICE
         VoiceState.NOT_ANSWERING -> InviteKind.CHECK_VOICE
+    }
+
+/** O mesmo em poucas palavras, para o botão da seção nos Ajustes: só falta a voz que um motor respondeu que não tem. */
+val VoiceState.problem: String?
+    get() = when (this) {
+        VoiceState.CHECKING, VoiceState.READY -> null
+        VoiceState.TO_DOWNLOAD, VoiceState.TO_INSTALL -> "falta a voz"
+        VoiceState.NOT_ANSWERING -> "a voz não respondeu"
     }
 
 /**
