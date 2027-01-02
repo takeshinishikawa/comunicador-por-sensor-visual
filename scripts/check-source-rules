@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Duas regras de privacidade (AGENTS.md §1) lidas direto do código de produção (.kt e .java). Reprova:
+#   1. nos módulos que vão para o :app (todos, menos lab/, tools/ e core/testing/): android.util.Log, Log.x, print,
+#      println, printStackTrace, System.out/err e java.util.logging. Log é só pelo SafeLog (código + números); a única saída
+#      é o LogcatLog, no AppGraph.kt, preso às duas linhas exatas de hoje, uma vez cada;
+#   2. em vision/, arquivo que cite com.google.mediapipe, ImageProxy, android.graphics.Bitmap ou android.media.Image com
+#      declaração de topo que não seja internal ou private (a palavra tem de estar na mesma linha de class, fun, val…).
+# Comentário não conta; texto entre aspas conta. Ficam fora as pastas de teste (src/test, src/*Test) e o que o Gradle gera.
+#
+# Não vê: Log com outro nome de outra biblioteca ou por reflexão, EventLog, o que as bibliotecas escrevem por conta
+# própria, tipo de quadro ou do MediaPipe deduzido pelo compilador num arquivo que não o cita ou importado com *, e o que
+# vem depois de aspas dentro de ${...} com // ou /* no texto. Isso fica com a revisão.
+#
+# Uso: scripts/check-source-rules [raiz]   (sem Gradle nem SDK; a raiz serve ao teste)
+set -euo pipefail
+
+ROOT="$(cd "${1:-$(dirname "${BASH_SOURCE[0]}")/..}" && pwd)"
+cd "$ROOT"
+W='(^|[^A-Za-z0-9_])'
+LOG="android\.util\.Log|${W}Log[[:space:]]*(\.|::|\$)|${W}print(ln)?[[:space:]]*\(|::print(ln)?\b|printStackTrace|${W}System\.(out|err)|java\.util\.logging"
+LOG_POINT='app/src/main/kotlin/io/github/takeshinishikawa/comunicador/AppGraph.kt'
+export LOG_IMPORT='import android.util.Log'
+export LOG_CALL='        Log.i("Comunicador", "${code.code} $v1 $v2 $v3")'
+TEST_SET='(^|/)src/(test([A-Z][^/]*)?|[^/]*Test([A-Z][^/]*)?)/'
+fail=0
+seen=0
+seen_vision=0
+
+report() { # motivo, arquivo, linhas
+  echo "ERRO: $1" >&2
+  sed "s|^|  $2:|" <<<"$3" >&2
+  fail=1
+}
+
+# O arquivo sem comentários, com as mesmas linhas. Lê as aspas para "image/*" ou "https://" não esconder o que vem depois.
+without_comments() {
+  perl -0777 -pe 's{("""[\s\S]*?"{3,}|"(?:\\.|[^"\\\n])*"|\x27(?:\\.|[^\x27\\\n])+\x27)|//[^\n]*|/\*[\s\S]*?\*/}
+    {defined $1 ? $1 : " " . ($& =~ tr/\n//cdr)}gex' "$1"
+}
+
+# Declarações de topo sem internal nem private: esvazia textos, parênteses e chaves (com as mesmas linhas) e lê o que sobra.
+exposed_declarations() {
+  perl -0777 -ne '
+    my @source = split /\n/;
+    s{"""[\s\S]*?"{3,}|"(?:\\.|[^"\\\n])*"|\x27(?:\\.|[^\x27\\\n])+\x27}{$& =~ tr/\n//cdr}ge;
+    s/(\((?:[^()]++|(?1))*+\))/" " . ($1 =~ tr,\n,,cdr)/ge;
+    s/(\{(?:[^{}]++|(?1))*+\})/" " . ($1 =~ tr,\n,,cdr)/ge;
+    my $n = 0;
+    for my $line (split /\n/) {
+      $n++;
+      for (split /;/, $line) {
+        next unless /^\s*(?:@\S+\s+)*((?:[a-z]+\s+)*)(?:class|interface|object|fun|val|var|typealias|enum|record)\b/;
+        my $modifiers = $1;
+        print("$n:$source[$n - 1]\n"), last unless $modifiers =~ /\b(?:internal|private)\b/;
+      }
+    }'
+}
+
+while IFS= read -r -d '' f; do
+  f="${f#./}"
+  # Saída do Gradle (pasta build fora de src/) não é fonte.
+  case "/${f%%/src/*}/" in */build/*) continue ;; esac
+  # Lista do que fica fora: módulo novo entra sozinho.
+  case "$f" in lab/* | tools/* | core/testing/*) continue ;; esac
+  if [[ "$f" =~ $TEST_SET ]]; then continue; fi
+  seen=$((seen + 1))
+  text="$(without_comments "$f")"
+
+  if hits="$(grep -nE "$LOG" <<<"$text")"; then
+    if [ "$f" = "$LOG_POINT" ]; then
+      hits="$(awk '{ l = $0; sub(/^[0-9]+:/, "", l) } (l == ENVIRON["LOG_IMPORT"] || l == ENVIRON["LOG_CALL"]) && !used[l]++ { next } 1' <<<"$hits")"
+    fi
+    if [ -n "$hits" ]; then report "log fora do SafeLog (só código e números, pelo LogcatLog do AppGraph.kt)" "$f" "$hits"; fi
+  fi
+
+  case "$f" in vision/*) seen_vision=$((seen_vision + 1)) ;; *) continue ;; esac
+  if grep -qE 'com\.google\.mediapipe|ImageProxy|android\.graphics\.Bitmap|android\.media\.Image\b' <<<"$text"; then
+    hits="$(exposed_declarations <<<"$text")"
+    if [ -n "$hits" ]; then report "arquivo que usa quadro da câmera ou MediaPipe com declaração pública (use internal ou private)" "$f" "$hits"; fi
+  fi
+done < <(find . \( -name .git -o -name .gradle -o -name .kotlin \) -prune -o -type f \( -name '*.kt' -o -name '*.java' \) -print0)
+
+# Raiz errada, pasta que mudou de nome ou busca quebrada não pode passar por "nada encontrado".
+[ "$seen_vision" -gt 0 ] || { echo "ERRO: nenhum arquivo de código em $ROOT/vision" >&2; exit 1; }
+[ "$fail" -eq 0 ] && echo "OK: log só pelo SafeLog ($seen arquivos) e quadro e MediaPipe fora da API pública de :vision ($seen_vision)"
+exit "$fail"

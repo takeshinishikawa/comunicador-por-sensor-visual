@@ -33,7 +33,7 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 ## 1. Privacidade (inegociável)
 - Quadros da câmera e landmarks **só em RAM**. Nunca gravar em disco, log, banco, backup, cache ou rede (exceção única abaixo).
 - Landmarks nunca saem de `:vision`; o resto do app só vê `FaceFeatures` (escalares). Tipos `MPImage`, `ImageProxy`,
-  `NormalizedLandmark` nunca aparecem em API pública.
+  `NormalizedLandmark` nunca aparecem em API pública (`scripts/check-source-rules` barra).
 - **Exceção única, aprovada pelo dono em 27/12/2026: a gravação do Teste do olhar, só no `:lab:f0`.** Vale com tudo isto junto:
   só durante esse teste e só com escolha explícita na tela; só o dono testando em si mesmo (outra pessoa exige consentimento
   escrito e nova decisão dele); só 44 pontos dos olhos, íris e narinas + posição da cabeça e os números de `FaceFeatures` que
@@ -42,7 +42,8 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
   gravação ou trecho dela nunca entra no repositório, em teste, issue, PR ou log. Única porta: `LabFacePoints`, de `:vision`,
   que `scripts/check-face-points` barra fora de `vision/` e `lab/f0/`. Ampliar é decisão do dono, não da tarefa.
 - `:data` e `:safety` não dependem de `:vision`.
-- Sem telemetria, análise, anúncios ou SDK de rede. Logs só com `EventCode` + números (`SafeLog`).
+- Sem telemetria, análise, anúncios ou SDK de rede. Logs só com `EventCode` + números (`SafeLog`); `Log`, `println` e afins,
+  `scripts/check-source-rules` barra fora do `LogcatLog`.
 
 ## 2. Permissões Android (lista permitida, checada na CI por `scripts/check-permissions`)
 | Módulo | Permitidas |
@@ -78,8 +79,10 @@ um arquivo do módulo com a ferramenta Read (`cat` e `git diff` não contam): ab
 ./gradlew :lab:f0:assembleDebug     # APK do laboratório (precisa do Android SDK e de python3 ≥ 3.12 com venv: gera as vozes int8)
 scripts/test/check-permissions-test.sh   # teste do próprio script (fixtures)
 scripts/check-face-points           # pontos do rosto só em vision/ e lab/f0/ (§1); teste: scripts/test/check-face-points-test.sh
+scripts/check-source-rules          # log só pelo SafeLog; quadro e MediaPipe fora da API de :vision (§1); teste: scripts/test/check-source-rules-test.sh
 scripts/check-licenses              # licença (POM) de tudo que vai para o binário + nomes proibidos no APK + créditos do `:app` (precisa do SDK e do APK gerado)
 scripts/test/build-rules-test.sh    # prova que as regras entre módulos e de licença reprovam (violações plantadas; `modulos` roda sem SDK)
+scripts/check-apk-size              # APK do app até 50 MB por ABI, com as duas ABIs (precisa do APK gerado); teste: scripts/test/check-apk-size-test.sh
 scripts/check-permissions           # manifesto mesclado x lista permitida (debug e release; precisa do SDK)
 ./gradlew :tools:replay:run --args="serie.ffs"   # replay de .ffs pelos componentes de :gaze (ferramenta JVM)
 ```
