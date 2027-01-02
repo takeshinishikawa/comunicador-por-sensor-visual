@@ -82,6 +82,7 @@ scripts/check-face-points           # pontos do rosto só em vision/ e lab/f0/ (
 scripts/check-source-rules          # log só pelo SafeLog; quadro e MediaPipe fora da API de :vision (§1); teste: scripts/test/check-source-rules-test.sh
 scripts/check-licenses              # licença (POM) de tudo que vai para o binário + nomes proibidos no APK + créditos do `:app` (precisa do SDK e do APK gerado)
 scripts/test/build-rules-test.sh    # prova que as regras entre módulos e de licença reprovam (violações plantadas; `modulos` roda sem SDK)
+scripts/check-apk-size              # APK do app até 50 MB por ABI, com as duas ABIs (precisa do APK gerado); teste: scripts/test/check-apk-size-test.sh
 scripts/check-permissions           # manifesto mesclado x lista permitida (debug e release; precisa do SDK)
 ./gradlew :tools:replay:run --args="serie.ffs"   # replay de .ffs pelos componentes de :gaze (ferramenta JVM)
 ```
