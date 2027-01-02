@@ -31,6 +31,16 @@ class InvitesTest {
         }
     }
 
+    /** A fixação segura e a luz (RS-06), antes de calibrar e só ali. */
+    @Test
+    fun onlyTheCalibrationInviteSaysHowToHoldThePhone() {
+        val said = InviteKind.CALIBRATE.details.joinToString(" ")
+        listOf("suporte firme", "cordão de segurança", "35 a 50 cm", "Nunca no corpo", "travesseiro", "em cima do rosto", "luz de frente").forEach {
+            assertTrue(it in said, it)
+        }
+        (InviteKind.entries - InviteKind.CALIBRATE).forEach { assertTrue(it.details.isEmpty(), "$it") }
+    }
+
     private val noCamera = off(GazeUnavailableReason.NO_PERMISSION)
     private val uncalibrated = off(GazeUnavailableReason.NOT_CALIBRATED)
     private val mute = mapOf(

@@ -1,4 +1,4 @@
-name: Prova voz
+name: Prova posição
 on: { push: { branches: ["prova/voz-sistema"] } }
 permissions: { contents: read, actions: read }
 jobs:
@@ -18,7 +18,7 @@ jobs:
     needs: apk
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { api: [26] } }
+    strategy: { fail-fast: false, matrix: { api: [26, 30, 33, 36] } }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - env: { GH_TOKEN: "${{ github.token }}" }
@@ -31,10 +31,10 @@ jobs:
           for i in 1 2 3; do sdkmanager --install emulator "$IMG" </dev/null 2>&1 | tr "\r" "\n" | tail -1; [ -d "$ANDROID_HOME/system-images/android-${{ matrix.api }}" ] && break; sleep 10; done
           export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
           echo no | avdmanager create avd -n t -k "$IMG" -d pixel_4 >/dev/null
-          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -gpu swiftshader_indirect -change-locale pt-BR >emu.log 2>&1 &
+          emulator -avd t -no-window -no-audio -camera-front emulated -no-boot-anim -no-snapshot -memory 4096 -gpu swiftshader_indirect -change-locale pt-BR >emu.log 2>&1 &
           E=$!; sleep 15; kill -0 $E || { cat emu.log; exit 1; }
           timeout 120 adb wait-for-device || { cat emu.log; exit 1; }; timeout 480 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done' || { tail -20 emu.log; exit 1; }
-          sleep 75; timeout 900 python3 -u prova/casos_voz.py apk/d.apk
+          sleep 75; timeout 900 python3 -u prova/casos_posicao.py apk/d.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: "saida-${{ matrix.api }}", path: saida, retention-days: 7 }

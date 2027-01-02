@@ -49,6 +49,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.core.ui.Region
 import io.github.takeshinishikawa.comunicador.core.ui.RegionItem
 import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -304,6 +305,68 @@ class LayoutTest : UiHostTest() {
                     if (point(look) != calibrated[look]) problems += "$case: ponto em ${point(look)}, e na calibração em ${calibrated[look]}"
                     if (message.overlaps(point(look))) problems += "$case: a mensagem está no ponto"
                 }
+            }
+        }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
+    }
+
+    /**
+     * O convite de calibrar e a calibração que falhou, com a posição ao vivo: cada linha inteira e à vista sem rolar, o resto inteiro quando
+     * rolado, e nenhum botão muda de lugar quando a linha muda ou some. Textos de `InviteKind`, `Placement` e `PhoneAdvice`.
+     */
+    @Test
+    fun theLivePlacementIsWholeAndMovesNoButton() = runComposeUiTest {
+        val mold = FaceMark(0f, 0f, 0.29f, 0.41f)
+        val lines = listOf(
+            PositionUi("O celular está baixo ou inclinado. Se der, ponha na altura dos olhos, reto.", mold = mold, outline = mold),
+            PositionUi("Não vejo o rosto. Ponha o celular de frente para a pessoa.", mold = mold),
+            PositionUi("Ponha o celular na frente do rosto.", mold = mold, outline = FaceMark(-0.4f, 0.3f, 0.35f, 0.5f), arrow = Direction.LEFT),
+            PositionUi("Posição boa. Toque em Calibrar.", mold = mold, outline = FaceMark(0f, 0f, 0.27f, 0.38f)),
+        )
+        val invite = Invite(
+            "Para quem cuida: falta calibrar o olhar.", "Calibrar", {}, {}, showsPlacement = true,
+            details = listOf(
+                "Prenda o celular num suporte firme, com cordão de segurança.", "Nunca no corpo, no travesseiro nem em cima do rosto.",
+                "Distância do rosto: 35 a 50 cm.", "Deixe a luz de frente para a pessoa, não atrás dela.",
+                "A voz diz para onde olhar e leva menos de meio minuto.",
+            ),
+        )
+        fun failed(message: String, vararg weak: Direction) =
+            AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(null, message, failed = true, weakSides = weak.toSet()))
+        val screens = mapOf(
+            "convite" to AppUiState(AppScreen.PHRASES, short, gaze = GazeAvailability.Unavailable(GazeUnavailableReason.NOT_CALIBRATED)),
+            "falhou" to failed("Não consegui ver bem os olhos. Confira a luz e a posição do celular."),
+            "falhou pelos lados" to failed("Alguns lados ficaram fracos. Olhe bem para a borda da tela.", Direction.LEFT, Direction.RIGHT),
+        )
+        val placement = MutableStateFlow<PositionUi?>(null)
+        var phone by mutableStateOf(PORTRAIT)
+        var scale by mutableStateOf(1f)
+        var state by mutableStateOf(screens.values.first())
+        val problems = mutableListOf<String>()
+        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", invite, placement = placement) } }
+        onNodeWithText("Entendi").performClick()
+        fun show(line: PositionUi?) {
+            placement.value = line
+            mainClock.advanceTimeByFrame()
+            waitForIdle()
+        }
+        // Sem rolar: o que está fora da rolagem não pode se mexer.
+        fun buttons() = onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }
+        for (size in listOf(PORTRAIT, LANDSCAPE)) for (fontScale in listOf(1f, 1.3f, 2f)) for ((name, screen) in screens) {
+            phone = size
+            scale = fontScale
+            state = screen
+            show(null)
+            val before = buttons()
+            for (line in lines) {
+                show(line)
+                val case = "$name, $size, fonte $fontScale×, ${line.message}"
+                if (buttons() != before) problems += "$case: os botões mudaram"
+                onNodeWithText(line.message).assertIsDisplayed()
+            }
+            for (line in lines) {
+                show(line)
+                problems += readingProblems(scrolls = true).map { "$name, $size, fonte $fontScale×, ${line.message}: $it" }
             }
         }
         assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))

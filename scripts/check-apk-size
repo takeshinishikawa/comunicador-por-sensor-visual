@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Reprova APK do :app acima de 50.000.000 bytes (RNF-04, por ABI) e anota o tamanho de cada um no check do PR.
+# Exige um APK de cada ABI. O laboratório fica fora: nunca é publicado.
+#
+# Limite: mede o APK que foi gerado (a CI só gera o de debug) e reconhece a ABI pelo nome do arquivo.
+#
+# Uso: scripts/check-apk-size [pasta]   (depois de ./gradlew :app:assembleDebug; a pasta serve ao teste)
+set -euo pipefail
+
+DIR="${1:-$(dirname "${BASH_SOURCE[0]}")/../app/build/outputs/apk}"
+LIMIT=50000000
+ABIS=(arm64-v8a armeabi-v7a)
+fail=0
+names=""
+
+[ -d "$DIR" ] || { echo "ERRO: pasta de APKs não encontrada: $DIR" >&2; exit 1; }
+while IFS= read -r -d '' f; do
+  name="$(basename "$f")"
+  size="$(stat -c %s "$f")"
+  names+="$name"$'\n'
+  echo "::notice title=Tamanho do APK::$name: $size bytes"
+  if [ "$size" -gt "$LIMIT" ]; then echo "ERRO: $name tem $size bytes, acima do limite de $LIMIT" >&2; fail=1; fi
+done < <(find "$DIR" -type f -name '*.apk' -print0)
+
+for abi in "${ABIS[@]}"; do
+  if ! grep -qF -- "$abi" <<<"$names"; then echo "ERRO: nenhum APK $abi em $DIR" >&2; fail=1; fi
+done
+[ "$fail" -eq 0 ] && echo "OK: APKs do app dentro de $LIMIT bytes"
+exit "$fail"

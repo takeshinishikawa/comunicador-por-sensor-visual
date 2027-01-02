@@ -41,6 +41,7 @@ afterProject { p ->
   }
   if (p.path in [':data', ':safety', ':communication'])
     mod('commonMainImplementation', p.rootProject.findProject(':vision') ? ':vision' : ':gaze')
+  if (p.path == ':app') mod('releaseImplementation', ':lab:f0')
   if (p.path == ':ui:designsystem') mod('commonMainImplementation', ':interaction')
   if (p.path == ':ui:screens') mod('commonMainImplementation', ':data')
   if (p.path == ':vision') lib('androidMainApi', 'com.google.mediapipe:tasks-vision:0.10.35')
@@ -63,6 +64,7 @@ EOF
     echo "pulado (sem Android SDK) - :lab:*, :ui:*, MediaPipe como api e plugin Android em :tools:*"; return
   fi
   expect "dependência de :lab:*" ":gaze: 'commonMainImplementation' depende de :lab:f0: nenhum módulo pode depender de :lab:*"
+  expect ":app com o laboratório só no release" ":app: 'releaseImplementation' depende de :lab:f0: nenhum módulo pode depender de :lab:*"
   expect ":ui:designsystem além de :core" ":ui:designsystem: 'commonMainImplementation' depende de :interaction: fora da lista permitida (permitidos: :core)"
   expect ":ui:screens além de :core e :ui:designsystem" ":ui:screens: 'commonMainImplementation' depende de :data: fora da lista permitida (permitidos: :core, :ui:designsystem)"
   expect "MediaPipe como api" ":vision: 'androidMainApi' depende de com.google.mediapipe:tasks-vision: com.google.mediapipe não pode ser 'api'"

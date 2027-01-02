@@ -258,6 +258,30 @@ class FakeDevice : DevicePort {
     }
 }
 
+/** O sensor de luz: manda [value] ao ligar e a cada mudança. Conta quantos estão ligados. */
+class FakeLight : LightPort {
+    val value = MutableStateFlow(300f)
+
+    /** Celular sem sensor: o fluxo acaba sem mandar nada. */
+    var missing = false
+    var failure: (() -> Throwable)? = null
+    var on = 0
+    var mostOn = 0
+    override val lux: Flow<Float> = flow {
+        if (missing) return@flow
+        on++
+        mostOn = maxOf(mostOn, on)
+        try {
+            value.collect { now ->
+                failure?.let { throw it() }
+                emit(now)
+            }
+        } finally {
+            on--
+        }
+    }
+}
+
 /** O arquivo das falhas, que fica de um processo para o outro, e a hora do dia. */
 class FakeFailureFile : FailureFile {
     var text: String? = null
@@ -312,6 +336,7 @@ class AppRig(
     val camera = FakeCamera(clock)
     val voice = FakeVoice(clock)
     val device = FakeDevice()
+    val light = FakeLight()
     val events = mutableListOf<EventCode>()
     val uncaught = mutableListOf<Throwable>()
     private val log = object : SafeLog {
@@ -320,7 +345,7 @@ class AppRig(
     val scope = CoroutineScope(
         SupervisorJob() + StandardTestDispatcher(test.testScheduler) + CoroutineExceptionHandler { _, e -> uncaught += e },
     )
-    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log, words, drafts, background ?: StandardTestDispatcher(test.testScheduler), device, FailureHistory(failures) { failures.now }, files, { "2027-01-01" })
+    val app = AppController(phrases, settings, disk, bellPort, voice, camera, clock, scope, log, words, drafts, background ?: StandardTestDispatcher(test.testScheduler), device, FailureHistory(failures) { failures.now }, files, { "2027-01-01" }, light)
     val state: AppUiState get() = app.state.value
 
     fun open(permission: Boolean = true) {

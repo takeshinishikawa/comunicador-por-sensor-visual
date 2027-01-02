@@ -3,6 +3,8 @@ package io.github.takeshinishikawa.comunicador.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -13,26 +15,50 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
+import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.FitText
 import io.github.takeshinishikawa.comunicador.ui.designsystem.LookPoint
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
+import kotlinx.coroutines.flow.StateFlow
 
 /** Com alvo na tela só há o alvo e a mensagem embaixo; sem alvo, ou quando falha, mensagem grande e o que dá para refazer. */
 @Composable
-internal fun CalibrationContent(calibration: CalibrationUi?, settings: AppSettings, onAction: (UiAction) -> Unit, modifier: Modifier) {
+internal fun CalibrationContent(
+    calibration: CalibrationUi?,
+    settings: AppSettings,
+    placement: StateFlow<PositionUi?>?,
+    landscape: Boolean,
+    onAction: (UiAction) -> Unit,
+    modifier: Modifier,
+) {
     val step = calibration?.step
     if (calibration != null && step != null && !calibration.failed) {
         Collecting(step, calibration.message, modifier)
+    } else if (calibration?.failed == true && placement != null) {
+        // A posição ao vivo fica fora da rolagem e com o lugar guardado: ela muda, e os botões não.
+        val gap = Arrangement.spacedBy(8.dp)
+        if (landscape) {
+            Row(modifier, horizontalArrangement = gap) {
+                LivePlacement(placement, beside = false, Modifier.weight(0.36f).fillMaxHeight())
+                Outcome(calibration, settings, MaterialTheme.typography.titleMedium, onAction, Modifier.weight(0.64f).fillMaxHeight())
+            }
+        } else {
+            Column(modifier, verticalArrangement = gap) {
+                LivePlacement(placement, beside = true, Modifier.fillMaxWidth().height(PLACEMENT_HEIGHT))
+                Outcome(calibration, settings, MaterialTheme.typography.titleLarge, onAction, Modifier.fillMaxWidth().weight(1f))
+            }
+        }
     } else {
-        Outcome(calibration, settings, onAction, modifier)
+        Outcome(calibration, settings, MaterialTheme.typography.headlineSmall, onAction, modifier)
     }
 }
 
@@ -56,7 +82,7 @@ internal fun LookTarget(step: Direction, modifier: Modifier) {
 internal val MESSAGE_HEIGHT = 56.dp
 
 @Composable
-private fun Outcome(calibration: CalibrationUi?, settings: AppSettings, onAction: (UiAction) -> Unit, modifier: Modifier) {
+private fun Outcome(calibration: CalibrationUi?, settings: AppSettings, messageStyle: TextStyle, onAction: (UiAction) -> Unit, modifier: Modifier) {
     val failed = calibration?.failed == true
     Column(
         modifier = modifier.verticalScrollWithBar().padding(8.dp),
@@ -66,7 +92,7 @@ private fun Outcome(calibration: CalibrationUi?, settings: AppSettings, onAction
         if (failed) Text("Não deu certo", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(
             text = calibration?.message ?: "Preparando a calibração.",
-            style = MaterialTheme.typography.headlineSmall,
+            style = messageStyle,
             textAlign = TextAlign.Center,
         )
         val button = Modifier.fillMaxWidth().height(64.dp)
