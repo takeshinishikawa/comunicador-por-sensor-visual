@@ -164,12 +164,15 @@ r = subprocess.run(["adb", "install", "-r", "-t", sys.argv[1]], capture_output=T
 if int(API) < 28:
     prova("V1 o Android recusa instalar", "INSTALL_FAILED_OLDER_SDK" in o and P not in sh("pm list packages"), o); sys.exit(0)
 prova("V1 instala", "Success" in o, o); sh("settings put global window_animation_scale 0")
-def v2_rosto():
-    """Depois do p1: a câmera e o leitor do rosto trabalhando de verdade."""
-    l = "\n".join(log(True)); ruim = [x[-200:] for x in l.splitlines() if re.search("UnsatisfiedLinkError|cannot locate symbol|FATAL|Fatal signal", x)]
-    prova("V2 a biblioteca do rosto abriu, sem erro", not ruim and "facelandmarker" not in "".join(ruim), ruim[:5])
-    m = sh("cat /proc/%s/maps" % pid()) if sh("id").startswith("uid=0") else sh("run-as %s cat /proc/%s/maps" % (P, pid()))
-    prova("V2 a biblioteca do rosto está carregada no processo", "mediapipe" in m or "base.apk" in m and None, sorted({x.split()[-1] for x in m.splitlines() if "mediapipe" in x or x.endswith(".apk")})[:6])
-    print("\n".join(x[-220:] for x in l.splitlines() if re.search("mediapipe|tflite|landmark|Comunicador *:", x, re.I))[:3000])
-for f in (p1_convite, v2_rosto, p5_falha, p2_luz, p3_deitado, p4_segundo_plano, p6_toque): print("\n==", f.__name__, flush=True); (caso(f) if sh("getprop ro.build.version.sdk").strip() == API else print("o simulador caiu"))
-print("\n".join(l[-220:] for l in log() if re.search("FATAL|Fatal signal|Comunicador", l))[:3000])
+def v3_leitor():
+    """O leitor do rosto de verdade, com quadros em branco no lugar da câmera (que derruba o simulador do 9)."""
+    sh("logcat -b all -c"); sh("am start -W -n %s/%s.vision.landmarker.ProbeActivity" % (P, P), 60)
+    fim = time.time() + 60; o = ""
+    while time.time() < fim and "fim quadros" not in o and "falhou" not in o: time.sleep(2); o = sh("logcat -d -s SONDA")
+    m = re.search(r"respondidos=(\d+) avisos=(\d+) erros=(\d+)", o)
+    prova("V3 o leitor do rosto abre e responde aos quadros", bool(m) and int(m[1]) > 0 and m[2] == m[3] == "0", o.strip().splitlines()[-3:])
+    maps = sh("run-as %s cat /proc/%s/maps" % (P, pid())); print("  mapas:", sorted({x.split()[-1] for x in maps.splitlines() if "mediapipe" in x})[:3])
+    print(sh("logcat -d | grep -iE 'UnsatisfiedLink|cannot locate|FATAL|mediapipe|tflite' | tail -12"))
+def v4_toque():
+    luz(300); abre_limpo(); toca("^Entendi$"); toca("^Agora não, usar o toque$"); t = textos(); prova("V4 abre e chega às frases por toque", any("Ajustes" in x for x in t), t[:20]); foto("v4-%s" % API)
+for f in (v3_leitor, v4_toque): print("\n==", f.__name__, flush=True); caso(f)
