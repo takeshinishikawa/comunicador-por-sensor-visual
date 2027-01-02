@@ -6,7 +6,14 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import kotlin.math.roundToInt
 
 /** O que se pede a quem cuida, um de cada vez, na abertura. Depois disso a faixa de estado basta: nada cobre as frases. */
-enum class InviteKind(val step: InviteStep, val message: String, val action: String, val dismiss: String = "Agora não, usar o toque") {
+enum class InviteKind(
+    val step: InviteStep,
+    val message: String,
+    val action: String,
+    val dismiss: String = "Agora não, usar o toque",
+    /** Uma frase curta por linha, embaixo da mensagem. */
+    val details: List<String> = emptyList(),
+) {
     ALLOW_CAMERA(
         InviteStep.CAMERA,
         "Para escolher com o olhar, o app precisa usar a câmera da frente. A imagem serve só para ver para onde você olha: " +
@@ -40,9 +47,16 @@ enum class InviteKind(val step: InviteStep, val message: String, val action: Str
     ),
     CALIBRATE(
         InviteStep.CALIBRATE,
-        "Para quem cuida: falta calibrar o olhar. Deixe o celular parado, de frente para a pessoa. A voz diz para onde olhar e " +
-            "leva menos de meio minuto.",
+        "Para quem cuida: falta calibrar o olhar.",
         "Calibrar",
+        // O texto da fixação espera a revisão de terapeuta ocupacional ou fono.
+        details = listOf(
+            "Prenda o celular num suporte firme, com cordão de segurança.",
+            "Nunca no corpo, no travesseiro nem em cima do rosto.",
+            "Distância do rosto: 35 a 50 cm.",
+            "Deixe a luz de frente para a pessoa, não atrás dela.",
+            "A voz diz para onde olhar e leva menos de meio minuto.",
+        ),
     ),
 }
 

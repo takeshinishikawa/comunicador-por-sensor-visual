@@ -210,6 +210,7 @@ class MainActivity : ComponentActivity() {
                     },
                     versionLabel = BuildConfig.VERSION_NAME,
                     position = position,
+                    placement = graph.app.placement,
                     alert = alert?.let {
                         val onFix: (() -> Unit)? = when {
                             it.canRaiseVolume -> graph.app.alerts::raiseVolume
@@ -224,6 +225,7 @@ class MainActivity : ComponentActivity() {
                         Invite(
                             kind.message, kind.action, onAccept = { accept(kind) },
                             onDismiss = { closed = closedAfter(kind, state, cameraBlocked, voice, closed) }, kind.dismiss,
+                            kind.details, showsPlacement = kind == InviteKind.CALIBRATE,
                         )
                     },
                     pin = remember(pinned) { ScreenPin(pinned, ::pin) },

@@ -47,6 +47,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.StatusLine
 import io.github.takeshinishikawa.comunicador.ui.designsystem.StatusStrip
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * O app inteiro: desenha [state] e devolve em [onAction] o que foi tocado. Não decide seleção nem troca de tela.
@@ -60,6 +61,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
  * @param copy a cópia das frases em arquivo, no Ritmo; `null` = sem ela.
  * @param voice a voz do celular, no Ritmo; `null` = sem essa parte.
  * @param measurement medição de teste, no fim do Ritmo; `null` = sem ela.
+ * @param placement como pôr o celular, ao vivo, no convite de calibrar e na calibração que falhou; só é coletada enquanto está à mostra.
  * @param credits lê os créditos e licenças, abertos pelo Ritmo; `null` = sem a opção.
  */
 @Composable
@@ -75,6 +77,7 @@ fun ComunicadorScreen(
     copy: PhraseFile? = null,
     voice: VoiceSetup? = null,
     credits: (suspend () -> List<Credit>)? = null,
+    placement: StateFlow<PositionUi?>? = null,
 ) {
     var noticeOpen by rememberSaveable { mutableStateOf(true) }
     val started = hasStarted(state) || position?.look != null // há um ponto para a pessoa olhar
@@ -114,9 +117,9 @@ fun ComunicadorScreen(
         val content: @Composable (Modifier) -> Unit = { modifier ->
             when {
                 noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
-                invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, modifier)
+                invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, placement, landscape, modifier)
                 creditsOpen && credits != null && state.screen == AppScreen.PACE -> CreditsContent(credits, onClose = { creditsOpen = false }, modifier)
-                else -> Content(state, position, versionLabel, pin, copy, voice, measurement, credits?.let { { creditsOpen = true } }, formText, landscape, act, modifier)
+                else -> Content(state, position, placement, versionLabel, pin, copy, voice, measurement, credits?.let { { creditsOpen = true } }, formText, landscape, act, modifier)
             }
         }
         if (landscape) {
@@ -185,6 +188,7 @@ private val TARGETS_LANDSCAPE = PaddingValues(top = 56.dp, end = 120.dp, bottom 
 private fun Content(
     state: AppUiState,
     position: PositionUi?,
+    placement: StateFlow<PositionUi?>?,
     versionLabel: String,
     pin: ScreenPin?,
     copy: PhraseFile?,
@@ -197,7 +201,7 @@ private fun Content(
     modifier: Modifier,
 ) {
     when (state.screen) {
-        AppScreen.CALIBRATION -> CalibrationContent(state.calibration, state.settings, onAction, modifier)
+        AppScreen.CALIBRATION -> CalibrationContent(state.calibration, state.settings, placement, landscape, onAction, modifier)
         AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, voice, measurement, onCredits, onAction, modifier)
         AppScreen.PHRASE_EDITOR -> state.editor?.let { PhraseEditorContent(it, formText, onAction, modifier) }
         AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(

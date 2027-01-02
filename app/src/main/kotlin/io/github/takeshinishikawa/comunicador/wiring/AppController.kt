@@ -27,7 +27,6 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.AppUiState
 import io.github.takeshinishikawa.comunicador.core.ui.CalibrationUi
 import io.github.takeshinishikawa.comunicador.core.ui.CueKind
-import io.github.takeshinishikawa.comunicador.core.ui.FaceMark
 import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.data.PhraseBackup
@@ -36,8 +35,6 @@ import io.github.takeshinishikawa.comunicador.gaze.CalibratedDirectionEstimator
 import io.github.takeshinishikawa.comunicador.gaze.CalibrationGuide
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibration
 import io.github.takeshinishikawa.comunicador.gaze.DirectionCalibrationCodec
-import io.github.takeshinishikawa.comunicador.gaze.FaceOval
-import io.github.takeshinishikawa.comunicador.gaze.PhoneSide
 import io.github.takeshinishikawa.comunicador.gaze.PositionGuard
 import io.github.takeshinishikawa.comunicador.gaze.RestCenteringParams
 import io.github.takeshinishikawa.comunicador.interaction.SpeechUpdate
@@ -84,6 +81,7 @@ interface CameraPort : FeatureSource {
  * @param drafts onde o texto ainda não falado espera o app voltar; é tudo da [DraftMemory].
  * @param failures a marca de "na tela" e o que ela conta da última vez.
  * @param copyFiles os arquivos da cópia das frases; com [today], o dia AAAA-MM-DD, é tudo da [PhraseCopy].
+ * @param light a luz do lugar; é tudo do [PlacementDesk].
  * @param device bateria, tomada, calor e volume da campainha; é tudo dos [DeviceAlerts], que só falam com o canal livre, e do [BellCheck].
  */
 class AppController(
@@ -103,6 +101,7 @@ class AppController(
     private val failures: FailureHistory,
     copyFiles: CopyFiles,
     today: () -> String,
+    light: LightPort,
 ) {
     private val predictor = WordPredictor()
     private val session = TalkSession(phrases.tree.value, settings.settings.value, GroupedKeyboard(predictor))
@@ -130,6 +129,11 @@ class AppController(
 
     /** O olhar está parado porque o celular saiu do lugar, ou até conferir o centro; `null` = não está. */
     val position: StateFlow<PositionUi?> = shownPosition.asStateFlow()
+
+    private val placing = PlacementDesk(light, scope, log)
+
+    /** Como pôr o celular, ao vivo, antes de calibrar; quem a mostra é quem a coleta. `null` = não serve agora. */
+    val placement: StateFlow<PositionUi?> = placing.shown
 
     private val desk = VoiceDesk(voice, scope, log) { session.state.settings }
     private val guide = CalibrationGuide(GuideOutput(), CalibrationGuide.Config(variant = AppDirectionReading.VARIANT))
@@ -388,6 +392,7 @@ class AppController(
         updateGuard()
         guard.onFrame(features, now) // antes de tudo: este mesmo quadro já pode não valer
         refreshAvailability()
+        placing.onFrame(features, now)
         if (guide.isActive) {
             guide.onFrame(features, now)
             publishCalibration()
@@ -547,6 +552,15 @@ class AppController(
         }
         if (now != session.state.gaze) feed { onGazeAvailability(now) }
         publishPosition()
+        updatePlacement(status)
+    }
+
+    /** Falta calibrar, e ninguém está calibrando; ou a calibração acabou de falhar. Sem câmera não há o que orientar. */
+    private fun updatePlacement(status: Tracking = tracking.status()) {
+        val failed = guide.ui?.failed == true
+        val sees = !safeMode && (status == Tracking.STARTING || status == Tracking.NO_FACE || status == Tracking.READY)
+        val serves = sees && (failed || (session.state.gaze == NOT_CALIBRATED && !guide.isActive))
+        placing.update(serves, failed, clock.nowNanos())
     }
 
     private fun startCalibration() {
@@ -565,6 +579,7 @@ class AppController(
         if (ui == shownCalibration) return
         shownCalibration = ui
         feed { onCalibration(ui) }
+        updatePlacement()
     }
 
     private inner class GuideOutput : CalibrationGuide.Output {
@@ -622,19 +637,11 @@ class AppController(
                 look = scene.look,
                 mold = scene.mold?.mark,
                 outline = scene.outline?.mark,
-                arrow = when (scene.arrow) {
-                    PhoneSide.RIGHT -> Direction.RIGHT
-                    PhoneSide.LEFT -> Direction.LEFT
-                    PhoneSide.UP -> Direction.UP
-                    PhoneSide.DOWN -> Direction.DOWN
-                    null -> null
-                },
+                arrow = scene.arrow?.direction,
                 offersCalibration = offers,
             )
         }
     }
-
-    private val FaceOval.mark get() = FaceMark(right, down, width, height)
 
     private inner class GuardOutput : PositionGuard.Output {
         override fun say(id: Int, text: String, attention: Boolean) {
