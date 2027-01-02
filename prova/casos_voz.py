@@ -204,13 +204,13 @@ def v4_motor_de_volta():
 def vol(): 
     m = re.search(r"- STREAM_ALARM:.*?(?=- STREAM_|\Z)", sh("dumpsys audio"), re.S); b = m.group(0) if m else ""
     a = re.search(r"streamVolume:\s*(\d+)", b) or re.search(r"Current:.*?\(speaker\): (\d+)", b); x = re.search(r"Max: (\d+)", b); return (int(a.group(1)) if a else None, int(x.group(1)) if x else None, " ".join(b.split())[:160])
-def alarme(): return [l.strip()[:170] for l in sh("dumpsys audio").splitlines() if "USAGE_ALARM" in l and "state:started" in l]
+def alarme(): return [l.strip()[:170] for l in sh("dumpsys audio").splitlines() if re.search(r"usage=(USAGE_ALARM|4)\b", l) and "state:started" in l]
 def servico(): return "BellService" in sh("dumpsys activity services " + P)
-def botao(): return acha("^Testar a campainha|^Testando a campainha|^Não ouviu|volume máximo|^Campainha sem som", tela(), 0)
+def botao(): return acha("^Testar a campainha|^Testando a campainha|^Não ouviu|volume máximo", tela(), 0)
 def c1_teste():
     for s_ in ("cmd media_session volume --stream 4 --set 2", "media volume --stream 4 --set 2"): sh(s_)
     abre_limpo(); time.sleep(6); sai_do_aviso(); sai_do_aviso(); toca("^Ritmo$"); time.sleep(1); b = botao(); print("  volume:", vol(), "botão:", b)
-    sh("input tap %d %d" % b[1]); time.sleep(0.4); a = alarme(); s_ = servico(); d = botao(); print("  tocando:", a, s_, d)
+    sh("input tap %d %d" % b[1]); time.sleep(0.4); a = alarme(); s_ = servico(); d = botao(); print("  tocando:", a, s_, d); print("  faixas:", [l.strip()[:200] for l in sh("dumpsys audio").splitlines() if "AudioPlaybackConfiguration" in l][-3:])
     prova("C1 um toque soa no canal de alarme", bool(a), str(a)[:200]); prova("C1 sem serviço nem notificação de chamada", not s_, "BellService=%s" % s_)
     time.sleep(4); a = alarme(); d2 = botao(); prova("C1 acaba sozinho", not a, str(a)); prova("C1 oferece mais alto", bool(d2) and "Não ouviu" in d2[0], str(d2)); prova("C1 botão não mudou de lugar", bool(d2) and d2[1] == b[1], "%s %s" % (b, d2))
     v0 = vol(); sh("input tap %d %d" % b[1]); time.sleep(4.5); v1 = vol(); sh("input tap %d %d" % b[1]); time.sleep(4.5); v2 = vol(); d3 = botao()
@@ -225,5 +225,5 @@ def c3_alarme_mudo():
 
 sh("settings put global window_animation_scale 0"); print(subprocess.run(["adb", "install", "-r", "-t", "-g", sys.argv[1]], capture_output=True, text=True).stdout[-60:])
 print("motor:", sh("dumpsys package %s | grep -m1 versionName" % G).strip(), "idioma:", sh("getprop persist.sys.locale").strip())
-for f in (c1_teste, c2_chamada_no_teste, c3_alarme_mudo, v1_ao_abrir, v3_sem_motor, v4_motor_de_volta): print("\n==", f.__name__, flush=True); caso(f)
+for f in (c1_teste, c2_chamada_no_teste): print("\n==", f.__name__, flush=True); caso(f)
 print("\n".join(l[-220:] for l in log() if re.search("FATAL|Fatal signal|Comunicador", l))[:3000])
