@@ -7,6 +7,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
+import io.github.takeshinishikawa.comunicador.core.model.PerfState
 import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.port.FeatureSourceException
 import io.github.takeshinishikawa.comunicador.vision.CameraFeatureSource
@@ -64,6 +65,8 @@ class AndroidCamera(private val context: Context, private val clock: Clock) : Ca
         get() = source?.stats?.value?.takeIf { it.frameWidth > 0 && it.frameHeight > 0 }?.let { it.frameWidth to it.frameHeight }
 
     override val isFailing: Boolean get() = source?.cameraStatus?.value?.isError == true
+
+    override val perf: PerfState? get() = source?.perf?.value
 
     private fun create() = CameraFeatureSource(
         context = context,

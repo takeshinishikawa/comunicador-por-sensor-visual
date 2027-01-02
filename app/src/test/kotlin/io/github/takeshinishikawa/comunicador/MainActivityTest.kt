@@ -3,6 +3,7 @@ package io.github.takeshinishikawa.comunicador
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.ClipboardManager
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Intent
@@ -156,6 +157,8 @@ class MainActivityTest {
         onNodeWithContentDescription("Direita: Retomar", substring = true).performClick()
         onNodeWithText("Ritmo").performClick()
         ringAndSilence()
+        onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+        ringAndSilence()
         onNodeWithText("Zerar a medição").performScrollTo().assertIsDisplayed()
         onNodeWithText("Voltar às frases").performClick()
         onNodeWithText("Cabeça").assertIsDisplayed() // o nível aberto não se perdeu
@@ -163,6 +166,53 @@ class MainActivityTest {
         // Sem voz neste Android simulado: o texto fica em destaque.
         onNodeWithText("Mudar posição").performClick()
         passUntil("texto em destaque") { state.highlightText == "Quero mudar de posição." }
+    }
+
+    /** Do toque à área de transferência de verdade: nada vai para lá antes, e o que vai é o que se lê na tela. */
+    @Test
+    fun theReportGoesToTheClipboardExactlyAsShown() = runAndroidComposeUiTest<MainActivity> {
+        val clipboard = application.getSystemService(ClipboardManager::class.java)
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Mudar posição").performClick() // sem voz: a frase não sai
+        passUntil("texto em destaque") { state.highlightText != null }
+        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+        passUntil("relatório") { onAllNodesWithText("Copiar relatório").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(false, clipboard.hasPrimaryClip())
+        onNodeWithText("Copiar relatório").performClick()
+        onNodeWithText("Copiado. Cole numa mensagem para quem ajuda você.").assertIsDisplayed()
+        val report = assertNotNull(clipboard.primaryClip).getItemAt(0).text.toString()
+        assertTrue(report.startsWith("Comunicador ${BuildConfig.VERSION_NAME}\nCelular: "), report)
+        assertTrue("Frases que não saíram em voz: 1" in report && "Olhar: sem permissão para a câmera" in report, report)
+        assertTrue("posição." !in report && "Abertura do olho" !in report, report)
+        report.lines().forEach { onNodeWithText(it).assertExists() }
+    }
+
+    /** A campainha de verdade até o teto de 1 min, sem ninguém silenciar. */
+    @Test
+    fun aCallNobodySilencedIsInTheReport() {
+        val app = application.graph.app
+        val settings = state.settings
+        try {
+            runAndroidComposeUiTest<MainActivity> {
+                onNodeWithText("Entendi").performClick()
+                onNodeWithText("Agora não, usar o toque").performClick()
+                app.act(UiAction.UpdateSettings(settings.copy(bellCapMinutes = 1)))
+                onNodeWithContentDescription("Tocar a campainha").performClick()
+                passUntil("campainha tocando") { state.bell.isActive }
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(70))
+                app.act(UiAction.RingBell) // ela espera em tempo real: o pedido a acorda, e o relógio simulado já passou do teto
+                passUntil("campainha parada pelo teto") { !state.bell.isActive }
+                onNodeWithText("Ritmo").performClick()
+                onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+                val line = "Campainha que parou sem ninguém silenciar: 1"
+                passUntil("relatório") { onAllNodesWithText(line).fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithText("Campainha: 0 pelo olhar, 1 por toque").assertExists()
+            }
+        } finally {
+            app.act(UiAction.UpdateSettings(settings)) // o disco é um por processo de teste
+        }
     }
 
     /** A lista e os textos que vão no APK, da tela Ritmo à licença inteira, com a campainha funcionando. */
@@ -587,6 +637,7 @@ class MainActivityTest {
             onNodeWithText(strip, substring = true).performClick()
             assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
             onNodeWithText("Ritmo").performClick()
+            onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
             onNodeWithText("Forçar erro").performScrollTo().assertIsDisplayed()
             onNodeWithText("Forçar queda").performScrollTo().assertIsDisplayed()
         }
@@ -703,6 +754,7 @@ class MainActivityTest {
             onNodeWithText("Entendi").performClick()
             onNodeWithText("Agora não, usar o toque").performClick()
             onNodeWithText("Ritmo").performClick()
+            onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
             onNodeWithText("Correção do descanso: ligada").performScrollTo().performClick()
             onNodeWithText("Correção do descanso: ligada (escolhido)").assertIsDisplayed()
             assertNotNull(activity).recreate()

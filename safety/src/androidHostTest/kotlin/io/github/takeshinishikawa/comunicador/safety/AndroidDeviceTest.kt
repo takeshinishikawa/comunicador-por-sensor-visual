@@ -58,14 +58,14 @@ class AndroidDeviceTest {
     fun readsHeatFromSevereOn() {
         val power = shadowOf(app.getSystemService(PowerManager::class.java))
         power.setCurrentThermalStatus(PowerManager.THERMAL_STATUS_MODERATE)
-        assertEquals(false, device().read().overheated)
+        assertEquals<Pair<Boolean?, Int?>>(false to 2, device().read().run { overheated to thermalStatus })
         power.setCurrentThermalStatus(PowerManager.THERMAL_STATUS_SEVERE)
-        assertEquals(true, device().read().overheated)
+        assertEquals<Pair<Boolean?, Int?>>(true to 3, device().read().run { overheated to thermalStatus })
     }
 
     @Test
     @Config(sdk = [28])
-    fun heatIsUnknownBeforeAndroid10() = assertNull(device().read().overheated)
+    fun heatIsUnknownBeforeAndroid10() = assertEquals<Pair<Boolean?, Int?>>(null to null, device().read().run { overheated to thermalStatus })
 
     @Test
     fun readsAMutedAlarmAndRaisesIt() {

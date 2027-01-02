@@ -18,17 +18,17 @@ class AndroidDevice(private val context: Context) : DevicePort {
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
         val source = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) ?: -1
+        val heat = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null else attempt { context.getSystemService(PowerManager::class.java).currentThermalStatus }
         return DeviceReading(
             batteryPercent = if (level >= 0 && scale > 0) level * 100 / scale else null,
             plugged = if (source >= 0) source != 0 else null,
-            overheated = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null else attempt {
-                context.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
-            },
+            overheated = heat?.let { it >= PowerManager.THERMAL_STATUS_SEVERE },
             alarmMuted = isMuted(AudioManager.STREAM_ALARM),
             totalSilence = attempt {
                 context.getSystemService(NotificationManager::class.java).currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE
             },
             voiceMuted = isMuted(AudioManager.STREAM_MUSIC),
+            thermalStatus = heat,
         )
     }
 

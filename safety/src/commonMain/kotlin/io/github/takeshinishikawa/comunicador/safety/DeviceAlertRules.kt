@@ -14,6 +14,8 @@ data class DeviceReading(
     val voiceMuted: Boolean? = null,
     /** Não vem do [DevicePort]: quem sabe é a cadeia de voz. */
     val voice: VoiceHealth? = null,
+    /** O estado de calor do Android, de 0 (nenhum) a 6 (desligando); só para mostrar, quem avisa usa [overheated]. `null` também antes do Android 10. */
+    val thermalStatus: Int? = null,
 )
 
 /** A voz em português do celular. */

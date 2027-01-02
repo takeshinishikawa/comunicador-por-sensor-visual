@@ -12,6 +12,7 @@ import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
+import io.github.takeshinishikawa.comunicador.core.model.PerfState
 import io.github.takeshinishikawa.comunicador.core.port.BellPort
 import io.github.takeshinishikawa.comunicador.core.port.CalibrationRepository
 import io.github.takeshinishikawa.comunicador.core.port.Clock
@@ -20,7 +21,6 @@ import io.github.takeshinishikawa.comunicador.core.port.FeatureSource
 import io.github.takeshinishikawa.comunicador.core.port.LearnedWordsRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseRepository
 import io.github.takeshinishikawa.comunicador.core.port.PhraseStorage
-import io.github.takeshinishikawa.comunicador.core.port.SafeLog
 import io.github.takeshinishikawa.comunicador.core.port.SettingsRepository
 import io.github.takeshinishikawa.comunicador.core.ui.AppEffect
 import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
@@ -62,6 +62,9 @@ interface CameraPort : FeatureSource {
     /** Largura e altura do quadro, depois do primeiro. */
     val frameSize: Pair<Int, Int>?
     val isFailing: Boolean
+
+    /** A velocidade medida agora; `null` antes da primeira coleta. */
+    val perf: PerfState?
 }
 
 /**
@@ -77,11 +80,12 @@ interface CameraPort : FeatureSource {
  * **Trava de posição** ([PositionGuard]): todo quadro passa por ela antes do estimador. Fora do lugar da calibração nenhum quadro chega à
  * sessão, e [position] diz o que mostrar. O toque e a campainha não passam por ela. É dela também o pedido de olhar para o meio.
  *
+ * @param log também conta as falhas, para o [diagnosis].
  * @param learnedWords o que o teclado aprendeu; com [background], onde o dicionário é lido, é tudo do [WordMemory].
  * @param drafts onde o texto ainda não falado espera o app voltar; é tudo da [DraftMemory].
  * @param failures a marca de "na tela" e o que ela conta da última vez.
  * @param copyFiles os arquivos da cópia das frases; com [today], o dia AAAA-MM-DD, é tudo da [PhraseCopy].
- * @param light a luz do lugar; é tudo do [PlacementDesk].
+ * @param light a luz do lugar; é tudo do [PlacementDesk] e da [DiagnosisDesk].
  * @param device bateria, tomada, calor e volume da campainha; é tudo dos [DeviceAlerts], que só falam com o canal livre, e do [BellCheck].
  */
 class AppController(
@@ -93,7 +97,7 @@ class AppController(
     private val camera: CameraPort,
     private val clock: Clock,
     private val scope: CoroutineScope,
-    private val log: SafeLog,
+    private val log: CountingLog,
     learnedWords: LearnedWordsRepository,
     drafts: DraftRepository,
     background: CoroutineContext,
@@ -134,6 +138,15 @@ class AppController(
 
     /** Como pôr o celular, ao vivo, antes de calibrar; quem a mostra é quem a coleta. `null` = não serve agora. */
     val placement: StateFlow<PositionUi?> = placing.shown
+
+    private val openedAt = clock.nowNanos()
+    private val calls = BellTally()
+    private val stops = StopTally(log)
+    private var unheardPhrases = 0
+    private val diagnosing = DiagnosisDesk(light, scope, log, ::diagnose)
+
+    /** Como o app está, para quem cuida; quem o mostra é quem o coleta. `null` = ainda não há leitura. */
+    val diagnosis: StateFlow<Diagnosis?> = diagnosing.shown
 
     private val desk = VoiceDesk(voice, scope, log) { session.state.settings }
     private val guide = CalibrationGuide(GuideOutput(), CalibrationGuide.Config(variant = AppDirectionReading.VARIANT))
@@ -201,6 +214,7 @@ class AppController(
         scope.launch { settings.settings.collect { saved -> if (!settingsTouched) feed { onSettings(saved) } } }
         scope.launch {
             bell.state.collect { now ->
+                calls.onState(now)
                 if (now.isActive) {
                     hushForBell()
                     bellCheck.close()
@@ -233,10 +247,15 @@ class AppController(
         if (action == UiAction.OpenPace || action == UiAction.OpenPhraseEditor) copy.dismiss()
         guarded { guard.touched(clock.nowNanos()) }
         val before = session.state.settings
-        val done = feed { onAction(action, clock.nowNanos()) } != null
-        if (!done && action == UiAction.RingBell) bell.ring()
+        val done = feed(byTouch = true) { onAction(action, clock.nowNanos()) } != null
+        if (!done && action == UiAction.RingBell) ring(byTouch = true)
         if (!done && action == UiAction.SilenceBell) bell.silence()
         if (action is UiAction.UpdateSettings) sampleIfVoiceChanged(before)
+    }
+
+    private fun ring(byTouch: Boolean) {
+        calls.asked(byTouch)
+        bell.ring()
     }
 
     /** O que o app diz por conta própria não fala por cima da campainha. A frase da pessoa, sim. */
@@ -309,6 +328,7 @@ class AppController(
             publishCalibration()
             refreshAvailability()
         }
+        updateDiagnosis(refresh = false) // fora de vista não há [tickForever] para desligar o sensor de luz
         introduceVoice()
     }
 
@@ -377,8 +397,48 @@ class AppController(
             guarded { if (visible.value) restart.onTick(clock.nowNanos() / NANOS_PER_MILLI) }
             feed { onTick(clock.nowNanos()) }
             tickBellCheck()
-            if (++ticks % MEASURE_TICKS == 0 && session.state.screen == AppScreen.PACE) measured.value = meter.summary()
+            val refresh = ++ticks % MEASURE_TICKS == 0
+            if (refresh && session.state.screen == AppScreen.PACE) measured.value = meter.summary()
+            updateDiagnosis(refresh)
         }
+    }
+
+    private fun updateDiagnosis(refresh: Boolean) = guarded { diagnosing.update(visible.value, refresh, clock.nowNanos()) }
+
+    private fun diagnose(): Diagnosis {
+        val now = session.state
+        val perf = camera.perf.takeIf { tracking.status() == Tracking.READY || tracking.status() == Tracking.NO_FACE } // parada, é a velocidade de antes
+        val read = perf?.takeIf { it.inferenceP50Millis.isFinite() } // sem nenhum quadro lido, 0 por segundo não é medida
+        return Diagnosis(
+            openMillis = (clock.nowNanos() - openedAt) / NANOS_PER_MILLI,
+            afterFailure = failures.reopened,
+            dwellMillis = now.settings.dwellMillis,
+            directions = now.settings.directionMode,
+            gazeCalls = calls.byGaze,
+            touchCalls = calls.byTouch,
+            resumedCalls = calls.resumed,
+            unansweredCalls = calls.unanswered,
+            voice = voiceState.value,
+            unheardPhrases = unheardPhrases,
+            gazeWorks = if (now.gaze == GazeAvailability.Starting) null else now.gaze == GazeAvailability.Available,
+            gazeOffReason = (now.gaze as? GazeAvailability.Unavailable)?.reason,
+            calibration = calibrationHealth(),
+            fps = read?.measuredFps,
+            faceReadMillisHalf = read?.inferenceP50Millis,
+            faceReadMillis95 = read?.inferenceP95Millis?.known(),
+            batteryPercent = alerts.reading.batteryPercent,
+            plugged = alerts.reading.plugged,
+            heat = alerts.reading.thermalStatus,
+            cameraStops = stops.camera,
+            faceReadStops = stops.faceRead,
+            otherFailures = log.count(EventCode.APP_ERROR),
+        )
+    }
+
+    private fun calibrationHealth(): CalibrationHealth? {
+        if (!ready) return null
+        val used = fitted(key?.let(known::get)) ?: return CalibrationHealth.MISSING
+        return if (Direction.DOWN in AppDirectionReading.weakSides(used)) CalibrationHealth.WEAK_DOWN else CalibrationHealth.GOOD
     }
 
     private fun tickBellCheck() {
@@ -387,12 +447,14 @@ class AppController(
     }
 
     private fun onFrame(features: FaceFeatures) {
+        stops.onFrame(tracking.status())
         val now = clock.nowNanos()
         if (now < ignoreFramesUntil) return
         updateGuard()
         guard.onFrame(features, now) // antes de tudo: este mesmo quadro já pode não valer
         refreshAvailability()
         placing.onFrame(features, now)
+        diagnosing.onFrame(features, now)
         if (guide.isActive) {
             guide.onFrame(features, now)
             publishCalibration()
@@ -533,6 +595,7 @@ class AppController(
 
     private fun refreshAvailability() {
         val status = tracking.status()
+        stops.onStatus(status)
         val now = if (safeMode) SAFE_MODE else when (status) {
             Tracking.OFF, Tracking.STARTING -> GazeAvailability.Starting
             Tracking.NO_PERMISSION -> NO_PERMISSION
@@ -670,8 +733,8 @@ class AppController(
 
     // endregion
 
-    /** Uma entrada da sessão, com o que ela mandou fazer. `null` = a sessão falhou nesta entrada. */
-    private fun feed(input: TalkSession.() -> List<AppEffect>): List<AppEffect>? {
+    /** Uma entrada da sessão, com o que ela mandou fazer. `null` = a sessão falhou nesta entrada. @param byTouch alguém tocou; o resto é do olhar. */
+    private fun feed(byTouch: Boolean = false, input: TalkSession.() -> List<AppEffect>): List<AppEffect>? {
         val effects = try {
             session.input()
         } catch (e: Exception) {
@@ -680,23 +743,24 @@ class AppController(
         }
         current.value = session.state
         draft.onChanged(session.unspoken)
-        effects.forEach { guarded { run(it) } }
+        effects.forEach { guarded { run(it, byTouch) } }
         if (session.state.settings.directionMode != mode) guarded { modeChanged() }
         return effects
     }
 
-    private fun run(effect: AppEffect) {
+    private fun run(effect: AppEffect, byTouch: Boolean) {
         when (effect) {
             is AppEffect.Speak -> {
                 // A frase corta a fala da trava, que não teria notícia do fim.
                 updateGuard()
                 guard.onTick(clock.nowNanos())
                 desk.phrase(effect.text, effect.alertCaregiver) { heard ->
+                    if (!heard) unheardPhrases++ // cortada por outra, nem chega aqui
                     feed { onSpeech(if (heard) SpeechUpdate.Finished(effect.text) else SpeechUpdate.Failed(effect.text)) }
                 }
             }
             AppEffect.StopSpeech -> desk.stopPhrase()
-            AppEffect.RingBell -> bell.ring()
+            AppEffect.RingBell -> ring(byTouch)
             AppEffect.SilenceBell -> bell.silence()
             is AppEffect.Cue -> when (effect.kind) {
                 CueKind.SELECTED -> desk.beep(Beep.SELECTED)

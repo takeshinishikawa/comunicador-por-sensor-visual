@@ -3,6 +3,8 @@ package io.github.takeshinishikawa.comunicador
 import android.Manifest
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -45,11 +47,13 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
 import io.github.takeshinishikawa.comunicador.ui.screens.AlertNotice
 import io.github.takeshinishikawa.comunicador.ui.screens.BellTestButton
 import io.github.takeshinishikawa.comunicador.ui.screens.ComunicadorScreen
+import io.github.takeshinishikawa.comunicador.ui.screens.DiagnosisSetup
 import io.github.takeshinishikawa.comunicador.ui.screens.Invite
 import io.github.takeshinishikawa.comunicador.ui.screens.PhraseFile
 import io.github.takeshinishikawa.comunicador.ui.screens.ScreenPin
 import io.github.takeshinishikawa.comunicador.ui.screens.TestMeasurement
 import io.github.takeshinishikawa.comunicador.ui.screens.VoiceSetup
+import io.github.takeshinishikawa.comunicador.wiring.AboutPhone
 import io.github.takeshinishikawa.comunicador.wiring.GOOGLE_VOICE
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
 import io.github.takeshinishikawa.comunicador.wiring.InviteStep
@@ -241,8 +245,11 @@ class MainActivity : ComponentActivity() {
                     voice = remember(voice, pinned, voiceAsked, bellTest) {
                         voiceSetup(voice, voiceAsked, BellTestButton(bellTest.onButton(), bellCheck::press))
                     },
-                    measurement = remember(measurement, restCorrection) {
-                        TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement)
+                    diagnosis = remember(measurement, restCorrection) {
+                        DiagnosisSetup(
+                            report, ::copyReport,
+                            TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement),
+                        )
                     },
                     credits = ::credits,
                 )
@@ -262,6 +269,19 @@ class MainActivity : ComponentActivity() {
             onFix = { toFix?.let(::accept) },
         )
     }
+
+    private val aboutPhone = AboutPhone(BuildConfig.VERSION_NAME, "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE)
+
+    /** Só coletado, e o sensor de luz só ligado, com a tela de diagnóstico à mostra. */
+    private val report: @Composable () -> List<String> = { graph.app.diagnosis.collectAsState().value?.lines(aboutPhone).orEmpty() }
+
+    private fun copyReport(text: String): Boolean =
+        try {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Relatório do Comunicador", text))
+            true
+        } catch (e: RuntimeException) { // o Android recusou: a tela pede uma foto
+            false
+        }
 
     private suspend fun credits() = withContext(Dispatchers.IO) {
         readCredits { name -> assets.open("$CREDITS_FOLDER/$name").bufferedReader().use { it.readText() } }

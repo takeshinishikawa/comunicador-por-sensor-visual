@@ -22,7 +22,7 @@ Avisos do aparelho: bateria, carregador, calor, campainha e voz sem som. Reabrir
 - `FailureHistory` (comum) e `openFailureHistory(context)` (Android): a marca "na tela", num arquivo próprio e gravada na hora. Quem abre e a encontra
   conta uma falha (`reopened`; 3 em 5 min = `isRepeating`, até `forgive()`), seja qual for a causa; `onScreen(false)` a apaga. Criar já marca: uma por processo, antes das outras peças.
 - `ReopenBrake` (comum) e `openReopenBrake(context)` (Android): a conta da tela-vigia, num arquivo só do processo dela; nega na 6ª reabertura em 5 min, até `release()`.
-- `AndroidDevice` (`DevicePort`, Android): a leitura, `raiseMutedVolumes()` (só o canal que está sem som) e `raiseBellVolume()` (a campainha, até o máximo em dois toques), sem permissão nenhuma. Campo que falha vem `null`.
+- `AndroidDevice` (`DevicePort`, Android): a leitura, `raiseMutedVolumes()` (só o canal que está sem som) e `raiseBellVolume()` (a campainha, até o máximo em dois toques), sem permissão nenhuma. Campo que falha vem `null`. `thermalStatus` é só para mostrar; quem avisa é `overheated`.
 
 ## Regras
 - **O som é do processo, não do serviço.** `BellService` só mantém o processo vivo e mostra a notificação com "Silenciar";

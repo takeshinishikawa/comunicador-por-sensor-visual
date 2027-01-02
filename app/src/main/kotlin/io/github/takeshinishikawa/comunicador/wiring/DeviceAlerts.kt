@@ -58,6 +58,10 @@ class DeviceAlerts(
     var unplugged = false
         private set
 
+    /** A última leitura do aparelho; campo que não deu para ler vem `null`. */
+    var reading = DeviceReading()
+        private set
+
     val isSpeaking: Boolean get() = voice?.isActive == true
 
     init {
@@ -98,8 +102,9 @@ class DeviceAlerts(
             if (raise) safely { device.raiseMutedVolumes() }
             safely { device.read() }
         }
+        this.reading = reading ?: DeviceReading()
         reading?.plugged?.let { unplugged = !it }
-        rules.update((reading ?: DeviceReading()).copy(voice = voiceState.value.health), nowMillis(), afterRaise = raise)
+        rules.update(this.reading.copy(voice = voiceState.value.health), nowMillis(), afterRaise = raise)
         publish()
         if (visible.value) talk()
     }

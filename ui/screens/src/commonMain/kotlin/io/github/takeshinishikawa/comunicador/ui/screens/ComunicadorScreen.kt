@@ -53,7 +53,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * O app inteiro: desenha [state] e devolve em [onAction] o que foi tocado. Não decide seleção nem troca de tela.
- * Só guarda se o aviso inteiro ou os créditos estão à mostra e o que está sendo digitado no editor de frases. Use dentro de `ComunicadorTheme`.
+ * Só guarda se o aviso inteiro, os créditos ou o diagnóstico estão à mostra e o que está sendo digitado no editor de frases. Use dentro de `ComunicadorTheme`.
  *
  * @param versionLabel versão instalada, mostrada no aviso e no Ritmo.
  * @param position o olhar travado por posição, por cima das telas de direção; `null` = não está.
@@ -62,7 +62,7 @@ import kotlinx.coroutines.flow.StateFlow
  * @param pin o app fixado na tela, no Ritmo; `null` = sem a opção.
  * @param copy a cópia das frases em arquivo, no Ritmo; `null` = sem ela.
  * @param voice a voz do celular, no Ritmo; `null` = sem essa parte.
- * @param measurement medição de teste, no fim do Ritmo; `null` = sem ela.
+ * @param diagnosis como o app está, com a medição de teste, aberto pelo Ritmo; `null` = sem a opção.
  * @param placement como pôr o celular, ao vivo, no convite de calibrar e na calibração que falhou; só é coletada enquanto está à mostra.
  * @param credits lê os créditos e licenças, abertos pelo Ritmo; `null` = sem a opção.
  */
@@ -72,7 +72,7 @@ fun ComunicadorScreen(
     onAction: (UiAction) -> Unit,
     versionLabel: String,
     invite: Invite? = null,
-    measurement: TestMeasurement? = null,
+    diagnosis: DiagnosisSetup? = null,
     position: PositionUi? = null,
     alert: AlertNotice? = null,
     pin: ScreenPin? = null,
@@ -85,12 +85,19 @@ fun ComunicadorScreen(
     val started = hasStarted(state) || position?.look != null // há um ponto para a pessoa olhar
     LaunchedEffect(started) { if (started) noticeOpen = false }
     var creditsOpen by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.screen) { if (state.screen != AppScreen.PACE) creditsOpen = false }
+    var diagnosisOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.screen) {
+        if (state.screen != AppScreen.PACE) {
+            creditsOpen = false
+            diagnosisOpen = false
+        }
+    }
     val voiceAsked = voice?.asked ?: 0
     LaunchedEffect(voiceAsked) {
         if (voiceAsked > 0) { // tocaram na faixa da voz: nada pode cobrir a resposta
             noticeOpen = false
             creditsOpen = false
+            diagnosisOpen = false
         }
     }
     val act: (UiAction) -> Unit = { action ->
@@ -122,7 +129,11 @@ fun ComunicadorScreen(
                     noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
                     invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, placement, landscape, modifier)
                     creditsOpen && credits != null && state.screen == AppScreen.PACE -> CreditsContent(credits, onClose = { creditsOpen = false }, modifier)
-                    else -> Content(state, position, placement, versionLabel, pin, copy, voice, measurement, credits?.let { { creditsOpen = true } }, formText, landscape, act, modifier)
+                    diagnosisOpen && diagnosis != null && state.screen == AppScreen.PACE -> DiagnosisContent(diagnosis, onClose = { diagnosisOpen = false }, modifier)
+                    else -> Content(
+                        state, position, placement, versionLabel, pin, copy, voice, diagnosis?.let { { diagnosisOpen = true } }, credits?.let { { creditsOpen = true } },
+                        formText, landscape, act, modifier,
+                    )
                 }
             }
             if (landscape) {
@@ -197,7 +208,7 @@ private fun Content(
     pin: ScreenPin?,
     copy: PhraseFile?,
     voice: VoiceSetup?,
-    measurement: TestMeasurement?,
+    onDiagnosis: (() -> Unit)?,
     onCredits: (() -> Unit)?,
     formText: FormText,
     landscape: Boolean,
@@ -206,7 +217,7 @@ private fun Content(
 ) {
     when (state.screen) {
         AppScreen.CALIBRATION -> CalibrationContent(state.calibration, state.settings, placement, landscape, onAction, modifier)
-        AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, voice, measurement, onCredits, onAction, modifier)
+        AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, voice, onDiagnosis, onCredits, onAction, modifier)
         AppScreen.PHRASE_EDITOR -> state.editor?.let { PhraseEditorContent(it, formText, onAction, modifier) }
         AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
             slots = remember(state.screen, state.regions, state.breadcrumb, state.settings, state.bell) { slotsFor(state) },

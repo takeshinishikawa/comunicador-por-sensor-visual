@@ -4,6 +4,7 @@ import io.github.takeshinishikawa.comunicador.core.model.CalibrationKey
 import io.github.takeshinishikawa.comunicador.core.model.Direction
 import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.model.FaceFeatures
+import io.github.takeshinishikawa.comunicador.core.model.PerfState
 import io.github.takeshinishikawa.comunicador.core.model.QualityFlags
 import io.github.takeshinishikawa.comunicador.core.model.StoredCalibration
 import io.github.takeshinishikawa.comunicador.core.port.BellPort
@@ -88,6 +89,7 @@ class FakeCamera(private val clock: Clock) : CameraPort {
     /** Lançado ao ligar, enquanto não for `null`. */
     var broken: (() -> Throwable)? = null
     override var isFailing = false
+    override var perf: PerfState? = null
     override var frameSize: Pair<Int, Int>? = null
 
     /** As próximas aberturas, uma a uma; depois delas, a câmera funciona. */
@@ -339,9 +341,9 @@ class AppRig(
     val light = FakeLight()
     val events = mutableListOf<EventCode>()
     val uncaught = mutableListOf<Throwable>()
-    private val log = object : SafeLog {
+    private val log = CountingLog(object : SafeLog {
         override fun event(code: EventCode, v1: Long, v2: Long, v3: Long) { events += code }
-    }
+    })
     val scope = CoroutineScope(
         SupervisorJob() + StandardTestDispatcher(test.testScheduler) + CoroutineExceptionHandler { _, e -> uncaught += e },
     )
