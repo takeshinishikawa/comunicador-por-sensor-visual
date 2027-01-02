@@ -16,15 +16,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.takeshinishikawa.comunicador.core.model.AppSettings
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopySummary
 import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopyUi
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
+import io.github.takeshinishikawa.comunicador.ui.designsystem.readAloud
 
 /** A cópia das frases em arquivo: o que mostrar e o que cada botão pede. Quem abre a tela de arquivos é `:app`. */
 class PhraseFile(
@@ -116,7 +114,7 @@ internal fun restoreChanges(now: AppSettings, file: AppSettings): List<String> {
 
 @Composable
 internal fun Line(text: String, tone: Tone? = null) {
-    val spoken = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+    val spoken = Modifier.fillMaxWidth().readAloud(text)
     Text(
         text = text,
         color = if (tone == null) Color.Unspecified else Color(tone.content),

@@ -33,10 +33,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -53,6 +51,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.FitText
 import io.github.takeshinishikawa.comunicador.ui.designsystem.OUTLINE
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
+import io.github.takeshinishikawa.comunicador.ui.designsystem.readAloud
 
 /** O que está digitado no formulário. */
 internal class FormText(val label: MutableState<String>, val spoken: MutableState<String>)
@@ -208,7 +207,7 @@ private fun Field(name: String, text: MutableState<String>, action: ImeAction, m
 @Composable
 private fun Warning(text: String, highest: Dp) {
     val place = Modifier.fillMaxWidth().heightIn(WARNING_HEIGHT, maxOf(WARNING_HEIGHT, highest)).background(Color(Tone.WARNING.background), SHAPE).padding(horizontal = 8.dp, vertical = 4.dp)
-    FitText(text, Tone.WARNING, place.semantics { liveRegion = LiveRegionMode.Polite }, maxSp = 18, stepSp = 1)
+    FitText(text, Tone.WARNING, place.readAloud(text), maxSp = 18, stepSp = 1)
 }
 
 @Composable
@@ -217,7 +216,7 @@ private fun Note(text: String, tone: Tone = Tone.QUIET) {
         text = text,
         color = Color(tone.content),
         style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.fillMaxWidth().background(Color(tone.background), SHAPE).padding(8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.fillMaxWidth().background(Color(tone.background), SHAPE).padding(8.dp).readAloud(text),
     )
 }
 

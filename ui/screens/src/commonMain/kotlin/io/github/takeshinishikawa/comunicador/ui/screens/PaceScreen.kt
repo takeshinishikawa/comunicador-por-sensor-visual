@@ -16,9 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -28,6 +26,7 @@ import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
+import io.github.takeshinishikawa.comunicador.ui.designsystem.readAloud
 
 /**
  * Teste no aparelho: os números, já em texto, e o interruptor da correção do descanso, para comparar com e sem ela.
@@ -158,11 +157,8 @@ internal fun PaceContent(
 @Composable
 private fun Pinning(pin: ScreenPin, button: Modifier) {
     Title("App na tela")
-    Text(
-        if (pin.pinned) "O app está fixado." else "Fixado, ninguém sai do comunicador sem querer. O Android pede para confirmar. Para usar o telefone, solte antes.",
-        style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
+    val now = if (pin.pinned) "O app está fixado." else "Fixado, ninguém sai do comunicador sem querer. O Android pede para confirmar. Para usar o telefone, solte antes."
+    Text(now, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.readAloud(now))
     BarButton(if (pin.pinned) "Soltar o app" else "Fixar o app na tela", { pin.onChange(!pin.pinned) }, button)
     if (pin.pinned) {
         Text(
@@ -187,11 +183,10 @@ private fun ForgetWords(button: Modifier, onForget: () -> Unit) {
             BarButton("Sim, esquecer", { step = Forget.DONE; onForget() }, button, Tone.WARNING)
             BarButton("Não esquecer", { step = Forget.CLOSED }, button)
         }
-        Forget.DONE -> Text(
-            "Pronto: o teclado esqueceu as palavras aprendidas.",
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
+        Forget.DONE -> {
+            val done = "Pronto: o teclado esqueceu as palavras aprendidas."
+            Text(done, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.readAloud(done))
+        }
     }
 }
 
@@ -212,7 +207,7 @@ private fun Stepper(title: String, value: String, less: String, more: String, on
                 text = value,
                 style = MaterialTheme.typography.headlineSmall,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                modifier = Modifier.weight(1f).readAloud(value),
             )
             BarButton("+", { onStep(1) }, Modifier.size(72.dp, 64.dp), description = more)
         }
