@@ -43,6 +43,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.PhraseCopyUi
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.data.StoredBellSession
 import io.github.takeshinishikawa.comunicador.data.StoredDraftRepository
+import io.github.takeshinishikawa.comunicador.data.StoredSettingsRepository
 import io.github.takeshinishikawa.comunicador.data.openKeyValueStore
 import io.github.takeshinishikawa.comunicador.safety.AndroidDevice
 import io.github.takeshinishikawa.comunicador.safety.openFailureHistory
@@ -474,6 +475,10 @@ class MainActivityTest {
                 onNodeWithContentDescription("Voz mais devagar").performScrollTo().performClick()
                 val changed = before.copy(yesNo = YesNoMapping.LEFT_YES, speechRate = 0.9f)
                 assertEquals(changed, state.settings)
+                // O app lê o disco uma vez só, ao abrir: reabrir antes de a gravação chegar traria os de antes.
+                passUntil("ajustes no disco") {
+                    runBlocking { StoredSettingsRepository(openKeyValueStore(application), this).run { awaitLoaded(); settings.value } } == changed
+                }
                 val reopened = AppGraph(application).app
                 reopened.onVisible(true)
                 try {
