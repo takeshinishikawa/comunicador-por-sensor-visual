@@ -1,0 +1,16 @@
+# Bibliotecas que o dono aceitou com licença fora de licenses-allowlist.txt: decisão de Takeshi, 01/01/2027 (THIRD_PARTY.md).
+# Vale só para o trio abaixo: esta biblioteca, com esta licença, embutida nesta dependência (linha `dentro:` dos créditos). Não libera a
+# licença para mais nada, nem para dependência Maven. Linha nova = decisão do dono. Lido por gradle/licenses.gradle.kts.
+# Formato: <nome em componentes.txt> | <licença> | <GRUPO:ARTEFATO que a traz dentro>
+Eigen | MPL-2.0 | com.google.mediapipe:tasks-core
+Darts-clone | BSD-2-Clause | com.google.mediapipe:tasks-core
+cpuinfo | BSD-2-Clause | com.google.mediapipe:tasks-core
+pthreadpool | BSD-2-Clause | com.google.mediapipe:tasks-core
+FFT de Takuya Ooura | LicenseRef-Ooura | com.google.mediapipe:tasks-core
+libc++, libc++abi e libunwind (LLVM) | Apache-2.0 WITH LLVM-exception | com.google.mediapipe:tasks-core
+PFFFT | LicenseRef-FFTPACKv5 | com.google.mediapipe:tasks-core
+ICU | Unicode-DFS-2016 | com.google.mediapipe:tasks-core
+cpufeatures (Android NDK) | BSD-2-Clause | com.google.mediapipe:tasks-core
+utf (Rob Pike e Ken Thompson) | LicenseRef-Lucent | com.google.mediapipe:tasks-core
+fdlibm | LicenseRef-Sun | com.google.mediapipe:tasks-core
+Boost (funções matemáticas) | BSL-1.0 | org.jetbrains.kotlin:kotlin-stdlib

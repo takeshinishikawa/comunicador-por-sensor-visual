@@ -91,6 +91,9 @@ class MainActivityTest {
     @BeforeTest
     fun voiceHasSound() = application.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_MUSIC, 1, 0)
 
+    @BeforeTest
+    fun enginesHaveAVoice() = FakeEngines.reset()
+
     /** O arquivo do DataStore é um por processo de teste: uma campainha deixada tocando voltaria no teste seguinte. */
     @AfterTest
     fun silence() {
@@ -155,6 +158,27 @@ class MainActivityTest {
         // Sem voz neste Android simulado: o texto fica em destaque.
         onNodeWithText("Mudar posição").performClick()
         passUntil("texto em destaque") { state.highlightText == "Quero mudar de posição." }
+    }
+
+    /** A lista e os textos que vão no APK, da tela Ritmo à licença inteira, com a campainha funcionando. */
+    @Test
+    fun theCreditsInsideTheAppOpenFromThePace() = runAndroidComposeUiTest<MainActivity> {
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        passUntil("lista de créditos") { onAllNodesWithText("Okio").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Protocol Buffers").performScrollTo().performClick()
+        onNodeWithText("Neither the name of Google Inc.", substring = true).assertExists()
+        onNodeWithContentDescription("Tocar a campainha").performClick()
+        passUntil("campainha tocando") { state.bell.isActive }
+        onNodeWithText("Voltar à lista").performClick()
+        onNodeWithText("Eigen").performScrollTo().performClick()
+        onNodeWithText("gitlab.com/libeigen/eigen", substring = true).assertIsDisplayed() // a MPL-2.0 manda dizer onde está o código
+        onNodeWithText("Mozilla Public License Version 2.0", substring = true).assertExists()
+        onNodeWithText("Voltar à lista").performClick()
+        onNodeWithText("Voltar ao Ritmo").performClick()
+        onNodeWithText("Editar frases").assertIsDisplayed()
     }
 
     /** O teclado e o dicionário de verdade, por toque. */
@@ -545,6 +569,7 @@ class MainActivityTest {
 
     /** O arquivo das falhas de verdade: quem sai da tela não conta; três quedas à vista abrem sem a câmera, e a faixa a religa. */
     @Test
+    @Config(shadows = [FakeEngines::class]) // com voz: a faixa de quem não a tem viria antes
     fun threeFallsInFrontOpenInSafeModeAndTheStripLeavesIt() {
         AndroidDevice(application).raiseMutedVolumes() // mudo de fábrica neste Android simulado, e o aviso disso toma a faixa
         openFailureHistory(application).onScreen(false)
@@ -603,6 +628,7 @@ class MainActivityTest {
 
     /** Do volume do Android simulado até a faixa, e do toque nela de volta ao volume. */
     @Test
+    @Config(shadows = [FakeEngines::class]) // com voz: a faixa de quem não a tem viria antes
     fun aMutedAlarmIsShownAndATouchTurnsTheBellSoundOn() {
         val audio = application.getSystemService(AudioManager::class.java)
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 0, 0)
@@ -618,6 +644,7 @@ class MainActivityTest {
 
     /** As frases saem pelo canal de mídia: em zero, a pessoa fala e ninguém ouve. O toque não mexe no alarme, que tem som. */
     @Test
+    @Config(shadows = [FakeEngines::class]) // com voz: a faixa de quem não a tem viria antes
     fun aMutedVoiceIsShownAndATouchTurnsItOnWithoutTouchingTheAlarm() {
         val audio = application.getSystemService(AudioManager::class.java)
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)

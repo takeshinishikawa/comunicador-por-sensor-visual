@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.safety
 
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.BATTERY_CRITICAL
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.BATTERY_LOW
+import io.github.takeshinishikawa.comunicador.safety.AlertKind.NO_VOICE
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.OVERHEATED
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.SILENT_BELL
 import io.github.takeshinishikawa.comunicador.safety.AlertKind.SILENT_VOICE
@@ -299,5 +300,42 @@ class DeviceAlertRulesTest {
         rules.update(fine, 2)
         rules.update(fine.copy(voiceMuted = true), 3)
         assertEquals(SILENT_VOICE.text, rules.shown(3)!!.text)
+    }
+
+    @Test
+    fun theMissingVoiceStaysOnTopUntilSolvedOrClosedAndNoVolumeFixesIt() {
+        val missing = fine.copy(voice = VoiceHealth.MISSING)
+        assertEquals(NO_VOICE, sayAt(0, missing))
+        val strip = DeviceAlert(NO_VOICE, NO_VOICE.text, canRaiseVolume = false, onTop = true)
+        rules.update(missing, 60 * minute, afterRaise = true)
+        assertEquals(strip, rules.shown(60 * minute))
+        assertNull(rules.toSay(60 * minute), "um som por ocorrência")
+        rules.update(fine, 61 * minute) // leitura sem notícia da voz
+        assertEquals(strip, rules.shown(61 * minute))
+        rules.update(fine.copy(voice = VoiceHealth.NOT_ANSWERING), 62 * minute)
+        assertEquals("A voz do celular não respondeu. Toque aqui para resolver.", rules.shown(62 * minute)?.text)
+        rules.dismiss(NO_VOICE)
+        rules.update(missing, 63 * minute)
+        assertNull(shown(63 * minute), "fechada, segue a mesma")
+        rules.update(fine.copy(voice = VoiceHealth.READY), 64 * minute)
+        assertNull(shown(64 * minute))
+        assertEquals(NO_VOICE, sayAt(70 * minute, missing))
+        assertEquals(NO_VOICE, shown(70 * minute))
+    }
+
+    /** Uma faixa por vez, na ordem, e o som de cada uma só quando é ela que está à mostra. */
+    @Test
+    fun theBellWithoutSoundComesFirstThenTheMissingVoiceThenTheSilentOne() {
+        val all = fine.copy(alarmMuted = true, voiceMuted = true, voice = VoiceHealth.MISSING)
+        assertNull(sayAt(0, all.copy(totalSilence = true)))
+        assertEquals("Campainha sem som. Desligue o Não Perturbe do celular.", rules.shown(0)?.text)
+        rules.update(all, 1)
+        assertEquals("Campainha e voz sem som. Toque aqui para aumentar o volume.", rules.shown(1)?.text)
+        assertEquals(NO_VOICE, sayAt(2, fine.copy(voiceMuted = true, voice = VoiceHealth.MISSING)))
+        assertEquals(NO_VOICE, shown(2))
+        assertNull(rules.toSay(3))
+        rules.dismiss(NO_VOICE)
+        assertEquals(SILENT_VOICE, shown(4))
+        assertEquals(SILENT_VOICE, rules.toSay(4))
     }
 }

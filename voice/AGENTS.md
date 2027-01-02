@@ -36,10 +36,10 @@ Fala: motor embutido (Piper via ONNX Runtime, motor A do spike), TTS do sistema 
   divide o `length_scale` (fala mais rápida sem mudar o timbre). `SynthesisStats`: 1ª amostra, síntese da 1ª frase, síntese total, áudio, RTF.
 
 **androidMain**
-- `SystemTtsEngine(context)`: `TextToSpeech` do motor padrão, **só voz pt-BR offline**: ao iniciar lista as vozes,
+- `SystemTtsEngine(context, enginePackage = null)`: `TextToSpeech` do motor padrão ou do pedido, **só voz pt-BR offline**: ao iniciar lista as vozes,
   escolhe por `SystemVoicePolicy` e força `setVoice` (conferida e reaplicada antes de cada fala). Sem voz offline
   (só de rede, não baixada ou nenhuma), `speak`/`synthesizeToFile` falham sem falar. `awaitReady()` = há voz offline
-  aplicada; `awaitStatus()` → `SystemVoiceStatus` (pacote do motor, motores instalados, escolha, aplicada) para a tela.
+  aplicada; `awaitStatus()` → `SystemVoiceStatus` (pacote do motor, motores instalados, escolha, aplicada, se ele respondeu, qual é o padrão). `canSpeakNow()` = o que `speak` confere antes de falar.
   1ª amostra = `onStart` do utterance (aproximação). `synthesizeToFile` para o teste de ouvintes. `close()` no fim.
   `speechRate` (0,5–2,5; padrão 1): `setSpeechRate` antes de cada `speak` (a guia do teste guiado usa ~1,3);
   `speechPitch` (0,5–2; padrão 1), idem com `setPitch`. `synthesizeToFile` fala sempre em 1, nos dois.

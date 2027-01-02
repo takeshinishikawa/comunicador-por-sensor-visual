@@ -90,13 +90,14 @@ class LayoutTest : UiHostTest() {
         sizes: List<DpSize> = listOf(PORTRAIT, LANDSCAPE),
         pin: ScreenPin? = null,
         copy: PhraseFile? = null,
+        voice: VoiceSetup? = null,
         check: ComposeUiTest.() -> List<String>,
     ) = runComposeUiTest {
         var phone by mutableStateOf(PORTRAIT)
         var scale by mutableStateOf(1f)
         var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
         val problems = mutableListOf<String>()
-        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", pin = pin, copy = copy) } }
+        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", pin = pin, copy = copy, voice = voice) } }
         if (!notice) onNodeWithText("Entendi").performClick()
         for (size in sizes) for (fontScale in scales) for ((name, case) in cases) {
             phone = size
@@ -317,6 +318,9 @@ class LayoutTest : UiHostTest() {
             AlertNotice("Ainda sem som. Desligue o Não Perturbe ou aumente o alarme nos ajustes.", true, fix) {},
             AlertNotice("Campainha e voz sem som. Toque aqui para aumentar o volume.", true, fix) {},
             AlertNotice("Campainha sem som. Toque aqui para aumentar o volume.", true, fix) {},
+            AlertNotice("Celular sem voz em português. Toque aqui para resolver.", true, fix) {},
+            AlertNotice("A voz do celular não respondeu. Toque aqui para resolver.", true, fix) {},
+            AlertNotice("Celular sem voz em português. O botão está no Ritmo.", true, null) {},
             AlertNotice("Voz sem som. Toque aqui para aumentar o volume.", true, fix) {},
             AlertNotice("Celular muito quente. Ele pode desligar. Deixe em lugar fresco.", true, null) {},
             AlertNotice("Carregador desconectado. Confira o cabo e a tomada.", false, null) {},
@@ -422,6 +426,65 @@ class LayoutTest : UiHostTest() {
         scales = listOf(1f, 1.3f, 2f),
         pin = ScreenPin(pinned) {},
     ) { readingProblems(scrolls = true) }
+
+    /** Os textos mais compridos de `InviteKind` (`:app`): com o botão, e com o app fixado, quando o botão dá lugar à explicação. */
+    private val noVoice = "Este celular não tem a voz em português. Sem ela, o comunicador só apita e mostra o texto. "
+
+    @Test
+    fun paceIsWholeWithTheVoiceMissing() = paceIsWholeWith(
+        VoiceSetup(
+            noVoice + "Toque em Baixar a voz e, na lista, escolha português (Brasil). Precisa de internet só para baixar.",
+            missing = true, action = "Abrir os ajustes de voz", asked = 0,
+        ) {},
+    )
+
+    @Test
+    fun paceIsWholeWithTheVoiceMissingAndTheAppPinned() = paceIsWholeWith(
+        VoiceSetup(
+            noVoice + "Toque em Abrir a loja e instale o app de voz do Google. Depois volte aqui. Solte o app antes: o botão está mais abaixo, em App na tela.",
+            missing = true, action = null, asked = 0,
+        ) {},
+    )
+
+    private fun paceIsWholeWith(voice: VoiceSetup) = forEachCase(
+        mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),
+        scales = listOf(1f, 1.3f, 2f),
+        voice = voice,
+    ) { readingProblems(scrolls = true) }
+
+    /**
+     * A lista e o texto de uma licença, com a campainha à vista. Na fonte 2×, só em pé: deitado, um componente é mais alto que a área que rola. Um
+     * endereço não tem espaço onde quebrar, e na 2× ele quebra.
+     */
+    @Test
+    fun theCreditsAndALicenseAreWholeWhenScrolled() = runComposeUiTest {
+        val text = "Licença de exemplo, com várias linhas de texto para rolar.\n\n".repeat(40).trim()
+        val credits = listOf(
+            Credit("AndroidX (Compose, CameraX, Media3 e outras)", "Apache-2.0", "Copyright 2019 The Android Open Source Project", "Telas, câmera e ligação com o Android.", text),
+            Credit("libc++, libc++abi e libunwind (LLVM)", "Apache-2.0 WITH LLVM-exception", "Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT", "Peças básicas da linguagem em que o MediaPipe é escrito.", text),
+            Credit("Eigen", "MPL-2.0", "Copyright (C) 2008 Gael Guennebaud", "Contas com matrizes. O código-fonte é livre:\ngitlab.com/libeigen/eigen", text),
+        )
+        var phone by mutableStateOf(PORTRAIT)
+        var scale by mutableStateOf(1f)
+        setContent { Phone(phone, scale) { ComunicadorScreen(AppUiState(AppScreen.PACE, gaze = available), {}, "0.1.7", credits = { credits }) } }
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        val problems = mutableListOf<String>()
+        for ((size, fontScale) in listOf(PORTRAIT to 1f, PORTRAIT to 1.3f, PORTRAIT to 2f, LANDSCAPE to 1f, LANDSCAPE to 1.3f)) {
+            phone = size
+            scale = fontScale
+            waitForIdle()
+            fun check(what: String) {
+                problems += readingProblems(scrolls = true).filterNot { fontScale == 2f && "palavra partida" in it && ("github.com" in it || "gitlab.com" in it) }.map { "$what, $size, $fontScale×: $it" }
+                onNodeWithText("Campainha").assertIsDisplayed()
+            }
+            check("lista")
+            onNodeWithText("Eigen").performScrollTo().performClick()
+            check("licença")
+            onNodeWithText("Voltar à lista").performClick()
+        }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
+    }
 
     private fun paceIsWholeWith(copy: PhraseCopyUi) = forEachCase(
         mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),

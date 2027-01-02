@@ -126,6 +126,7 @@ test_licenses() {
   pom lgpl "<licenses>$(lic 'LGPL-2.1')</licenses>"
   pom nao-comercial "<licenses>$(lic 'CC BY-NC 4.0 (non-commercial)')</licenses>"
   pom desconhecida "<licenses>$(lic 'Licença da Casa')</licenses>"
+  pom eigen "<licenses>$(lic 'MPL-2.0')</licenses>"
   pom gpl-excecao "<licenses>$(lic 'GNU General Public License, version 2, with the Classpath Exception')</licenses>"
   pom pai-gpl "<packaging>pom</packaging><licenses>$(lic 'GPL-3.0')</licenses>"
   pom filho-de-gpl "$(printf "$parent" pai-gpl)"
@@ -141,7 +142,7 @@ test_licenses() {
 settingsEvaluated { s -> s.dependencyResolutionManagement.repositories {
   maven { url = new File('$TMP/repo').toURI(); content { includeGroup('teste') } } } }
 afterProject { p -> if (p.path == ':lab:f0') {
-  ['sem-licenca', 'lgpl', 'nao-comercial', 'desconhecida', 'gpl-excecao', 'filho-de-gpl', 'limpa-pelo-pai', 'limpa-dupla',
+  ['sem-licenca', 'lgpl', 'nao-comercial', 'desconhecida', 'eigen', 'gpl-excecao', 'filho-de-gpl', 'limpa-pelo-pai', 'limpa-dupla',
    'url-gpl', 'nao-existe', 'piper-phonemize', 'limpa-direta'].each { p.dependencies.add('implementation', "teste:\$it:1.0") }
   p.dependencies.add('releaseImplementation', 'com.itextpdf:itextpdf:5.5.13.4') // AGPL de verdade, só no release
   p.dependencies.add('debugImplementation', 'teste:gpl-so-debug:1.0')
@@ -158,6 +159,7 @@ EOF
   expect "LGPL" "teste:lgpl:1.0: licença proibida: LGPL-2.1"
   expect "não comercial" "teste:nao-comercial:1.0: licença proibida: CC BY-NC 4.0"
   expect "licença fora da lista" "teste:desconhecida:1.0: licença fora da lista permitida: Licença da Casa"
+  expect "MPL-2.0 em dependência Maven, mesmo com o nome de uma exceção" "teste:eigen:1.0: licença fora da lista permitida: MPL-2.0"
   expect "GPL com exceção, sozinha" "teste:gpl-excecao:1.0: licença proibida: GNU General Public License"
   expect "GPL herdada do POM pai" "teste:filho-de-gpl:1.0: licença proibida: GPL-3.0 (do POM pai teste:pai-gpl:1.0)"
   expect "nome proibido com POM Apache" "teste:piper-phonemize:1.0: componente proibido pelo nome"
@@ -168,12 +170,50 @@ EOF
   reject "licença permitida herdada do POM pai passa" "teste:limpa-pelo-pai"
   reject "licença dupla com uma opção permitida passa" "teste:limpa-dupla"
 
+  # A tela de créditos do :app contra as dependências de verdade: a lista do repositório passou em scripts/check-licenses; esta
+  # cópia tem uma violação de cada.
+  local credits="$TMP/componentes.txt"
+  sed -e '/^JSpecify /d' -e '/^FFT de Takuya Ooura /d' -e '/^Okio /s/Apache-2.0/MIT/' -e '/^ruy /s/Apache-2.0/MPL-2.0/' \
+    -e '/^Eigen /s/MPL-2.0/EPL-2.0/' -e '/^cpuinfo /s/dentro:.*/maven:com.google.guava:guava/' \
+    -e '/^Darts-clone /s/dentro:.*/dentro:androidx.camera:camera-core:1.7.0/' -e '/^pthreadpool /s/$/ so:libx.so/' \
+    -e '/^MediaPipe |/s/tasks-vision:0.10.35/tasks-vision:0.10.34/' "$ROOT/app/src/main/assets/creditos/componentes.txt" > "$credits"
+  echo "Fantasma | MIT | MIT-comunicador.txt | ninguém | nada | maven:teste.fantasma" >> "$credits"
+  echo "Coisa nossa | GPL-3.0 | MIT-comunicador.txt | ninguém | nada | projeto" >> "$credits"
+  run --no-configuration-cache "-Pcreditos=$credits" :app:checkLicenses
+  expect "dependência do app sem crédito" "org.jspecify:jspecify:1.0.0: sem linha nos créditos (componentes.txt)"
+  expect "crédito com outra licença" "com.squareup.okio:okio:3.17.0: nos créditos (com.squareup.okio) a licença é MIT, e no POM é Apache-2.0"
+  expect "crédito de componente que saiu" "créditos, Fantasma: 'teste.fantasma' não casa com nenhuma dependência"
+  expect "versão nova do MediaPipe pede novo inventário" "com.google.mediapipe:tasks-vision:0.10.35: sem linha nos créditos"
+  local denied="licença fora da lista permitida e sem exceção do dono"
+  expect "outra biblioteca com uma licença aceita só para a Eigen" "créditos, ruy: $denied: MPL-2.0"
+  expect "biblioteca da exceção com outra licença" "créditos, Eigen: $denied: EPL-2.0"
+  expect "biblioteca da exceção como dependência Maven" "créditos, cpuinfo: $denied: BSD-2-Clause (maven:com.google.guava:guava)"
+  expect "dependência Maven com a licença da exceção" "com.google.guava:guava:33.3.1-android: nos créditos (com.google.guava:guava) a licença é BSD-2-Clause"
+  expect "biblioteca da exceção dentro de outra dependência" "créditos, Darts-clone: $denied: BSD-2-Clause (dentro:androidx.camera:camera-core:1.7.0)"
+  expect "biblioteca da exceção que também é um .so do APK" "créditos, pthreadpool: $denied: BSD-2-Clause"
+  expect "linha do projeto com licença que não é nossa" "créditos, Coisa nossa: $denied: GPL-3.0 (projeto)"
+  expect "exceção do dono que sumiu dos créditos" "exceção do dono sem linha nos créditos: FFT de Takuya Ooura | LicenseRef-Ooura | com.google.mediapipe:tasks-core"
+  reject "linha do projeto com CC0-1.0 passa" "créditos, Common Voice"
+  reject "exceção do dono, como está escrita, passa" "créditos, Boost"
+  reject "grupo cobre o subgrupo, e o trecho mais longo ganha" "androidx.datastore:datastore-preferences-external-protobuf"
+
   mkdir -p "$TMP/apk/lib/arm64-v8a"; touch "$TMP/apk/classes.dex" "$TMP/apk/lib/arm64-v8a/libonnxruntime.so"
   (cd "$TMP/apk" && zip -qr ../limpo.apk . && touch lib/arm64-v8a/libespeak-ng.so && zip -qr ../sujo.apk .)
   out="$("$ROOT/scripts/check-licenses" --apk "$TMP/sujo.apk" 2>&1)"; code=$?
   expect "espeak-ng dentro do APK" "sujo.apk contém lib/arm64-v8a/libespeak-ng.so: componente proibido"
   out="$("$ROOT/scripts/check-licenses" --apk "$TMP/limpo.apk" 2>&1)"; code=$?
   pass "APK sem nome proibido passa"
+
+  echo "Motor | MIT | x.txt | alguém | nada | maven:a.b so:libonnxruntime.so arquivo:classes.dex" > "$credits"
+  credits() { out="$("$ROOT/scripts/check-licenses" --creditos "$1" "$credits" 2>&1)"; code=$?; }
+  credits "$TMP/limpo.apk"
+  pass "APK com todo .so nos créditos passa"
+  credits "$TMP/sujo.apk"
+  expect ".so sem crédito" "sujo.apk contém libespeak-ng.so, sem linha nos créditos"
+  sed -i 's/classes.dex/assets\/modelo.task so:libsumiu.so/' "$credits"
+  credits "$TMP/limpo.apk"
+  expect "crédito de .so que não está no APK" "os créditos citam libsumiu.so, que não está em limpo.apk"
+  expect "crédito de arquivo que não está no APK" "os créditos citam assets/modelo.task, que não está em limpo.apk"
 
   # O modo completo, que é o que a CI usa: script real numa raiz temporária, com um gradlew falso que só imita o resultado.
   local root="$TMP/raiz" apks="$TMP/raiz/lab/f0/build/outputs/apk/debug"
@@ -192,6 +232,13 @@ EOF
   pass "modo completo com licenças e APK limpos passa"
   full 1
   expect "modo completo com licença reprovada e APK limpo" "checkLicenses falso saiu com 1"
+  local app="$root/app/build/outputs/apk/debug"
+  mkdir -p "$app" "$root/app/src/main/assets/creditos"
+  cp "$TMP/limpo.apk" "$app/app.apk"
+  echo "Motor | MIT | x.txt | alguém | nada | maven:a.b" > "$root/app/src/main/assets/creditos/componentes.txt"
+  full 0
+  expect "modo completo com .so do app sem crédito" "app.apk contém libonnxruntime.so, sem linha nos créditos"
+  rm -r "$app"
   cp "$TMP/sujo.apk" "$apks/a-sujo.apk"
   full 0
   expect "modo completo com licenças limpas e um APK sujo antes de um limpo" "a-sujo.apk contém lib/arm64-v8a/libespeak-ng.so"

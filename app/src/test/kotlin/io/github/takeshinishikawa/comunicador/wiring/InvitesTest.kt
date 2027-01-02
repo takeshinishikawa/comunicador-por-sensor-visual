@@ -31,6 +31,45 @@ class InvitesTest {
         }
     }
 
+    private val noCamera = off(GazeUnavailableReason.NO_PERMISSION)
+    private val uncalibrated = off(GazeUnavailableReason.NOT_CALIBRATED)
+    private val mute = mapOf(
+        VoiceState.TO_DOWNLOAD to InviteKind.DOWNLOAD_VOICE, VoiceState.TO_INSTALL to InviteKind.INSTALL_VOICE, VoiceState.NOT_ANSWERING to InviteKind.CHECK_VOICE,
+    )
+
+    /** Dispensa um por um, a partir de [state], e diz o que foi pedido. */
+    private fun asked(state: AppUiState, voice: VoiceState): List<InviteKind> = buildList {
+        var closed = emptySet<InviteStep>()
+        while (true) {
+            val invite = inviteFor(state, cameraBlocked = false, voice, closed) ?: break
+            add(invite)
+            closed = closedAfter(invite, state, cameraBlocked = false, voice, closed)
+        }
+        // Dispensados todos, nada mais cobre as frases, mude o que mudar.
+        for (later in listOf(noCamera, uncalibrated)) VoiceState.entries.forEach { assertEquals(null, inviteFor(later, true, it, closed), "$later $it") }
+    }
+
+    @Test
+    fun theVoiceIsAskedForAfterTheCameraAndBeforeTheCalibrationAndClosingItClosesNothingElse() {
+        for ((voice, invite) in mute) {
+            assertEquals(listOf(InviteKind.ALLOW_CAMERA, invite), asked(noCamera, voice))
+            assertEquals(listOf(invite, InviteKind.CALIBRATE), asked(uncalibrated, voice))
+            assertEquals("Agora não", invite.dismiss)
+        }
+        assertEquals(listOf(InviteKind.ALLOW_CAMERA), asked(noCamera, VoiceState.CHECKING))
+        assertEquals(listOf(InviteKind.CALIBRATE), asked(uncalibrated, VoiceState.READY))
+    }
+
+    @Test
+    fun theCalibrationWaitsForTheVoiceToBeCheckedOrGivenUpOn() {
+        assertEquals(null, inviteFor(uncalibrated, false, VoiceState.CHECKING))
+        assertEquals(InviteKind.CALIBRATE, inviteFor(uncalibrated, false, VoiceState.CHECKING, setOf(InviteStep.VOICE)))
+        assertEquals(InviteKind.CALIBRATE, inviteFor(uncalibrated, false, VoiceState.TO_INSTALL, setOf(InviteStep.VOICE)), "já à mostra, não troca")
+        for (gaze in listOf(GazeAvailability.Starting, GazeAvailability.Available)) {
+            assertEquals(null, inviteFor(AppUiState(AppScreen.PHRASES, gaze = gaze), false, VoiceState.TO_INSTALL))
+        }
+    }
+
     @Test
     fun measurementReadsAsText() {
         val lines = GazeMeasurement(

@@ -38,6 +38,15 @@ class VoiceChainTest {
     private inner class Rig(private val test: TestScope) {
         var installed = true
 
+        /** Os outros motores do celular, depois do padrão, e o que cada um responde; `null` = não diz. */
+        val others = linkedMapOf<String, Boolean?>()
+
+        /** O padrão não inicia: responde, mas sem dizer se tem a voz. */
+        var fails = false
+
+        /** Estes nunca respondem. */
+        val hung = mutableSetOf<String?>()
+
         /** Serviço atualizado ou parado: os motores de antes nunca mais falam. */
         var generation = 0
         var silent = false
@@ -72,9 +81,9 @@ class VoiceChainTest {
             }
         }
 
-        inner class Engine : SystemVoice {
+        inner class Engine(val name: String?) : SystemVoice {
             private val born = generation
-            private val ready = installed
+            private val ready = if (name == null) installed else others[name] == true
             init { called("criar") }
             override val kind = EngineKind.SYSTEM_TTS
             override var speechRate = 1f
@@ -84,9 +93,15 @@ class VoiceChainTest {
             var closed = false
             private var end: (() -> Unit)? = null
 
-            override suspend fun awaitReady(): Boolean {
+            override suspend fun check(): VoiceAnswer? {
                 called("pronto")
-                return ready
+                if (name in hung) awaitCancellation()
+                val serves = when {
+                    closed || born != generation -> null
+                    name == null -> ready.takeUnless { fails }
+                    else -> others[name]
+                }
+                return VoiceAnswer(serves, "padrao", listOf("padrao") + others.keys)
             }
 
             override suspend fun speak(text: String, onFirstAudio: () -> Unit): SpeechResult {
@@ -121,7 +136,7 @@ class VoiceChainTest {
         }
 
         val chain = VoiceChain(
-            create = { Engine().also { engines += it; createdAt += test.currentTime } },
+            create = { name -> Engine(name).also { engines += it; createdAt += test.currentTime } },
             lastResort = lastResort,
             clock = Clock { test.currentTime * 1_000_000L },
             log = object : SafeLog {
@@ -284,5 +299,150 @@ class VoiceChainTest {
         chain.refresh()
         pass(10)
         assertTrue(spoken("b").first)
+    }
+
+    private val Rig.state get() = chain.state.value
+    private val Rig.names get() = engines.map { it.name }
+
+    @Test
+    fun whoeverHasAVoiceInTheDefaultEngineNeverMeetsAnother() = voiceTest {
+        others[GOOGLE_VOICE] = true
+        chain.refresh()
+        assertEquals(VoiceState.CHECKING, state)
+        pass(1)
+        assertEquals(VoiceState.READY, state)
+        assertTrue(spoken("a").first)
+        chain.refresh() // voltou à frente
+        pass(300_000)
+        assertEquals(listOf<String?>(null), names)
+    }
+
+    /** O padrão (Samsung) sem português e o do Google com: a frase sai, sem ninguém mexer em ajuste. */
+    @Test
+    fun anotherInstalledEngineSpeaksWhenTheDefaultHasNoPortuguese() = voiceTest {
+        installed = false
+        others += mapOf("a.sem" to false, GOOGLE_VOICE to true, "z.com" to true)
+        chain.refresh()
+        pass(1)
+        assertEquals(VoiceState.READY, state)
+        assertEquals(listOf(null, null, GOOGLE_VOICE), names) // o do Google antes, e nenhum depois do que serve
+        assertEquals(true to 1_000L, spoken("a"))
+        pass(1)
+        assertEquals(listOf("a"), engines.single { !it.closed }.said)
+        others[GOOGLE_VOICE] = false // tiraram a voz dele; o terceiro ainda a tem
+        generation++
+        assertFalse(spoken("b").first)
+        pass(1)
+        assertTrue(spoken("c").first)
+        assertEquals("z.com", engines.single { !it.closed }.name)
+    }
+
+    @Test
+    fun whatIsMissingDependsOnWhoAnswered() {
+        fun after(vararg engines: Pair<String, Boolean?>, state: VoiceState) = voiceTest {
+            installed = false
+            others += engines
+            chain.refresh()
+            pass(1)
+            assertEquals(state, this.state)
+            assertEquals(1, this.engines.count { !it.closed })
+        }
+        after(state = VoiceState.TO_INSTALL)
+        after("b" to null, state = VoiceState.TO_INSTALL)
+        after(GOOGLE_VOICE to false, "b" to null, state = VoiceState.TO_DOWNLOAD)
+        after(GOOGLE_VOICE to null, "b" to false, state = VoiceState.CHECKING) // calado: a voz pode estar lá
+        assertEquals(VoiceState.TO_INSTALL, missingVoice(emptyList(), emptySet()), "celular sem motor nenhum")
+        assertEquals(null, missingVoice(listOf("a"), emptySet()))
+    }
+
+    /** O padrão sendo atualizado não inicia por um instante: quem tem voz nele não pode acordar com outra. */
+    @Test
+    fun aDefaultEngineThatFailsIsTriedAgainBeforeTheOthers() = voiceTest {
+        others[GOOGLE_VOICE] = true
+        chain.refresh()
+        spoken("a")
+        fails = true
+        generation++
+        spoken("b")
+        pass(1_000)
+        assertEquals(listOf<String?>(null, null), names)
+        assertEquals(VoiceState.READY, state, "uma fala que falhou não é voz que falta")
+        pass(1_100)
+        assertEquals(listOf(null, null, null, GOOGLE_VOICE), names)
+        assertTrue(spoken("c").first)
+    }
+
+    @Test
+    fun aSlowEngineIsNotAMissingOneAndIsUsedWhenItAnswers() = voiceTest {
+        hung += null
+        chain.refresh()
+        pass(VoiceChain.READY_LIMIT_MILLIS + 100)
+        assertEquals(VoiceState.CHECKING, state)
+        pass(VoiceChain.READY_LIMIT_MILLIS)
+        assertEquals(VoiceState.NOT_ANSWERING, state)
+        hung.clear()
+        pass(VoiceChain.READY_LIMIT_MILLIS) // o que esperava o motor antigo ainda vence
+        assertEquals(VoiceState.READY, state)
+        assertTrue(spoken("a").first)
+        pass(1)
+        assertEquals(1, engines.count { !it.closed })
+    }
+
+    @Test
+    fun anEngineThatNeverAnswersHoldsNeitherTheOthersNorTheStateForever() = voiceTest {
+        installed = false
+        others += mapOf("a" to false, GOOGLE_VOICE to false)
+        hung += GOOGLE_VOICE
+        chain.refresh()
+        pass(12_000)
+        assertEquals(VoiceState.NOT_ANSWERING, state)
+        others["a"] = true
+        pass(20_000)
+        assertEquals(VoiceState.READY, state)
+        pass(600_000)
+        assertTrue(spoken("a").first)
+        pass(1)
+        assertEquals(1, engines.count { !it.closed })
+    }
+
+    /** Baixou a voz e voltou, ou o download só acabou depois de voltar: fica pronta sem reabrir o app nem falar antes. */
+    @Test
+    fun aVoiceInstalledMeanwhileIsFoundOnReturnOrSoonAfter() = voiceTest {
+        installed = false
+        others[GOOGLE_VOICE] = false
+        chain.refresh()
+        pass(3_600_000)
+        assertEquals(VoiceState.TO_DOWNLOAD, state)
+        chain.refresh()
+        pass(5_000)
+        assertEquals(VoiceState.TO_DOWNLOAD, state, "procurar de novo não faz o aviso piscar")
+        others[GOOGLE_VOICE] = true
+        pass(5_000)
+        assertEquals(VoiceState.READY, state)
+        assertTrue(spoken("a").first)
+
+        others[GOOGLE_VOICE] = false // e quem a tira é visto na volta, antes de a pessoa falar
+        generation++
+        chain.refresh()
+        pass(1)
+        assertEquals(VoiceState.TO_DOWNLOAD, state)
+    }
+
+    @Test
+    fun aSearchCutInTheMiddleLeavesNoEngineOpen() = voiceTest {
+        installed = false
+        others += mapOf(GOOGLE_VOICE to false)
+        hung += GOOGLE_VOICE
+        chain.refresh()
+        pass(1_000)
+        repeat(3) { chain.refresh(); pass(100) }
+        assertEquals(2, engines.count { !it.closed }, "o de agora e o que está sendo procurado")
+        hung.clear()
+        others[GOOGLE_VOICE] = true
+        chain.refresh()
+        pass(1)
+        assertTrue(spoken("a").first)
+        pass(1)
+        assertEquals(1, engines.count { !it.closed })
     }
 }

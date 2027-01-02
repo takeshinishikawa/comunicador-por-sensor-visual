@@ -53,7 +53,9 @@ internal fun PaceContent(
     version: String,
     pin: ScreenPin?,
     copy: PhraseFile?,
+    voice: VoiceSetup?,
     measurement: TestMeasurement?,
+    onCredits: (() -> Unit)?,
     onAction: (UiAction) -> Unit,
     modifier: Modifier,
 ) {
@@ -64,6 +66,7 @@ internal fun PaceContent(
     ) {
         Title("Ritmo")
         BarButton("Editar frases", { onAction(UiAction.OpenPhraseEditor) }, Modifier.fillMaxWidth().height(64.dp), Tone.REGION)
+        if (voice != null) VoiceSection(voice, Modifier.fillMaxWidth().height(64.dp))
         Text("Para quem cuida: escolha por quanto tempo a pessoa precisa olhar para escolher.", style = MaterialTheme.typography.bodyLarge)
         val button = Modifier.fillMaxWidth().height(64.dp)
         PACE_PRESETS.forEach { preset ->
@@ -132,6 +135,7 @@ internal fun PaceContent(
         ForgetWords(button) { onAction(UiAction.ForgetWords) }
         BarButton("Calibrar o olhar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
         Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)
+        if (onCredits != null) BarButton("Créditos e licenças", onCredits, button)
         if (measurement != null) {
             Title("Medição de teste")
             measurement.lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
