@@ -37,6 +37,8 @@ android {
     // A voz embutida ainda não entra no app (só a do sistema): sem as ~29 MB por ABI do ONNX Runtime, que vem com :voice.
     packaging {
         jniLibs.excludes += "**/libonnxruntime*.so"
+        // Com minSdk 28, o padrão passa a ser guardar o código (.dex) sem comprimir: +31,6 MB por ABI, acima dos 50 MB do RNF-04.
+        dex.useLegacyPackaging = true
     }
 
     // O MediaPipe mapeia o modelo direto do APK.
