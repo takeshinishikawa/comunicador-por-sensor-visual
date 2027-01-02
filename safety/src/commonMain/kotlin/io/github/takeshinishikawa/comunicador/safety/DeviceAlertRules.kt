@@ -25,6 +25,12 @@ interface DevicePort {
 
     /** Aumenta o da campainha e o da voz, só o que estiver sem som. O aparelho pode recusar: quem diz se deu certo é a leitura seguinte. */
     fun raiseMutedVolumes()
+
+    /** Aumenta só o da campainha: ao nível de [raiseMutedVolumes] ou, se já tinha som nele, ao máximo. Também pode ser recusado. */
+    fun raiseBellVolume()
+
+    /** O da campainha já está no máximo; `null` = não deu para saber. */
+    fun isBellAtMaximum(): Boolean?
 }
 
 /** Do mais ao menos urgente. @property text o que a faixa mostra e a voz fala; [SILENT_BELL], [NO_VOICE] e [SILENT_VOICE] só mostram. */

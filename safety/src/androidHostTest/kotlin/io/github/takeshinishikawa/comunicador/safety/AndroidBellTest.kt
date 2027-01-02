@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.media.AudioAttributes
+import io.github.takeshinishikawa.comunicador.core.testing.FakeBellSessionStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -12,7 +16,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 import java.io.File
+import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,6 +60,40 @@ class AndroidBellTest {
         sound.stop()
         assertEquals("stop", tone.last)
         assertEquals(ComponentName(app, BellService::class.java), shadowOf(app).nextStoppedService.component)
+    }
+
+    /** As peças de verdade: o teste soa sem serviço nem notificação, e a chamada que vem no meio dele os abre. */
+    @Test
+    fun theTestPlaysWithoutTheServiceAndARealCallStillOpensIt() {
+        sound().test()
+        assertEquals("ring", tone.last)
+        assertNull(OngoingCall.silence)
+        val scope = CoroutineScope(SupervisorJob())
+        fun waitFor(what: String, condition: () -> Boolean) {
+            repeat(1_000) {
+                if (condition()) return
+                Thread.sleep(10) // tempo real, para as corrotinas, e simulado, para o relógio da campainha
+                ShadowSystemClock.advanceBy(100, TimeUnit.MILLISECONDS)
+            }
+            throw AssertionError("não aconteceu: $what")
+        }
+        try {
+            val bell = androidBell(app, scope, FakeBellSessionStore()) { 10 }
+            bell.test()
+            waitFor("teste no ar") { bell.testing.value }
+            waitFor("fim do teste") { !bell.testing.value }
+            bell.test()
+            waitFor("outro teste") { bell.testing.value }
+            assertNull(shadowOf(app).nextStartedService)
+            bell.ring()
+            waitFor("chamada") { bell.state.value.isActive }
+            assertFalse(bell.testing.value)
+            assertEquals(ComponentName(app, BellService::class.java), shadowOf(app).nextStartedService.component)
+            bell.silence()
+            waitFor("silêncio") { !bell.state.value.isActive }
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

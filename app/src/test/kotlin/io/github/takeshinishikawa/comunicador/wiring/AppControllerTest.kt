@@ -506,8 +506,10 @@ class AppControllerTest {
     fun aBellThatThrowsDoesNotTakeTheVoiceTheGazeOrTheTouchWithIt() {
         val broken = object : BellPort {
             override val state = MutableStateFlow(BellState())
+            override val testing = MutableStateFlow(false)
             override fun ring() = error("serviço recusado")
             override fun silence() = error("serviço recusado")
+            override fun test() = error("serviço recusado")
         }
         appTest(bellPort = broken) {
             open()

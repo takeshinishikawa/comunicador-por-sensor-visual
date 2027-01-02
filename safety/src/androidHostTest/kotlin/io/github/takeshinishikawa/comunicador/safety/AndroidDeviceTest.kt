@@ -93,6 +93,24 @@ class AndroidDeviceTest {
         assertEquals(false, device().read().voiceMuted)
     }
 
+    /** Da mais baixa ao máximo em dois toques, e sem mexer na voz. */
+    @Test
+    fun raisesTheBellInTwoStepsAndKnowsTheMaximum() {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        val voice = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
+        device().raiseBellVolume()
+        val raised = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        assertTrue(raised >= 0.7 * max && raised < max, "$raised de $max")
+        assertEquals(false, device().isBellAtMaximum())
+        device().raiseBellVolume()
+        assertEquals(true, device().isBellAtMaximum())
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 0, 0)
+        device().raiseBellVolume()
+        assertEquals(raised, audio.getStreamVolume(AudioManager.STREAM_ALARM), "de sem som, não vai direto ao máximo")
+        assertEquals(voice, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+    }
+
     @Test
     fun readsTotalSilence() {
         val notifications = app.getSystemService(NotificationManager::class.java)
@@ -110,6 +128,10 @@ class AndroidDeviceTest {
         assertNull(reading.voiceMuted)
         assertNull(reading.overheated)
         assertEquals(false, reading.totalSilence)
-        device(null, Context.AUDIO_SERVICE).raiseMutedVolumes()
+        device(null, Context.AUDIO_SERVICE).run {
+            raiseMutedVolumes()
+            raiseBellVolume()
+            assertNull(isBellAtMaximum())
+        }
     }
 }

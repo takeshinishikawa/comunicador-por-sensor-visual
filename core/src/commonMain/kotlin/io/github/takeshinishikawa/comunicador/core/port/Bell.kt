@@ -12,14 +12,23 @@ import kotlinx.coroutines.flow.StateFlow
 interface BellPort {
     val state: StateFlow<BellState>
 
+    /** O som do [test] está no ar. Nunca junto de uma chamada em [state]. */
+    val testing: StateFlow<Boolean>
+
     /**
      * Começa a chamada. Com uma em curso, entre repetições ([BellPhase.SILENT_WAIT][io.github.takeshinishikawa.comunicador.core.model.BellPhase.SILENT_WAIT])
      * soa já, sem mudar o início nem o teto; já soando, não faz nada.
      */
     fun ring()
 
-    /** Encerra a chamada em curso. Sem chamada, não faz nada. */
+    /** Encerra a chamada em curso, ou cala o teste. Sem nenhum dos dois, não faz nada. */
     fun silence()
+
+    /**
+     * Toca uma vez, por poucos segundos, o som da chamada, no canal dela, para quem cuida conferir que o ouve. Não é chamada: [state] não muda
+     * e nada é gravado. [ring] no meio vira chamada na hora. Com uma chamada ou outro teste em curso, não faz nada.
+     */
+    fun test()
 }
 
 /**

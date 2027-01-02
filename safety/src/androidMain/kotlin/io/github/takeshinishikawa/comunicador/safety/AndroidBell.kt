@@ -28,7 +28,7 @@ fun androidBell(context: Context, scope: CoroutineScope, store: BellSessionStore
     return bell
 }
 
-/** [tone] acompanhado do [BellService] do começo ao fim da chamada. O som vem primeiro e não depende do serviço. */
+/** [tone] acompanhado do [BellService] do começo ao fim da chamada, e sozinho no teste. O som vem primeiro e não depende do serviço. */
 internal class SoundWithService(
     private val context: Context,
     private val tone: BellSound,
@@ -47,6 +47,8 @@ internal class SoundWithService(
             // Sem serviço: o som já está tocando pelo processo.
         }
     }
+
+    override fun test(): Unit = tone.test()
 
     override fun quiet(): Unit = tone.quiet()
 

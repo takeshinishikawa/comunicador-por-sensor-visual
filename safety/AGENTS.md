@@ -11,6 +11,7 @@ Avisos do aparelho: bateria, carregador, calor, campainha e voz sem som. Reabrir
   abertura e depois de ler os ajustes, a chamada que uma queda interrompeu. `ring()` entre repetições soa já, com o mesmo
   início e teto. Os comandos entram numa fila: `state` muda logo
   depois, não dentro de `ring()`.
+  `test()`: o mesmo som por 3 s, sem ser chamada (`testing`, nunca `state`; nada gravado nem notificado); `ring()` no meio vira chamada na hora.
 - `androidBell(context, scope, store, capMinutes)` (Android): monta o `BellController` com som de alarme e `BellService`.
   Uma vez por processo, com o escopo do app.
 - `AttentionSound().play()` (Android): som curto, no volume da voz, das frases com `alertCaregiver`; `onAlarm = true` o toca no canal de alarme. Não é a campainha.
@@ -20,7 +21,7 @@ Avisos do aparelho: bateria, carregador, calor, campainha e voz sem som. Reabrir
 - `FailureHistory` (comum) e `openFailureHistory(context)` (Android): a marca "na tela", num arquivo próprio e gravada na hora. Quem abre e a encontra
   conta uma falha (`reopened`; 3 em 5 min = `isRepeating`, até `forgive()`), seja qual for a causa; `onScreen(false)` a apaga. Criar já marca: uma por processo, antes das outras peças.
 - `ReopenBrake` (comum) e `openReopenBrake(context)` (Android): a conta da tela-vigia, num arquivo só do processo dela; nega na 6ª reabertura em 5 min, até `release()`.
-- `AndroidDevice` (`DevicePort`, Android): a leitura e `raiseMutedVolumes()` (só o canal que está sem som), sem permissão nenhuma. Campo que falha vem `null`.
+- `AndroidDevice` (`DevicePort`, Android): a leitura, `raiseMutedVolumes()` (só o canal que está sem som) e `raiseBellVolume()` (a campainha, até o máximo em dois toques), sem permissão nenhuma. Campo que falha vem `null`.
 
 ## Regras
 - **O som é do processo, não do serviço.** `BellService` só mantém o processo vivo e mostra a notificação com "Silenciar";
