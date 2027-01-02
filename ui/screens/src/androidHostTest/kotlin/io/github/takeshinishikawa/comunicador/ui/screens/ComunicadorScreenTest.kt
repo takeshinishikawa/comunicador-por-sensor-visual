@@ -130,6 +130,19 @@ class ComunicadorScreenTest : UiHostTest() {
         assertEquals(listOf(LiveRegionMode.Polite), every(SemanticsProperties.LiveRegion))
     }
 
+    /** O leitor diz em que tela de quem cuida está. Nas do olhar, não: falaria a cada escolha. */
+    @Test
+    fun onlyTheCaregiverScreensSayTheirNameWhenTheyOpen() = showing(phrases) {
+        show(AppUiState(AppScreen.PACE))
+        assertEquals(listOf("Ritmo"), every(SemanticsProperties.PaneTitle))
+        show(editing(PhraseEditorUi(PhraseStorage.READY, "Corpo")))
+        assertEquals(listOf("Editar frases"), every(SemanticsProperties.PaneTitle))
+        for (screen in AppScreen.entries - AppScreen.PACE - AppScreen.PHRASE_EDITOR) {
+            show(phrases.copy(screen = screen, calibration = CalibrationUi(Direction.UP, "Olhe para cima").takeIf { screen == AppScreen.CALIBRATION }))
+            assertEquals(emptyList(), every(SemanticsProperties.PaneTitle), "$screen")
+        }
+    }
+
     @Test
     fun opensOnTheWholeNoticeWithTheBellAtHandAndItStaysReachable() = showing(phrases, closeNotice = false) {
         onNodeWithText(NOTICE_TEXT).assertIsDisplayed()
@@ -780,6 +793,7 @@ class ComunicadorScreenTest : UiHostTest() {
         list = listOf(Credit("Okio", "Apache-2.0", "Copyright da Okio", "Arquivos", "Texto inteiro da licença"))
         onNodeWithText("Créditos e licenças").performScrollTo().performClick()
         onNodeWithText(CREDITS_INTRO).assertIsDisplayed()
+        assertEquals(listOf("Créditos e licenças"), every(SemanticsProperties.PaneTitle))
         assertTrue(onAllNodesWithText("Texto inteiro da licença").fetchSemanticsNodes().isEmpty())
         phone = LANDSCAPE
         onNodeWithText("Okio").performScrollTo().performClick()

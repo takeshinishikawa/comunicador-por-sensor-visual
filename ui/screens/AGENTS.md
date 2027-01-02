@@ -32,7 +32,7 @@ O único estado guardado aqui: se o aviso inteiro está à mostra (nunca por cim
 - Tela que pode não caber usa `verticalScrollWithBar` (a barra diz que há mais embaixo); o aviso não rola.
 - Nada muda de lugar quando o rosto some, a fala começa ou o gesto da campainha aparece: é para lá que a pessoa está olhando.
 - Leitor de tela: o que se lê sozinho usa `readAloud`, que se cala enquanto a pessoa fala ou a campainha está em curso (`ComunicadorScreen` diz quando). Só o
-  destaque da voz que falhou é lido sempre. Todo botão tem rótulo com palavra.
+  destaque da voz que falhou é lido sempre. Todo botão tem rótulo com palavra. Tela de quem cuida tem `paneTitle`; as do olhar e a calibração, não.
 - O texto do aviso é obrigatório e fechado: não encurtar.
 
 ## Como escrever um teste de tela

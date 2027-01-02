@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -70,7 +71,7 @@ internal fun rememberFormText(form: PhraseForm?): FormText {
 @Composable
 internal fun PhraseEditorContent(editor: PhraseEditorUi, text: FormText, onAction: (UiAction) -> Unit, modifier: Modifier) {
     val form = editor.form
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier.semantics { paneTitle = "Editar frases" }) {
         val quarter = maxHeight / 4 // com os dois avisos, a lista ainda fica com perto da metade
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             key(editor.title, form?.id, form == null) { // outra lista ou formulário começa do alto
