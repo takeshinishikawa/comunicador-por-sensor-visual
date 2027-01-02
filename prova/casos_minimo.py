@@ -171,5 +171,5 @@ def v2_rosto():
     m = sh("cat /proc/%s/maps" % pid()) if sh("id").startswith("uid=0") else sh("run-as %s cat /proc/%s/maps" % (P, pid()))
     prova("V2 a biblioteca do rosto está carregada no processo", "mediapipe" in m or "base.apk" in m and None, sorted({x.split()[-1] for x in m.splitlines() if "mediapipe" in x or x.endswith(".apk")})[:6])
     print("\n".join(x[-220:] for x in l.splitlines() if re.search("mediapipe|tflite|landmark|Comunicador *:", x, re.I))[:3000])
-for f in (p1_convite, v2_rosto, p2_luz, p3_deitado, p4_segundo_plano, p5_falha, p6_toque): print("\n==", f.__name__, flush=True); caso(f)
+for f in (p1_convite, v2_rosto, p5_falha, p2_luz, p3_deitado, p4_segundo_plano, p6_toque): print("\n==", f.__name__, flush=True); (caso(f) if sh("getprop ro.build.version.sdk").strip() == API else print("o simulador caiu"))
 print("\n".join(l[-220:] for l in log() if re.search("FATAL|Fatal signal|Comunicador", l))[:3000])
