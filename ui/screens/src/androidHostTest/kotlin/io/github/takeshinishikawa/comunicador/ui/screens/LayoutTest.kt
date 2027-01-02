@@ -555,6 +555,48 @@ class LayoutTest : UiHostTest() {
         assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
     }
 
+    /** As linhas mais compridas de `Diagnosis.lines()` e da medição (`:app`). Na fonte 2×, só em pé, e em 320 dp só o relatório; nela a versão, sem espaço onde quebrar, pode quebrar. */
+    @Test
+    fun theDiagnosisIsWholeWhenScrolled() = runComposeUiTest {
+        val report = listOf(
+            "Comunicador 0.1.12345-9537b14", "Celular: Xiaomi 2311DRK48G, Android 16", "Aberto há 123 h 59 min. Abriu depois de uma falha: não",
+            "Tempo para escolher: 1,0 s. Direções: só cima e baixo", "Campainha: 123 pelo olhar, 123 por toque, 1 retomada depois de uma falha",
+            "Campainha que parou sem ninguém silenciar: 123", "Voz em português: não respondeu. Frases que não saíram em voz: 123",
+            "Olhar: desligado, o app falhou várias vezes", "Calibração: serve, mas olhar para baixo está fraco", "Quadros por segundo agora: 28,5",
+            "Leitura do rosto: metade em até 121 ms, 95% em até 135 ms",
+            "Posição agora: rosto a 42 cm (estimativa), 12° para baixo, 13° para a esquerda", "Luz no celular: 12345 lux", "Bateria: 100%. Na tomada: não",
+            "Calor do celular: quente demais, pode desligar", "Falhas desde que abriu: câmera 123, leitura do rosto 123, outras peças 123",
+        )
+        val measured = listOf(
+            "Distância do meio (0 = meio, 1 = borda): vertical 0,31, horizontal 0,05", "Abertura do olho: meio 0,30, baixo 0,18, mais fechado 0,05",
+            "Conta desde o último Zerar, só nas frases, no sim ou não e na pausa. Não é gravada: some ao fechar o app.",
+        )
+        val measurement = TestMeasurement(measured, false, {}, listOf("Forçar queda" to {})) {}
+        var phone by mutableStateOf(PORTRAIT)
+        var scale by mutableStateOf(1f)
+        var whole by mutableStateOf(true)
+        var copies = true
+        setContent {
+            Phone(phone, scale) {
+                ComunicadorScreen(AppUiState(AppScreen.PACE, gaze = available), {}, "0.1.7", diagnosis = DiagnosisSetup({ report }, { copies }, measurement.takeIf { whole }))
+            }
+        }
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText(DIAGNOSIS).performScrollTo().performClick()
+        val problems = mutableListOf<String>()
+        for ((size, fontScale) in listOf(SMALL to 1f, SMALL to 1.3f, SMALL to 2f, PORTRAIT to 1f, PORTRAIT to 1.3f, PORTRAIT to 2f, LANDSCAPE to 1f, LANDSCAPE to 1.3f)) {
+            phone = size
+            scale = fontScale
+            whole = size != SMALL || fontScale < 2f
+            copies = !copies // as duas respostas
+            onNodeWithText("Copiar relatório").performScrollTo().performClick()
+            waitForIdle()
+            problems += readingProblems(scrolls = true).filterNot { fontScale == 2f && "palavra partida" in it && "9537b14" in it }.map { "$size, $fontScale×: $it" }
+            onNodeWithText("Campainha").assertIsDisplayed()
+        }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
+    }
+
     private fun paceIsWholeWith(copy: PhraseCopyUi) = forEachCase(
         mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),
         scales = listOf(1f, 1.3f, 2f),

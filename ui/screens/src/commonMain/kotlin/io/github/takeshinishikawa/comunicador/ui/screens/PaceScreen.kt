@@ -29,20 +29,6 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 import io.github.takeshinishikawa.comunicador.ui.designsystem.readAloud
 
-/**
- * Teste no aparelho: os números, já em texto, e o interruptor da correção do descanso, para comparar com e sem ela.
- *
- * @param onRestCorrection trocar zera a medição.
- * @param failures botões que derrubam o app de propósito, com o que cada um faz; vazio no app publicado.
- */
-class TestMeasurement(
-    val lines: List<String>,
-    val restCorrection: Boolean,
-    val onRestCorrection: (Boolean) -> Unit,
-    val failures: List<Pair<String, () -> Unit>> = emptyList(),
-    val onReset: () -> Unit,
-)
-
 /** O app fixado na tela, para ninguém sair dele sem querer. [onChange] pede para fixar ou soltar; quem decide é o Android. */
 class ScreenPin(val pinned: Boolean, val onChange: (Boolean) -> Unit)
 
@@ -54,7 +40,7 @@ internal fun PaceContent(
     pin: ScreenPin?,
     copy: PhraseFile?,
     voice: VoiceSetup?,
-    measurement: TestMeasurement?,
+    onDiagnosis: (() -> Unit)?,
     onCredits: (() -> Unit)?,
     onAction: (UiAction) -> Unit,
     modifier: Modifier,
@@ -135,23 +121,8 @@ internal fun PaceContent(
         ForgetWords(button) { onAction(UiAction.ForgetWords) }
         BarButton("Calibrar o olhar de novo", { onAction(UiAction.StartCalibration) }, button, Tone.REGION)
         Text("Versão instalada: $version", style = MaterialTheme.typography.bodyLarge)
+        if (onDiagnosis != null) BarButton(DIAGNOSIS, onDiagnosis, button)
         if (onCredits != null) BarButton("Créditos e licenças", onCredits, button)
-        if (measurement != null) {
-            Title("Medição de teste")
-            measurement.lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
-            BarButton("Zerar a medição", measurement.onReset, button)
-            listOf(true to "ligada", false to "desligada").forEach { (on, label) ->
-                val chosen = on == measurement.restCorrection
-                BarButton(
-                    text = "Correção do descanso: $label" + if (chosen) " (escolhido)" else "",
-                    onClick = { if (!chosen) measurement.onRestCorrection(on) },
-                    modifier = button.semantics { selected = chosen },
-                    tone = if (chosen) Tone.YES else Tone.QUIET,
-                )
-            }
-            Text("Trocar zera a medição. Não fica gravado: volta ao padrão ao reabrir o app.", style = MaterialTheme.typography.bodyLarge)
-            measurement.failures.forEach { (label, fail) -> BarButton(label, fail, button, Tone.WARNING) }
-        }
     }
 }
 

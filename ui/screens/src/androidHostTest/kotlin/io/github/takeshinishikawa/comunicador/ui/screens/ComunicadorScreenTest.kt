@@ -2,6 +2,7 @@ package io.github.takeshinishikawa.comunicador.ui.screens
 
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -820,13 +822,85 @@ class ComunicadorScreenTest : UiHostTest() {
     }
 
     @Test
-    fun theMeasurementIsAtTheEndOfThePaceScreenOnlyWhenGiven() = runComposeUiTest {
+    fun theDiagnosisIsReadOnlyWhileShownAndClosesWithTheScreen() = runComposeUiTest {
+        var state by mutableStateOf(AppUiState(AppScreen.PACE))
+        var phone by mutableStateOf(PORTRAIT)
+        var voice by mutableStateOf(VoiceSetup("Falta.", missing = true, action = null, asked = 0) {})
+        var setup by mutableStateOf<DiagnosisSetup?>(null)
+        val live = MutableStateFlow(emptyList<String>())
+        setContent { Phone(phone, 1f) { ComunicadorScreen(state, {}, "0.1.7", diagnosis = setup, voice = voice) } }
+        fun collected(what: String, expected: Int) {
+            waitForIdle()
+            mainClock.advanceTimeByFrame()
+            waitForIdle()
+            assertEquals(expected, live.subscriptionCount.value, what)
+        }
+        fun open() = onNodeWithText(DIAGNOSIS).performScrollTo().performClick()
+        onNodeWithText("Entendi").performClick()
+        absent(DIAGNOSIS)
+        setup = DiagnosisSetup({ live.collectAsState().value }, { true })
+        collected("no Ritmo", 0)
+        open()
+        collected("aberta", 1)
+        assertEquals(listOf(DIAGNOSIS), every(SemanticsProperties.PaneTitle))
+        onNodeWithText("Lendo o celular.").assertIsDisplayed()
+        absent("Copiar relatório")
+        live.value = listOf("Olhar: funcionando")
+        phone = LANDSCAPE
+        collected("girou", 1)
+        onNodeWithText("Olhar: funcionando").performScrollTo().assertIsDisplayed()
+        onNodeWithContentDescription("Tocar a campainha").assertIsDisplayed()
+        onNodeWithText("Voltar ao Ritmo").performClick()
+        collected("voltou ao Ritmo", 0)
+        open()
+        voice = VoiceSetup("Falta.", missing = true, action = null, asked = 1) {}
+        collected("tocaram na faixa da voz", 0)
+        open()
+        state = AppUiState(AppScreen.PHRASES)
+        collected("saiu do Ritmo", 0)
+        state = AppUiState(AppScreen.PACE)
+        collected("voltou a ele", 0)
+        onNodeWithText("Editar frases").assertExists()
+    }
+
+    /** O que se copia é o que está na tela na hora do toque. Os números mudam calados; só a resposta do botão se lê sozinha. */
+    @Test
+    fun theReportIsCopiedAsShownAndOnlyTheAnswerIsReadAloud() = runComposeUiTest {
+        val live = MutableStateFlow(listOf("Olhar: funcionando", "Bateria: 80%"))
+        val copied = mutableListOf<String>()
+        var works = true
+        val setup = DiagnosisSetup({ live.collectAsState().value }, { copied += it; works }, TestMeasurement(listOf("Abertura do olho: 0,30"), false, {}) {})
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", diagnosis = setup) } }
+        fun readAlone() = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion), useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText(DIAGNOSIS).performScrollTo().performClick()
+        val before = readAlone()
+        assertTrue(copied.isEmpty())
+        live.value = listOf("Olhar: não vê o rosto", "Bateria: 79%")
+        waitForIdle()
+        assertEquals(before, readAlone())
+        assertTrue(before.none { "Bateria" in it || "Olhar: " in it }, "$before")
+        onNodeWithText("Copiar relatório").performClick()
+        assertEquals(listOf("Olhar: não vê o rosto\nBateria: 79%"), copied)
+        val done = "Copiado. Cole numa mensagem para quem ajuda você."
+        onNodeWithText(done).assertIsDisplayed()
+        assertEquals(before + done, readAlone())
+        works = false
+        onNodeWithText("Copiar relatório").performClick()
+        onNodeWithText("Não consegui copiar. Tire uma foto desta tela.").assertIsDisplayed()
+        absent(done)
+    }
+
+    @Test
+    fun theMeasurementIsAtTheEndOfTheDiagnosisOnlyWhenGiven() = runComposeUiTest {
         var resets = 0
         var measurement by mutableStateOf<TestMeasurement?>(null)
         setContent {
-            Phone(LANDSCAPE, 1.3f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", measurement = measurement) }
+            Phone(LANDSCAPE, 1.3f) { ComunicadorScreen(AppUiState(AppScreen.PACE), {}, "0.1.7", diagnosis = DiagnosisSetup({ listOf("Bateria: 80%") }, { true }, measurement)) }
         }
         onNodeWithText("Entendi").performClick()
+        onNodeWithText(DIAGNOSIS).performScrollTo().performClick()
         assertTrue(onAllNodesWithText("Zerar a medição").fetchSemanticsNodes().isEmpty())
         val asked = mutableListOf<Boolean>()
         measurement = TestMeasurement(listOf("Escolhas pelo olhar: 3"), true, { asked += it }) { resets++ }
