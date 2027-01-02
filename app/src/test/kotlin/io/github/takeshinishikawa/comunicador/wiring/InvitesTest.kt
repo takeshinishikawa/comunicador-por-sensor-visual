@@ -70,6 +70,22 @@ class InvitesTest {
         assertEquals(listOf(InviteKind.CALIBRATE), asked(uncalibrated, VoiceState.READY))
     }
 
+    /** O botão da seção não afirma que falta a voz quando o motor só não respondeu. */
+    @Test
+    fun theShortLabelSaysTheVoiceIsMissingOnlyWhenAnEngineSaidSo() {
+        val labels = VoiceState.entries.associateWith { it.problem }
+        assertEquals(setOf(VoiceState.TO_DOWNLOAD, VoiceState.TO_INSTALL), labels.filterValues { it == "falta a voz" }.keys)
+        assertEquals("a voz não respondeu", labels[VoiceState.NOT_ANSWERING])
+        VoiceState.entries.forEach { assertEquals(it.invite == null, it.problem == null, "$it") }
+    }
+
+    /** Estes textos aparecem com o botão "Ajustes" do app na mesma tela: os do Android são "do celular". */
+    @Test
+    fun theBlockedCameraPointsToTheSettingsOfThePhone() {
+        assertTrue("ajustes do celular" in InviteKind.UNBLOCK_CAMERA.message)
+        assertEquals("Abrir os ajustes do celular", InviteKind.UNBLOCK_CAMERA.action)
+    }
+
     @Test
     fun theCalibrationWaitsForTheVoiceToBeCheckedOrGivenUpOn() {
         assertEquals(null, inviteFor(uncalibrated, false, VoiceState.CHECKING))

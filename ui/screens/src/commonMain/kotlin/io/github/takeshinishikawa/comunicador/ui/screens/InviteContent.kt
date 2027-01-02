@@ -10,11 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -23,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import io.github.takeshinishikawa.comunicador.core.ui.PositionUi
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -47,12 +41,7 @@ class Invite(
  */
 @Composable
 internal fun InviteContent(invite: Invite, placement: StateFlow<PositionUi?>?, landscape: Boolean, modifier: Modifier) {
-    val first = remember { invite.message }
-    var settled by remember(invite.message) { mutableStateOf(invite.message == first) }
-    LaunchedEffect(invite.message) {
-        delay(SETTLE_MILLIS)
-        settled = true
-    }
+    val settled = rememberSettled(invite.message)
     val buttons = @Composable {
         val button = Modifier.fillMaxWidth().height(64.dp)
         BarButton(invite.action, { if (settled) invite.onAccept() }, button, Tone.REGION)
@@ -89,5 +78,3 @@ private fun InviteText(invite: Invite, title: TextStyle, modifier: Modifier) {
         invite.details.forEach { Text(it, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge) }
     }
 }
-
-private const val SETTLE_MILLIS = 700L

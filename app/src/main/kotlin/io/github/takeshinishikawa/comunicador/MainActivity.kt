@@ -3,6 +3,8 @@ package io.github.takeshinishikawa.comunicador
 import android.Manifest
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -45,11 +47,14 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
 import io.github.takeshinishikawa.comunicador.ui.screens.AlertNotice
 import io.github.takeshinishikawa.comunicador.ui.screens.BellTestButton
 import io.github.takeshinishikawa.comunicador.ui.screens.ComunicadorScreen
+import io.github.takeshinishikawa.comunicador.ui.screens.DiagnosisSetup
 import io.github.takeshinishikawa.comunicador.ui.screens.Invite
 import io.github.takeshinishikawa.comunicador.ui.screens.PhraseFile
 import io.github.takeshinishikawa.comunicador.ui.screens.ScreenPin
 import io.github.takeshinishikawa.comunicador.ui.screens.TestMeasurement
 import io.github.takeshinishikawa.comunicador.ui.screens.VoiceSetup
+import io.github.takeshinishikawa.comunicador.ui.screens.rememberScreenPlace
+import io.github.takeshinishikawa.comunicador.wiring.AboutPhone
 import io.github.takeshinishikawa.comunicador.wiring.GOOGLE_VOICE
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
 import io.github.takeshinishikawa.comunicador.wiring.InviteStep
@@ -61,6 +66,7 @@ import io.github.takeshinishikawa.comunicador.wiring.inviteFor
 import io.github.takeshinishikawa.comunicador.wiring.leadsToPace
 import io.github.takeshinishikawa.comunicador.wiring.lines
 import io.github.takeshinishikawa.comunicador.wiring.onButton
+import io.github.takeshinishikawa.comunicador.wiring.problem
 import io.github.takeshinishikawa.comunicador.wiring.textOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -73,8 +79,11 @@ class MainActivity : ComponentActivity() {
     /** O Android não mostra mais o pedido; só se sabe depois de pedir. */
     private var cameraBlocked by mutableStateOf(false)
 
-    /** O app está fixado na tela. O Android não avisa quando muda: é relido com o Ritmo aberto. */
+    /** O app está fixado na tela. O Android não avisa quando muda: é relido com os Ajustes abertos. */
     private var pinned by mutableStateOf(false)
+
+    /** Quantas vezes pediram para ver o que falta à voz. */
+    private var voiceAsked by mutableIntStateOf(0)
 
     private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraBlocked = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
@@ -178,7 +187,6 @@ class MainActivity : ComponentActivity() {
             delay(VOICE_WAIT_MILLIS)
             closed = closed + InviteStep.VOICE
         }
-        var voiceAsked by remember { mutableIntStateOf(0) }
         val onPace = state.screen == AppScreen.PACE
         LaunchedEffect(onPace) {
             while (onPace) {
@@ -186,9 +194,18 @@ class MainActivity : ComponentActivity() {
                 delay(PIN_READ_MILLIS)
             }
         }
+        val place = rememberScreenPlace()
+        val onAction = { action: UiAction ->
+            if (action != UiAction.RingBell && action != UiAction.SilenceBell) closeAll()
+            act(action)
+        }
         BackHandler {
-            // No editor, um passo; no resto, o app vai para trás. Encerrar aqui faria a vigia, que está embaixo, abrir outro.
-            if (state.screen == AppScreen.PHRASE_EDITOR) act(UiAction.Back) else moveTaskToBack(true)
+            // No editor e nos Ajustes, um passo; no resto, o app vai para trás. Encerrar aqui faria a vigia, que está embaixo, abrir outro.
+            when {
+                onPace && place.goBack() -> Unit
+                onPace || state.screen == AppScreen.PHRASE_EDITOR -> onAction(UiAction.Back)
+                else -> moveTaskToBack(true)
+            }
         }
         Box(Modifier.fillMaxSize()) {
             // Atrás do tema, que é opaco: a imagem não aparece, mas o CameraX precisa dela na tela para mandar quadros.
@@ -204,17 +221,14 @@ class MainActivity : ComponentActivity() {
             ComunicadorTheme {
                 ComunicadorScreen(
                     state = state,
-                    onAction = { action ->
-                        if (action != UiAction.RingBell && action != UiAction.SilenceBell) closeAll()
-                        act(action)
-                    },
+                    onAction = onAction,
                     versionLabel = BuildConfig.VERSION_NAME,
                     position = position,
                     placement = graph.app.placement,
                     alert = alert?.let {
                         val onFix: (() -> Unit)? = when {
                             it.canRaiseVolume -> graph.app.alerts::raiseVolume
-                            it.leadsToPace(state.screen) -> ({ voiceAsked++; act(UiAction.OpenPace) })
+                            it.leadsToPace(state.screen) -> ::showVoice
                             else -> null
                         }
                         AlertNotice(it.textOn(state.screen), it.onTop, onFix) { graph.app.alerts.dismiss(it.kind) }
@@ -241,10 +255,14 @@ class MainActivity : ComponentActivity() {
                     voice = remember(voice, pinned, voiceAsked, bellTest) {
                         voiceSetup(voice, voiceAsked, BellTestButton(bellTest.onButton(), bellCheck::press))
                     },
-                    measurement = remember(measurement, restCorrection) {
-                        TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement)
+                    diagnosis = remember(measurement, restCorrection) {
+                        DiagnosisSetup(
+                            report, ::copyReport,
+                            TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement),
+                        )
                     },
                     credits = ::credits,
+                    place = place,
                 )
             }
         }
@@ -255,13 +273,26 @@ class MainActivity : ComponentActivity() {
         val message = toFix?.message ?: if (voice == VoiceState.READY) "Voz em português: pronta." else "Voz em português: conferindo."
         return VoiceSetup(
             message = if (toFix != null && pinned) "$message $LET_GO_FIRST" else message,
-            missing = toFix != null,
+            problem = voice.problem,
             action = toFix?.action?.takeIf { !pinned },
             asked = asked,
             bell = bell,
             onFix = { toFix?.let(::accept) },
         )
     }
+
+    private val aboutPhone = AboutPhone(BuildConfig.VERSION_NAME, "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE)
+
+    /** Só coletado, e o sensor de luz só ligado, com a tela de diagnóstico à mostra. */
+    private val report: @Composable () -> List<String> = { graph.app.diagnosis.collectAsState().value?.lines(aboutPhone).orEmpty() }
+
+    private fun copyReport(text: String): Boolean =
+        try {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Relatório do Comunicador", text))
+            true
+        } catch (e: RuntimeException) { // o Android recusou: a tela pede uma foto
+            false
+        }
 
     private suspend fun credits() = withContext(Dispatchers.IO) {
         readCredits { name -> assets.open("$CREDITS_FOLDER/$name").bufferedReader().use { it.readText() } }
@@ -276,6 +307,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Os Ajustes, já em Voz e campainha. */
+    private fun showVoice() {
+        voiceAsked++
+        act(UiAction.OpenPace)
+    }
+
     private fun accept(kind: InviteKind) = when (kind) {
         InviteKind.ALLOW_CAMERA -> cameraRequest.launch(Manifest.permission.CAMERA)
         InviteKind.UNBLOCK_CAMERA -> openAppSettings()
@@ -285,11 +322,11 @@ class MainActivity : ComponentActivity() {
 
     /**
      * A tela do Android que resolve a voz e, se o aparelho não a tem, a mais próxima. Fixado na tela, o Android pode barrá-la sem dizer nada:
-     * o Ritmo explica como soltar.
+     * a seção da voz, nos Ajustes, explica como soltar.
      */
     private fun fixVoice(kind: InviteKind) {
         pinned = isPinned()
-        if (pinned) return act(UiAction.OpenPace)
+        if (pinned) return showVoice()
         val best = when (kind) {
             InviteKind.DOWNLOAD_VOICE -> Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(GOOGLE_VOICE)
             InviteKind.INSTALL_VOICE -> Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$GOOGLE_VOICE"))
@@ -348,6 +385,6 @@ class MainActivity : ComponentActivity() {
 
         /** Sem constante pública no Android. */
         const val VOICE_SETTINGS = "com.android.settings.TTS_SETTINGS"
-        const val LET_GO_FIRST = "Solte o app antes: o botão está mais abaixo, em App na tela."
+        const val LET_GO_FIRST = "Solte o app antes: volte aos ajustes e abra App e celular."
     }
 }

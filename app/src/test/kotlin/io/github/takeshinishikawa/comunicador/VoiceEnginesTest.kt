@@ -53,7 +53,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Os motores de voz do celular, de mentira; `SystemTtsEngine`, `VoiceChain`, a faixa, o Ritmo e os pedidos ao Android, de verdade.
+ * Os motores de voz do celular, de mentira; `SystemTtsEngine`, `VoiceChain`, a faixa, os Ajustes e os pedidos ao Android, de verdade.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -80,6 +80,25 @@ class VoiceEnginesTest {
             waitForIdle()
         }
         throw AssertionError("não aconteceu: $what; voz=${app.voiceState.value} faixa=${app.alerts.shown.value} falou=${FakeEngines.spoken}")
+    }
+
+    /** Da primeira tela dos Ajustes a uma seção, pelo botão. */
+    private fun AndroidComposeUiTest<MainActivity>.openPart(title: String) {
+        onNodeWithText(title, substring = true).performScrollTo().performClick()
+        settle()
+    }
+
+    private fun AndroidComposeUiTest<MainActivity>.backToSettings() {
+        settle()
+        onNodeWithText("Voltar aos ajustes").performClick()
+        settle()
+    }
+
+    /** Passa o tempo em que a parte dos Ajustes que acabou de aparecer ainda não aceita toque. */
+    private fun AndroidComposeUiTest<MainActivity>.settle() {
+        waitForIdle()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
     }
 
     private fun AndroidComposeUiTest<MainActivity>.nextScreen(): Intent? = shadowOf(assertNotNull(activity)).nextStartedActivity
@@ -124,6 +143,11 @@ class VoiceEnginesTest {
             onNodeWithText(AlertKind.NO_VOICE.text).performClick()
             assertEquals(AppScreen.PACE, app.state.value.screen)
             onNodeWithText(InviteKind.INSTALL_VOICE.message).assertIsDisplayed()
+            backToSettings()
+            openPart("Cópia das frases e teclado")
+            onNodeWithText(AlertKind.NO_VOICE.text).performClick() // de outra seção também
+            onNodeWithText(InviteKind.INSTALL_VOICE.message).assertIsDisplayed()
+            settle()
             onNodeWithText("Abrir a loja").assertIsDisplayed().performClick()
             val store = assertNotNull(nextScreen())
             assertEquals("market://details?id=com.google.android.tts", store.dataString)
@@ -152,6 +176,8 @@ class VoiceEnginesTest {
             passUntil("o exemplo") { GOOGLE_VOICE to "Esta é a voz do comunicador." in FakeEngines.spoken }
             passUntil("faixa fora da tela") { app.alerts.shown.value == null }
             onNodeWithText("Voz em português: pronta.").assertIsDisplayed()
+            backToSettings()
+            onNodeWithText("Voz e campainha").assertIsDisplayed()
             assertTrue(onAllNodesWithText("Baixar a voz").fetchSemanticsNodes().isEmpty())
         }
     }
@@ -162,7 +188,7 @@ class VoiceEnginesTest {
         application.graph.onVisible(screen, appeared = true, hasCameraPermission = false)
     }
 
-    /** O convite da voz vem depois do da câmera; fixado na tela, leva ao Ritmo, que manda soltar em vez de tentar. */
+    /** O convite da voz vem depois do da câmera; fixado na tela, leva à seção da voz, que manda soltar em vez de tentar. */
     @Test
     fun theInviteForTheVoiceFollowsTheCameraAndPinnedItOnlyExplains() {
         FakeEngines.voices = mapOf(FakeEngines.DEFAULT to emptyList())
@@ -177,10 +203,30 @@ class VoiceEnginesTest {
             waitForIdle()
             assertEquals(null, nextScreen())
             assertEquals(AppScreen.PACE, app.state.value.screen)
-            onNodeWithText("Solte o app antes: o botão está mais abaixo, em App na tela.", substring = true).assertIsDisplayed()
+            onNodeWithText("Solte o app antes: volte aos ajustes e abra App e celular.", substring = true).assertIsDisplayed()
             assertTrue(onAllNodesWithText("Abrir a loja").fetchSemanticsNodes().isEmpty())
+            backToSettings()
+            onNodeWithText("Voz e campainha: falta a voz").assertIsDisplayed()
+            openPart("App e celular")
             onNodeWithText("Soltar o app").performScrollTo().performClick()
+            backToSettings()
+            openPart("Voz e campainha")
             onNodeWithText("Abrir a loja").performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    /** O motor está instalado e não inicia: ninguém sabe se a voz falta, e o botão da seção não diz que falta. */
+    @Test
+    fun anEngineThatDoesNotStartIsNotCalledAMissingVoice() {
+        FakeEngines.starts = false
+        runAndroidComposeUiTest<MainActivity> {
+            passUntil("motor sem resposta") { app.voiceState.value == VoiceState.NOT_ANSWERING }
+            onNodeWithText("Entendi").performClick()
+            onNodeWithText("Ajustes").performClick()
+            onNodeWithText("Voz e campainha: a voz não respondeu").assertIsDisplayed()
+            assertTrue(onAllNodesWithText("falta a voz", substring = true).fetchSemanticsNodes().isEmpty())
+            openPart("Voz e campainha")
+            onNodeWithText(InviteKind.CHECK_VOICE.message).assertIsDisplayed()
         }
     }
 
@@ -210,7 +256,7 @@ class FakeEngines {
     @Suppress("FunctionName", "UNUSED_PARAMETER")
     fun __constructor__(context: Context, listener: TextToSpeech.OnInitListener, engine: String?, packageName: String?, useFallback: Boolean) {
         this.engine = engine ?: DEFAULT
-        listener.onInit(TextToSpeech.SUCCESS)
+        listener.onInit(if (starts) TextToSpeech.SUCCESS else TextToSpeech.ERROR)
     }
 
     /** O de verdade procuraria o serviço de voz e responderia que não há. */
@@ -267,10 +313,14 @@ class FakeEngines {
 
         /** Por pacote. O padrão está sempre aqui. */
         @Volatile var voices: Map<String, List<Voice>> = emptyMap()
+
+        /** `false` = nenhum motor inicia. */
+        @Volatile var starts = true
         val spoken = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
 
         fun reset() {
             voices = mapOf(DEFAULT to listOf(brazilian))
+            starts = true
             spoken.clear()
         }
     }

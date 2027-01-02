@@ -22,7 +22,7 @@ class PhraseBackupAllowListTest {
         }
     }
 
-    /** Campo novo em [AppSettings]? Decida se ele vai no arquivo: aqui, em `PhraseBackupCodec.FIELDS` e no resumo da tela Ritmo. */
+    /** Campo novo em [AppSettings]? Decida se ele vai no arquivo: aqui, em `PhraseBackupCodec.FIELDS` e no resumo da tela Ajustes. */
     @Test
     fun onlyTheDecidedAdjustsGoIntoTheFile() {
         val fields = AppSettings().toString().substringAfter('(').removeSuffix(")").split(", ").map { it.substringBefore('=') }

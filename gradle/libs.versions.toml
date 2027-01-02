@@ -5,7 +5,7 @@ agp = "9.4.0"
 android-compileSdk = "37"
 # Versão menor do compileSdk só onde há Compose (:lab:f0, :app e :ui:*): Compose BOM 2026.12.00 e androidx.core 1.19 exigem API 37.1.
 android-compileSdkMinor = "1"
-android-minSdk = "26"
+android-minSdk = "28"
 android-targetSdk = "36"
 androidx-compose-bom = "2026.12.00"
 androidx-activity-compose = "1.13.1"

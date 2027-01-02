@@ -67,7 +67,7 @@ sealed interface SpeechUpdate {
  *
  * **Só vertical** ([DirectionMode.TWO_VERTICAL]): o painel fecha sozinho, a Pausa é um item das frases, e retomar são duas olhadas; ver [VerticalAccess].
  *
- * **Editor de frases** ([PhraseEditor]): o olhar não escolhe nada. CIMA abre o Painel rápido, como no Ritmo, para a pessoa não ficar
+ * **Editor de frases** ([PhraseEditor]): o olhar não escolhe nada. CIMA abre o Painel rápido, como nos Ajustes, para a pessoa não ficar
  * só com a campainha se quem cuida sair; menos com o formulário aberto, porque jogaria fora o que está digitado. A árvore editada
  * vale na hora, e sai em [AppEffect.SavePhrases].
  *

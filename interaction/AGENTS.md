@@ -24,7 +24,7 @@ divisão sucessiva por direção, comando global da campainha, pausa e prioridad
 | `SelectionArbiter` | toque > campainha > olhar; tempo dos quadros, piscada, câmera parada |
 | `DwellMachine` | armar no centro (300 ms), permanência com decaimento, 250 ms fora zeram |
 | `GazeStrength` | olhar forte: média ≥ 0,75 do extremo calibrado (`confidence` do estimador de `:gaze`) |
-| `GlobalCommandLayer` | cima sustentado, também no Ritmo, na lista do editor de frases (com o formulário aberto, só a campainha) e entre repetições da campainha: Painel rápido em permanência + 1 s, campainha `bellHoldMillis` depois; na pausa, permanência + 0,7 s + `bellHoldMillis`. O olhar que já falou algo no caminho ("Sim", uma frase) precisa de mais 1,0 s |
+| `GlobalCommandLayer` | cima sustentado, também nos Ajustes, na lista do editor de frases (com o formulário aberto, só a campainha) e entre repetições da campainha: Painel rápido em permanência + 1 s, campainha `bellHoldMillis` depois; na pausa, permanência + 0,7 s + `bellHoldMillis`. O olhar que já falou algo no caminho ("Sim", uma frase) precisa de mais 1,0 s |
 | `YesNoMapper` | direções do Painel rápido |
 | `VerticalAccess` | **tudo** o que o modo só vertical (`TWO_VERTICAL`) muda aqui: painel só com Sim e Não, que fecha em 15 s sem resposta; item "Pausa" no fim da raiz das frases (`DirectionNavigator(last = …)`, fora da árvore gravada); retomar com BAIXO duas vezes. Mudou uma dessas regras, mude só nele |
 

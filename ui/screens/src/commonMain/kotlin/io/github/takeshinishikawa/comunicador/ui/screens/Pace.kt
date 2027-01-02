@@ -5,7 +5,7 @@ import io.github.takeshinishikawa.comunicador.core.model.DirectionMode
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
 import kotlin.math.roundToInt
 
-/** Ritmo pronto: só o tempo de olhar para escolher; a voz é escolha à parte. */
+/** Tempo pronto: só o de olhar para escolher; a voz é escolha à parte. */
 internal data class PacePreset(val name: String, val dwellMillis: Long)
 
 /** O Rápido é o padrão do app: se o padrão mudar pela medida no aparelho, os três acompanham. */

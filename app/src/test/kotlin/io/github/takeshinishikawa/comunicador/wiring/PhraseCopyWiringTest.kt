@@ -355,7 +355,7 @@ class PhraseCopyWiringTest {
         assertTrue(disk.texts.isEmpty())
     }
 
-    /** Um toque no Ritmo logo depois de confirmar, com o disco lento, é mais novo que o arquivo: ele ganha, na tela e no disco. */
+    /** Um toque nos Ajustes logo depois de confirmar, com o disco lento, é mais novo que o arquivo: ele ganha, na tela e no disco. */
     @Test
     fun aTouchRightAfterConfirmingIsNotUndoneByTheSlowDisk() {
         savedFile()
@@ -468,7 +468,7 @@ class PhraseCopyWiringTest {
         }
     }
 
-    /** Ajuste mudado no Ritmo com o pedido em curso ou com o resumo à vista. */
+    /** Ajuste mudado na tela com o pedido em curso ou com o resumo à vista. */
     @Test
     fun anAdjustMadeMeanwhileIsNeitherLostNorHidden() {
         opened(Disk()) {

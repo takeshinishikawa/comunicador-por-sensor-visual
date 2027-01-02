@@ -20,11 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -53,18 +49,19 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * O app inteiro: desenha [state] e devolve em [onAction] o que foi tocado. Não decide seleção nem troca de tela.
- * Só guarda se o aviso inteiro ou os créditos estão à mostra e o que está sendo digitado no editor de frases. Use dentro de `ComunicadorTheme`.
+ * Só guarda o que está sendo digitado no editor de frases e, em [place], o que está aberto. Use dentro de `ComunicadorTheme`.
  *
- * @param versionLabel versão instalada, mostrada no aviso e no Ritmo.
+ * @param versionLabel versão instalada, mostrada no aviso e nos Ajustes.
  * @param position o olhar travado por posição, por cima das telas de direção; `null` = não está.
  * @param invite pedido a quem cuida, no lugar das frases e só depois do aviso; `null` = nenhum.
  * @param alert aviso do aparelho, no lugar da faixa de estado; `null` = nenhum.
- * @param pin o app fixado na tela, no Ritmo; `null` = sem a opção.
- * @param copy a cópia das frases em arquivo, no Ritmo; `null` = sem ela.
- * @param voice a voz do celular, no Ritmo; `null` = sem essa parte.
- * @param measurement medição de teste, no fim do Ritmo; `null` = sem ela.
+ * @param pin o app fixado na tela, nos Ajustes; `null` = sem a opção.
+ * @param copy a cópia das frases em arquivo, nos Ajustes; `null` = sem ela.
+ * @param voice a voz do celular, nos Ajustes; `null` = sem essa parte.
+ * @param diagnosis como o app está, com a medição de teste, aberto pelos Ajustes; `null` = sem a opção.
  * @param placement como pôr o celular, ao vivo, no convite de calibrar e na calibração que falhou; só é coletada enquanto está à mostra.
- * @param credits lê os créditos e licenças, abertos pelo Ritmo; `null` = sem a opção.
+ * @param credits lê os créditos e licenças, abertos pelos Ajustes; `null` = sem a opção.
+ * @param place o aviso e a parte dos Ajustes que estão abertos; quem trata o Voltar do Android passa o seu.
  */
 @Composable
 fun ComunicadorScreen(
@@ -72,7 +69,7 @@ fun ComunicadorScreen(
     onAction: (UiAction) -> Unit,
     versionLabel: String,
     invite: Invite? = null,
-    measurement: TestMeasurement? = null,
+    diagnosis: DiagnosisSetup? = null,
     position: PositionUi? = null,
     alert: AlertNotice? = null,
     pin: ScreenPin? = null,
@@ -80,29 +77,32 @@ fun ComunicadorScreen(
     voice: VoiceSetup? = null,
     credits: (suspend () -> List<Credit>)? = null,
     placement: StateFlow<PositionUi?>? = null,
+    place: ScreenPlace = rememberScreenPlace(),
 ) {
-    var noticeOpen by rememberSaveable { mutableStateOf(true) }
     val started = hasStarted(state) || position?.look != null // há um ponto para a pessoa olhar
-    LaunchedEffect(started) { if (started) noticeOpen = false }
-    var creditsOpen by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.screen) { if (state.screen != AppScreen.PACE) creditsOpen = false }
+    LaunchedEffect(started) { if (started) place.noticeOpen = false }
+    val onPace = state.screen == AppScreen.PACE
+    LaunchedEffect(onPace) { if (!onPace) place.part = null }
     val voiceAsked = voice?.asked ?: 0
     LaunchedEffect(voiceAsked) {
         if (voiceAsked > 0) { // tocaram na faixa da voz: nada pode cobrir a resposta
-            noticeOpen = false
-            creditsOpen = false
+            place.noticeOpen = false
+            place.part = SettingsPart.VOICE
         }
     }
+    // A resposta pode chegar antes de os Ajustes estarem à mostra: espera por eles.
+    val answer = copy?.ui
+    LaunchedEffect(answer, onPace) { if (onPace && answer != null) place.show(answer) }
     val act: (UiAction) -> Unit = { action ->
-        noticeOpen = false
+        place.noticeOpen = false
         onAction(action)
     }
     // Por cima do formulário o aviso o esconderia, e o Voltar do Android descartaria calado o que foi digitado: ali a faixa não abre.
     val writing = state.editor?.form != null
-    val toggleNotice = { noticeOpen = !noticeOpen && !writing }
+    val toggleNotice = { place.noticeOpen = !place.noticeOpen && !writing }
 
     // O teclado precisa da altura toda: ali o destaque não aumenta faixa nenhuma, toma o lugar de outra e ganha fundo.
-    val typing = state.screen == AppScreen.KEYBOARD && !noticeOpen
+    val typing = state.screen == AppScreen.KEYBOARD && !place.noticeOpen
     val warning = alert?.takeIf { it.fits(state) }
     // A faixa de estado só diria que está tudo bem.
     val calm = state.gaze == GazeAvailability.Available && state.bellHold == null && warning == null
@@ -119,10 +119,11 @@ fun ComunicadorScreen(
             val cramped = landscape && state.screen == AppScreen.PHRASE_EDITOR && maxHeight < 200.dp
             val content: @Composable (Modifier) -> Unit = { modifier ->
                 when {
-                    noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
+                    place.noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
                     invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, placement, landscape, modifier)
-                    creditsOpen && credits != null && state.screen == AppScreen.PACE -> CreditsContent(credits, onClose = { creditsOpen = false }, modifier)
-                    else -> Content(state, position, placement, versionLabel, pin, copy, voice, measurement, credits?.let { { creditsOpen = true } }, formText, landscape, act, modifier)
+                    else -> Content(state, position, placement, formText, landscape, act, modifier) {
+                        PaceContent(state.settings, place, versionLabel, pin, copy, voice, diagnosis, credits, act, modifier)
+                    }
                 }
             }
             if (landscape) {
@@ -176,7 +177,7 @@ fun ComunicadorScreen(
                 }
             }
             val look = position?.look
-            if (look != null && !noticeOpen) LookTarget(look, Modifier.fillMaxSize().padding(if (landscape) TARGETS_LANDSCAPE else TARGETS_PORTRAIT))
+            if (look != null && !place.noticeOpen) LookTarget(look, Modifier.fillMaxSize().padding(if (landscape) TARGETS_LANDSCAPE else TARGETS_PORTRAIT))
         }
     }
 }
@@ -193,20 +194,15 @@ private fun Content(
     state: AppUiState,
     position: PositionUi?,
     placement: StateFlow<PositionUi?>?,
-    versionLabel: String,
-    pin: ScreenPin?,
-    copy: PhraseFile?,
-    voice: VoiceSetup?,
-    measurement: TestMeasurement?,
-    onCredits: (() -> Unit)?,
     formText: FormText,
     landscape: Boolean,
     onAction: (UiAction) -> Unit,
     modifier: Modifier,
+    pace: @Composable () -> Unit,
 ) {
     when (state.screen) {
         AppScreen.CALIBRATION -> CalibrationContent(state.calibration, state.settings, placement, landscape, onAction, modifier)
-        AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, voice, measurement, onCredits, onAction, modifier)
+        AppScreen.PACE -> pace()
         AppScreen.PHRASE_EDITOR -> state.editor?.let { PhraseEditorContent(it, formText, onAction, modifier) }
         AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
             slots = remember(state.screen, state.regions, state.breadcrumb, state.settings, state.bell) { slotsFor(state) },
@@ -249,7 +245,7 @@ private fun Status(state: AppUiState, position: PositionUi?, alert: AlertNotice?
         uncalibrated && state.bellHold == null && state.screen == AppScreen.PAUSE ->
             StatusLine("Olhar desligado: falta calibrar. Toque em Retomar para voltar.", Tone.WARNING, gazeOn = false)
         uncalibrated && state.bellHold == null && state.screen == AppScreen.PHRASE_EDITOR ->
-            StatusLine("Olhar desligado: falta calibrar. O botão está no Ritmo.", Tone.WARNING, gazeOn = false)
+            StatusLine("Olhar desligado: falta calibrar. O botão está nos Ajustes.", Tone.WARNING, gazeOn = false)
         safeMode && state.bellHold == null && !touchable ->
             StatusLine("Olhar desligado: o app falhou várias vezes. Volte às frases para ligar de novo.", Tone.WARNING, gazeOn = false)
         recalibrate -> StatusLine("Olhar parado. Toque aqui para calibrar de novo ou use só o toque.", Tone.WARNING, gazeOn = false)

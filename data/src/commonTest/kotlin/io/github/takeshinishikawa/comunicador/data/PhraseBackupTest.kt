@@ -78,7 +78,7 @@ class PhraseBackupTest {
         assertEquals(expected, copy(file(settings = file)).settingsOver(now))
     }
 
-    /** Três lados e só cima e baixo têm botão no Ritmo: vêm do arquivo, nos dois sentidos. */
+    /** Três lados e só cima e baixo têm botão nos Ajustes: vêm do arquivo, nos dois sentidos. */
     @Test
     fun theDirectionsOfferedOnThePaceScreenComeFromTheFile() {
         for (mode in AppSettings.OFFERED_MODES) for (now in DirectionMode.entries) {
