@@ -514,6 +514,7 @@ class AppControllerTest {
         appTest(bellPort = broken) {
             open()
             calibrate()
+            app.bellCheck.press()
             listOf(UiAction.RingBell, UiAction.SilenceBell, UiAction.OpenQuickPanel).forEach(app::act)
             assertEquals(AppScreen.QUICK_PANEL, state.screen)
             look(Direction.CENTER, 1_000)

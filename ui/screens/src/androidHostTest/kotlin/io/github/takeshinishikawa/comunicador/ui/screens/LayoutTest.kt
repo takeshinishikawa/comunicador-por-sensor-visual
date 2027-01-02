@@ -324,6 +324,11 @@ class LayoutTest : UiHostTest() {
             AlertNotice("Voz sem som. Toque aqui para aumentar o volume.", true, fix) {},
             AlertNotice("Celular muito quente. Ele pode desligar. Deixe em lugar fresco.", true, null) {},
             AlertNotice("Carregador desconectado. Confira o cabo e a tomada.", false, null) {},
+            // E os de `BellTestStep`.
+            AlertNotice("Fora da tomada. Toque aqui para testar a campainha.", false, fix) {},
+            AlertNotice("Não ouviu? Toque aqui para tocar mais alto.", false, fix) {},
+            AlertNotice("Está no volume máximo. Deixe o celular mais perto.", false, null) {},
+            AlertNotice("Campainha sem som. Aumente o volume do alarme nos ajustes do celular.", false, null) {},
         )
         val screens = keyboardCases + mapOf(
             "frases" to AppUiState(AppScreen.PHRASES, short, gaze = available),
@@ -434,7 +439,7 @@ class LayoutTest : UiHostTest() {
     fun paceIsWholeWithTheVoiceMissing() = paceIsWholeWith(
         VoiceSetup(
             noVoice + "Toque em Baixar a voz e, na lista, escolha português (Brasil). Precisa de internet só para baixar.",
-            missing = true, action = "Abrir os ajustes de voz", asked = 0,
+            missing = true, action = "Abrir os ajustes de voz", asked = 0, bell = BellTestButton("Campainha sem som. Aumente o volume do alarme nos ajustes do celular.") {},
         ) {},
     )
 
@@ -442,7 +447,7 @@ class LayoutTest : UiHostTest() {
     fun paceIsWholeWithTheVoiceMissingAndTheAppPinned() = paceIsWholeWith(
         VoiceSetup(
             noVoice + "Toque em Abrir a loja e instale o app de voz do Google. Depois volte aqui. Solte o app antes: o botão está mais abaixo, em App na tela.",
-            missing = true, action = null, asked = 0,
+            missing = true, action = null, asked = 0, bell = BellTestButton("Está no volume máximo. Deixe o celular mais perto.") {},
         ) {},
     )
 

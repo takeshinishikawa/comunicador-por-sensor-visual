@@ -12,6 +12,7 @@ Avisos do aparelho: bateria, carregador, calor, campainha e voz sem som. Reabrir
   início e teto. Os comandos entram numa fila: `state` muda logo
   depois, não dentro de `ring()`.
   `test()`: o mesmo som por 3 s, sem ser chamada (`testing`, nunca `state`; nada gravado nem notificado); `ring()` no meio vira chamada na hora.
+- `BellTestRules` (comum): o que a faixa do teste diz (`BellTestStep`), do convite à resposta; o prazo do convite só anda com ele à vista.
 - `androidBell(context, scope, store, capMinutes)` (Android): monta o `BellController` com som de alarme e `BellService`.
   Uma vez por processo, com o escopo do app.
 - `AttentionSound().play()` (Android): som curto, no volume da voz, das frases com `alertCaregiver`; `onAlarm = true` o toca no canal de alarme. Não é a campainha.

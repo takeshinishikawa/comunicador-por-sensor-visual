@@ -565,6 +565,27 @@ class ComunicadorScreenTest : UiHostTest() {
         asked()
     }
 
+    /** O texto do botão acompanha o teste da campainha; ele e o que está embaixo dele não saem do lugar. */
+    @Test
+    fun paceTestsTheBellWithoutMovingAnyButton() = runComposeUiTest {
+        var pressed = 0
+        fun setup(label: String) = VoiceSetup("Voz em português: pronta.", missing = false, action = null, asked = 0, bell = BellTestButton(label) { pressed++ }) {}
+        var voice by mutableStateOf(setup("Testar a campainha"))
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(AppUiState(AppScreen.PACE), { actions += it }, "0.1.7", voice = voice) } }
+        onNodeWithText("Entendi").performClick()
+        fun places() = onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }
+        val before = places()
+        onNodeWithText("Testar a campainha").assertIsDisplayed().performClick()
+        for (label in listOf("Testando a campainha…", "Campainha sem som. Aumente o volume do alarme nos ajustes do celular.")) {
+            voice = setup(label)
+            waitForIdle()
+            onNodeWithText(label).assertIsDisplayed()
+            assertEquals(before, places(), label)
+        }
+        assertEquals(1, pressed)
+        assertTrue(actions.isEmpty(), "testar não é chamar")
+    }
+
     @Test
     fun theDeviceAlertTakesTheStatusPlaceAndHasItsOwnTouches() = runComposeUiTest {
         val touched = mutableListOf<String>()
