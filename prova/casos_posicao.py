@@ -161,5 +161,9 @@ def p6_toque():
     print("  tempo até aqui: %.0f s (o roteiro lê a tela devagar)" % (time.time() - t0)); print("  sensor:", sensor()); prova("P6 nas frases o sensor está desligado", not sensor(), sensor())
 
 sh("settings put global window_animation_scale 0"); print(subprocess.run(["adb", "install", "-r", "-t", sys.argv[1]], capture_output=True, text=True).stdout[-60:])
-for f in (p1_convite, p2_luz, p3_deitado, p4_segundo_plano, p5_falha, p6_toque): print("\n==", f.__name__, flush=True); caso(f)
-print("\n".join(l[-220:] for l in log() if re.search("FATAL|Fatal signal|Comunicador", l))[:3000])
+sh('logcat -b all -c'); caso(p1_convite); time.sleep(10)
+o = sh('logcat -d -v time -b main,system,crash')
+k = [l[:330] for l in o.splitlines() if re.search(r'Comunicador|CameraX|Camera2|Camera3|CameraDevice|CameraService|CameraValid|mediapipe|tflite|Landmark|QemuCamera|EmulatedCamera|FATAL|UnsatisfiedLink|dlopen', l)]
+print('LINHAS', len(k)); print('\n'.join(k[:90]))
+print(sh('dumpsys media.camera')[:2500])
+
