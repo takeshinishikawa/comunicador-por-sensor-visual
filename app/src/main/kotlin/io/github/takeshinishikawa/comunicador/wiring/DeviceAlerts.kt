@@ -54,6 +54,10 @@ class DeviceAlerts(
     private var saying: AlertKind? = null
     private var sayingSince = 0L
 
+    /** Na última leitura, fora da tomada. */
+    var unplugged = false
+        private set
+
     val isSpeaking: Boolean get() = voice?.isActive == true
 
     init {
@@ -94,6 +98,7 @@ class DeviceAlerts(
             if (raise) safely { device.raiseMutedVolumes() }
             safely { device.read() }
         }
+        reading?.plugged?.let { unplugged = !it }
         rules.update((reading ?: DeviceReading()).copy(voice = voiceState.value.health), nowMillis(), afterRaise = raise)
         publish()
         if (visible.value) talk()

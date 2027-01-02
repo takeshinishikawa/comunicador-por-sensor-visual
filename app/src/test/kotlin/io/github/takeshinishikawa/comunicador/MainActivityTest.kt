@@ -31,6 +31,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.lifecycle.Lifecycle
 import io.github.takeshinishikawa.comunicador.core.model.Direction
+import io.github.takeshinishikawa.comunicador.core.model.AccessMode
 import io.github.takeshinishikawa.comunicador.core.model.GazeAvailability
 import io.github.takeshinishikawa.comunicador.core.model.GazeUnavailableReason
 import io.github.takeshinishikawa.comunicador.core.model.YesNoMapping
@@ -656,6 +657,37 @@ class MainActivityTest {
             passUntil("aviso fora da tela") { alerts.shown.value == null }
             assertTrue(audio.getStreamVolume(AudioManager.STREAM_MUSIC) > 0)
             assertEquals(1, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+        }
+    }
+
+    /** Da abertura ao som e ao volume, com a campainha de verdade: o convite na faixa, sem chamar ninguém; depois, mais alto. */
+    @Test
+    @Config(shadows = [FakeEngines::class]) // com voz: a faixa de quem não a tem viria antes
+    fun theStripTestsTheRealBellAndThenRaisesItsVolume() {
+        AndroidDevice(application).raiseMutedVolumes()
+        val app = application.graph.app
+        val audio = application.getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
+        app.act(UiAction.UpdateSettings(state.settings.copy(accessMode = AccessMode.TOUCH_ONLY)))
+        try {
+            runAndroidComposeUiTest<MainActivity> {
+                fun isShown(text: String) = onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+                passUntil("convite") { isShown("Toque aqui para testar a campainha.") }
+                onNodeWithText("Toque aqui para testar a campainha.", substring = true).performClick()
+                passUntil("teste no ar") { isShown("Testando a campainha") }
+                passUntil("fim do teste") {
+                    assertEquals(false, state.bell.isActive)
+                    isShown("Não ouviu?")
+                }
+                assertEquals(1, audio.getStreamVolume(AudioManager.STREAM_ALARM), "o primeiro teste é no volume de sempre")
+                onNodeWithText("Não ouviu?", substring = true).performClick()
+                passUntil("volume mais alto") { audio.getStreamVolume(AudioManager.STREAM_ALARM) > 1 }
+                onNodeWithText("Ritmo").performClick()
+                onNodeWithText("Testando a campainha…").assertIsDisplayed()
+                passUntil("fim do outro teste") { !isShown("Testando") }
+            }
+        } finally {
+            app.act(UiAction.UpdateSettings(state.settings.copy(accessMode = AccessMode.GAZE))) // o disco é um por processo de teste
         }
     }
 

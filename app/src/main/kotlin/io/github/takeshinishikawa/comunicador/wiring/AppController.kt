@@ -84,7 +84,7 @@ interface CameraPort : FeatureSource {
  * @param drafts onde o texto ainda não falado espera o app voltar; é tudo da [DraftMemory].
  * @param failures a marca de "na tela" e o que ela conta da última vez.
  * @param copyFiles os arquivos da cópia das frases; com [today], o dia AAAA-MM-DD, é tudo da [PhraseCopy].
- * @param device bateria, tomada, calor e volume da campainha; é tudo dos [DeviceAlerts], que só falam com o canal livre.
+ * @param device bateria, tomada, calor e volume da campainha; é tudo dos [DeviceAlerts], que só falam com o canal livre, e do [BellCheck].
  */
 class AppController(
     private val phrases: PhraseRepository,
@@ -149,6 +149,9 @@ class AppController(
         if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
     }
 
+    /** O teste da campainha, oferecido ao abrir e no Ritmo. */
+    val bellCheck = BellCheck(bell, device, background, clock, scope, log)
+
     /** O app falhou várias vezes seguidas: a câmera não liga até alguém pedir. Toque, voz e campainha seguem. */
     private var safeMode = failures.isRepeating
     private var cameraPermitted = false
@@ -195,13 +198,13 @@ class AppController(
         scope.launch {
             bell.state.collect { now ->
                 if (now.isActive) {
-                    alerts.hush()
-                    restart.hush()
-                    desk.stopSample()
+                    hushForBell()
+                    bellCheck.close()
                 }
                 feed { onBell(now) }
             }
         }
+        scope.launch { bell.testing.collect { if (it) hushForBell() } }
         scope.launch {
             var mute = false
             voiceState.collect { now ->
@@ -230,6 +233,13 @@ class AppController(
         if (!done && action == UiAction.RingBell) bell.ring()
         if (!done && action == UiAction.SilenceBell) bell.silence()
         if (action is UiAction.UpdateSettings) sampleIfVoiceChanged(before)
+    }
+
+    /** O que o app diz por conta própria não fala por cima da campainha. A frase da pessoa, sim. */
+    private fun hushForBell() {
+        alerts.hush()
+        restart.hush()
+        desk.stopSample()
     }
 
     /** Quem muda a voz a ouve na hora, sem tirar a vez de ninguém. */
@@ -332,11 +342,12 @@ class AppController(
 
     /**
      * Aberto de novo, e não só de volta à frente ou refeito num giro: a correção do descanso volta ao padrão, e o aviso dispensado, à
-     * tela. Do modo seguro, sai sozinho só aqui, se as falhas já são antigas.
+     * tela. Convida a testar a campainha, menos no processo que nasceu de uma queda. Do modo seguro, sai sozinho só aqui, se as falhas já são antigas.
      */
     fun onReopened() {
         setRestCorrection(REST_CORRECTION)
         alerts.reopened()
+        if (!failures.reopened) bellCheck.opened()
         if (!failures.isRepeating) leaveSafeMode()
     }
 
@@ -361,8 +372,14 @@ class AppController(
             }
             guarded { if (visible.value) restart.onTick(clock.nowNanos() / NANOS_PER_MILLI) }
             feed { onTick(clock.nowNanos()) }
+            tickBellCheck()
             if (++ticks % MEASURE_TICKS == 0 && session.state.screen == AppScreen.PACE) measured.value = meter.summary()
         }
+    }
+
+    private fun tickBellCheck() {
+        val room = visible.value && alerts.shown.value == null && session.state.hasRoomForBellCheck()
+        bellCheck.tick(room, alerts.unplugged)
     }
 
     private fun onFrame(features: FaceFeatures) {
@@ -592,7 +609,7 @@ class AppController(
     private fun voiceIsFree(): Boolean {
         val look = guard.scene?.look
         val adjusting = look != null && (guard.locked || look == Direction.UP)
-        return !desk.isSpeakingPhrase && !desk.isGuiding && !guide.isActive && !adjusting && !bell.state.value.isActive
+        return !desk.isSpeakingPhrase && !desk.isGuiding && !guide.isActive && !adjusting && !bell.state.value.isActive && !bell.testing.value
     }
 
     private fun publishPosition() {

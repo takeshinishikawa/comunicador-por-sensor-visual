@@ -35,10 +35,25 @@ class AndroidDevice(private val context: Context) : DevicePort {
     override fun raiseMutedVolumes() {
         for (stream in listOf(AudioManager.STREAM_ALARM, AudioManager.STREAM_MUSIC)) {
             if (isMuted(stream) != true) continue
-            attempt { audio().adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
-            attempt {
-                val target = ceil(audio().getStreamMaxVolume(stream) * RAISED_SHARE).toInt()
-                if (audio().getStreamVolume(stream) < target) audio().setStreamVolume(stream, target, 0)
+            raise(stream, evenIfRaised = false)
+        }
+    }
+
+    override fun raiseBellVolume() = raise(AudioManager.STREAM_ALARM, evenIfRaised = isMuted(AudioManager.STREAM_ALARM) != true)
+
+    override fun isBellAtMaximum(): Boolean? = attempt {
+        audio().getStreamVolume(AudioManager.STREAM_ALARM) >= audio().getStreamMaxVolume(AudioManager.STREAM_ALARM)
+    }
+
+    /** Sobe a [RAISED_SHARE]; se já chegou lá, e com [evenIfRaised], ao máximo. */
+    private fun raise(stream: Int, evenIfRaised: Boolean) {
+        attempt { audio().adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
+        attempt {
+            val max = audio().getStreamMaxVolume(stream)
+            val target = ceil(max * RAISED_SHARE).toInt()
+            when {
+                audio().getStreamVolume(stream) < target -> audio().setStreamVolume(stream, target, 0)
+                evenIfRaised -> audio().setStreamVolume(stream, max, 0)
             }
         }
     }

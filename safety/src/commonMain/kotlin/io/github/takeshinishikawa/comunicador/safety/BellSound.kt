@@ -8,6 +8,9 @@ internal interface BellSound {
     /** Toca sem parar até [quiet] ou [stop]. Chamado de novo a cada repetição: hora de refazer o que tiver falhado. */
     fun ring()
 
+    /** O mesmo som, sem o que só uma chamada precisa. Acaba com [stop]. */
+    fun test() = ring()
+
     /** Cala entre duas repetições, **mantendo o aparelho acordado** (se ele dormir, a próxima repetição atrasa). */
     fun quiet()
 

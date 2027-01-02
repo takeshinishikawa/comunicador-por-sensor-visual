@@ -32,6 +32,7 @@ class BellControllerTest {
         val playing: Boolean get() = calls.isNotEmpty() && calls.last().second != "stop"
 
         override fun ring() = record("ring")
+        override fun test() = record("test")
         override fun quiet() = record("quiet")
         override fun stop() = record("stop")
 
@@ -364,6 +365,110 @@ class BellControllerTest {
             process.cancel()
             runCurrent()
             assertFalse(sound.playing)
+        }
+    }
+
+    @Test
+    fun aTestSoundsOnceEndsByItselfAndIsNotACall() = runTest {
+        with(Setup(this, FakeBellSessionStore(T0 - 400 * MINUTE))) {
+            bell.test()
+            runCurrent()
+            assertTrue(bell.testing.value && sound.playing)
+            advance(1_000)
+            repeat(5) { bell.test() } // impaciente: não empilha
+            advance(BellController.TEST_MILLIS - 1_001)
+            assertTrue(sound.playing)
+            advance(1)
+            assertFalse(bell.testing.value)
+            assertFalse(sound.playing)
+            advance(10 * MINUTE)
+            assertEquals(listOf(0L to "test", BellController.TEST_MILLIS to "stop"), sound.calls)
+            assertEquals(BellState(), bell.state.value)
+            assertEquals(T0 - 400 * MINUTE, saved, "o teste não grava nem apaga chamada")
+        }
+    }
+
+    @Test
+    fun aRealCallInTheMiddleOfATestSoundsAtOnceAndIsAFullCall() = runTest {
+        with(Setup(this, cap = 1)) {
+            bell.test()
+            advance(1_000)
+            bell.ring()
+            runCurrent()
+            assertFalse(bell.testing.value)
+            assertEquals(BellState(BellPhase.RINGING, T0 + 1_000), bell.state.value)
+            assertEquals(listOf(0L to "test", 1_000L to "stop", 1_000L to "ring"), sound.calls)
+            assertEquals(T0 + 1_000, saved)
+            advance(BellController.SOUND_MILLIS)
+            assertEquals(BellPhase.SILENT_WAIT, phase)
+            advance(MINUTE)
+            assertEquals(BellPhase.IDLE, phase)
+            assertFalse(sound.playing)
+        }
+    }
+
+    @Test
+    fun aTestAskedDuringACallChangesNothing() = runTest {
+        with(Setup(this)) {
+            bell.ring()
+            bell.test() // na fila, antes de a chamada começar
+            advance(15_000)
+            bell.test() // e entre repetições
+            advance(1_000)
+            assertEquals(BellState(BellPhase.SILENT_WAIT, T0), bell.state.value)
+            bell.silence()
+            advance(MINUTE)
+            assertEquals(listOf("ring", "quiet", "stop"), sound.calls.map { it.second })
+            assertFalse(bell.testing.value)
+        }
+    }
+
+    @Test
+    fun silencingEndsTheTestAndTheNextOneWorks() = runTest {
+        with(Setup(this)) {
+            bell.test()
+            advance(500)
+            bell.silence()
+            runCurrent()
+            assertFalse(sound.playing || bell.testing.value)
+            assertEquals(BellState(), bell.state.value)
+            bell.test()
+            runCurrent()
+            assertTrue(sound.playing)
+        }
+    }
+
+    /** A chamada que uma queda interrompeu é lida do disco com o teste já no ar. */
+    @Test
+    fun aCallToResumeArrivingDuringATestIsNotLost() = runTest {
+        with(Setup(this, FakeBellSessionStore(T0 - 4 * MINUTE))) {
+            bell.test()
+            advance(1_000)
+            bell.resume()
+            runCurrent()
+            assertEquals(BellState(BellPhase.RINGING, T0 - 4 * MINUTE), bell.state.value)
+        }
+        with(Setup(this)) { // nada a retomar: o teste vai até o fim
+            bell.test()
+            advance(1_000)
+            bell.resume()
+            advance(1_000)
+            assertTrue(bell.testing.value)
+        }
+    }
+
+    @Test
+    fun aBrokenSoundDoesNotHoldTheQueueInTheTest() = runTest {
+        with(Setup(this)) {
+            sound.fail = true
+            bell.test()
+            advance(BellController.TEST_MILLIS)
+            assertFalse(bell.testing.value)
+            bell.test()
+            runCurrent()
+            bell.ring()
+            runCurrent()
+            assertEquals(BellPhase.RINGING, phase)
         }
     }
 }

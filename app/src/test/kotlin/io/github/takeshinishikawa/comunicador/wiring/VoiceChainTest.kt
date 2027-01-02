@@ -47,6 +47,9 @@ class VoiceChainTest {
         /** Estes nunca respondem. */
         val hung = mutableSetOf<String?>()
 
+        /** Estes dizem que têm a voz e nunca falam. */
+        val liars = mutableSetOf<String?>()
+
         /** Serviço atualizado ou parado: os motores de antes nunca mais falam. */
         var generation = 0
         var silent = false
@@ -107,6 +110,7 @@ class VoiceChainTest {
             override suspend fun speak(text: String, onFirstAudio: () -> Unit): SpeechResult {
                 called("falar")
                 if (!ready || closed || born != generation) return SpeechResult.Failed(EventCode.SPEECH_FAILED)
+                if (name in liars) return SpeechResult.Failed(EventCode.SPEECH_FAILED)
                 if (silent) awaitCancellation()
                 onFirstAudio()
                 val timer = scope.launch { delay(1_000); end?.invoke() }
@@ -444,5 +448,132 @@ class VoiceChainTest {
         assertTrue(spoken("a").first)
         pass(1)
         assertEquals(1, engines.count { !it.closed })
+    }
+
+    /** Lista a voz, diz-se pronto e nunca fala: "pronta" seria falso, e só uma fala que sai desmente o aviso. */
+    @Test
+    fun anEngineThatSaysItIsReadyButNeverSpeaksIsNotReadyForever() = voiceTest {
+        liars += null
+        chain.refresh()
+        assertFalse(spoken("a").first)
+        pass(5_000)
+        assertEquals(VoiceState.READY, state, "uma falha só pode ser um tropeço")
+        assertFalse(spoken("b").first)
+        pass(5_000)
+        assertEquals(VoiceState.NOT_ANSWERING, state)
+        val tries = engines.size
+        pass(3_600_000)
+        assertEquals(tries, engines.size, "há um motor à espera da próxima fala: nada a procurar")
+        assertFalse(spoken("c").first)
+        pass(60_000)
+        assertEquals(VoiceState.NOT_ANSWERING, state)
+        liars.clear()
+        assertTrue(spoken("d").first)
+        assertEquals(VoiceState.READY, state)
+        pass(1)
+        assertEquals(1, engines.count { !it.closed })
+    }
+
+    /** O 1º som tarde demais conta igual; e quem voltou de consertar ganha outra chance, que uma fala confirma ou desmente. */
+    @Test
+    fun comingBackGivesTheSilentEngineOneMoreChance() = voiceTest {
+        silent = true
+        chain.refresh()
+        repeat(2) { spoken("a"); pass(5_000) }
+        assertEquals(VoiceState.NOT_ANSWERING, state)
+        chain.refresh()
+        pass(5_000)
+        assertEquals(VoiceState.READY, state)
+        spoken("b")
+        pass(5_000)
+        assertEquals(VoiceState.NOT_ANSWERING, state)
+    }
+
+    @Test
+    fun anotherEngineTakesOverFromTheOneThatNeverSpeaks() = voiceTest {
+        others += mapOf("a.sem" to false, GOOGLE_VOICE to true)
+        liars += null
+        chain.refresh()
+        repeat(2) { assertFalse(spoken("a").first); pass(5_000) }
+        assertEquals(VoiceState.READY, state)
+        assertTrue(spoken("b").first)
+        pass(1)
+        assertEquals(GOOGLE_VOICE, engines.single { !it.closed }.name)
+    }
+
+    /** A orientação cortada pela frase, ou a frase parada por quem toca: o motor não tem culpa. */
+    @Test
+    fun aPhraseThatWasCutIsNotAFailureOfTheEngine() = voiceTest {
+        chain.refresh()
+        pass(1)
+        repeat(3) {
+            val cut = say("a")
+            pass(500)
+            if (it == 1) chain.say("b", 1f, 1f) else cut.cancel()
+            pass(5_000)
+        }
+        assertEquals(VoiceState.READY, state)
+        val end = say("c")
+        pass(500)
+        val after = say("d") // troca a anterior, sem cancelar quem a pediu
+        pass(5_000)
+        assertEquals(false to true, end.await() to after.await())
+        assertEquals(0, beeps)
+        assertEquals(1, engines.size, "nenhum motor novo por causa disso")
+    }
+
+    /** Duas consultas no mesmo instante são uma falha só: na volta, como na fala, o outro motor espera o intervalo. */
+    @Test
+    fun comingBackWhileTheDefaultEngineRestartsDoesNotChangeTheVoice() = voiceTest {
+        others[GOOGLE_VOICE] = true
+        chain.refresh()
+        spoken("a")
+        fails = true
+        generation++
+        chain.refresh()
+        pass(1_000)
+        assertEquals(listOf<String?>(null, null), names)
+        assertEquals(VoiceState.READY, state)
+        fails = false
+        pass(1_100)
+        assertTrue(spoken("b").first)
+        assertEquals(setOf<String?>(null), names.toSet())
+    }
+
+    /** O motor achado ainda não falou, e o serviço dele morreu em segundo plano. */
+    @Test
+    fun theEngineThatWasFoundIsCheckedOnReturnBeforeItsFirstPhrase() = voiceTest {
+        installed = false
+        others[GOOGLE_VOICE] = true
+        chain.refresh()
+        pass(1)
+        assertEquals(VoiceState.READY, state)
+        val found = engines.single { it.name == GOOGLE_VOICE }
+        chain.refresh()
+        pass(1)
+        assertEquals(listOf(found), engines.filter { it.name == GOOGLE_VOICE }, "o que serve fica")
+        generation++
+        others[GOOGLE_VOICE] = false // e tiraram a voz dele
+        chain.refresh()
+        pass(1)
+        assertEquals(VoiceState.TO_DOWNLOAD, state)
+        assertTrue(found.closed)
+    }
+
+    /** A frase pega o motor achado enquanto a volta ainda o confere, e falha: alguém tem de procurar outro. */
+    @Test
+    fun aPhraseThatFailsWhileTheFoundEngineIsCheckedStillGetsAnother() = voiceTest {
+        installed = false
+        others[GOOGLE_VOICE] = true
+        chain.refresh()
+        pass(1)
+        generation++
+        hung += GOOGLE_VOICE
+        chain.refresh()
+        pass(10)
+        assertFalse(spoken("a").first)
+        hung.clear()
+        pass(VoiceChain.READY_LIMIT_MILLIS)
+        assertTrue(spoken("b").first)
     }
 }
