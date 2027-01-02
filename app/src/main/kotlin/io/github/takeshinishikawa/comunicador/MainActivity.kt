@@ -225,7 +225,7 @@ class MainActivity : ComponentActivity() {
                         Invite(
                             kind.message, kind.action, onAccept = { accept(kind) },
                             onDismiss = { closed = closedAfter(kind, state, cameraBlocked, voice, closed) }, kind.dismiss,
-                            showsPlacement = kind == InviteKind.CALIBRATE,
+                            kind.details, showsPlacement = kind == InviteKind.CALIBRATE,
                         )
                     },
                     pin = remember(pinned) { ScreenPin(pinned, ::pin) },

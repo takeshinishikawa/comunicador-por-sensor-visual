@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * O que falta para o olhar funcionar, dito a quem cuida. @property action texto do botão que resolve.
- * @property showsPlacement mostra como pôr o celular, ao vivo ([LivePlacement]).
+ * @property details uma frase curta por linha. @property showsPlacement mostra como pôr o celular, ao vivo ([LivePlacement]).
  */
 class Invite(
     val message: String,
@@ -36,6 +36,7 @@ class Invite(
     val onAccept: () -> Unit,
     val onDismiss: () -> Unit,
     val dismiss: String = "Agora não, usar o toque",
+    val details: List<String> = emptyList(),
     val showsPlacement: Boolean = false,
 )
 
@@ -85,6 +86,7 @@ internal fun InviteContent(invite: Invite, placement: StateFlow<PositionUi?>?, l
 private fun InviteText(invite: Invite, title: TextStyle, modifier: Modifier) {
     Column(modifier.verticalScrollWithBar(), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
         Text(invite.message, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = title)
+        invite.details.forEach { Text(it, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge) }
     }
 }
 

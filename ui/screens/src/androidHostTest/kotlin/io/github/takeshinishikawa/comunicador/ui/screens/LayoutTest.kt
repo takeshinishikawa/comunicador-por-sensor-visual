@@ -325,6 +325,11 @@ class LayoutTest : UiHostTest() {
         )
         val invite = Invite(
             "Para quem cuida: falta calibrar o olhar.", "Calibrar", {}, {}, showsPlacement = true,
+            details = listOf(
+                "Prenda o celular num suporte firme, com cordão de segurança.", "Nunca no corpo, no travesseiro nem em cima do rosto.",
+                "Distância do rosto: 35 a 50 cm.", "Deixe a luz de frente para a pessoa, não atrás dela.",
+                "A voz diz para onde olhar e leva menos de meio minuto.",
+            ),
         )
         fun failed(message: String, vararg weak: Direction) =
             AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(null, message, failed = true, weakSides = weak.toSet()))
