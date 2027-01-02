@@ -262,7 +262,7 @@ class KeyboardWiringTest {
         assertEquals("Dor", state.draft?.text)
     }
 
-    /** O número do Ritmo é o do descanso nas frases e no sim ou não, como a tela diz. */
+    /** O número dos Ajustes é o do descanso nas frases e no sim ou não, como a tela diz. */
     @Test
     fun theTestMeasurementDoesNotCountTheKeyboard() = appTest {
         open()

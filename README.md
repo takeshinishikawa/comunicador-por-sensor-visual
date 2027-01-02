@@ -41,4 +41,4 @@ Veja [`SECURITY.md`](SECURITY.md) para relatar vulnerabilidades.
 
 ## Licença
 
-[MIT](LICENSE). Componentes de terceiros e suas licenças estão em [`THIRD_PARTY.md`](THIRD_PARTY.md), em [`NOTICE`](NOTICE) e no app, em Ritmo → Créditos e licenças.
+[MIT](LICENSE). Componentes de terceiros e suas licenças estão em [`THIRD_PARTY.md`](THIRD_PARTY.md), em [`NOTICE`](NOTICE) e no app, em Ajustes → App e celular → Créditos e licenças.

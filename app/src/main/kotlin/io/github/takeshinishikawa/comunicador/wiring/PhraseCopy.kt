@@ -42,7 +42,7 @@ interface CopyFiles {
  *   ([phrasesChanged]). Nos ajustes, quem compara com os de agora é a tela.
  *
  * @param restore põe a cópia no app, na hora, e responde se o celular a guardou.
- * @param showPace leva à tela Ritmo, onde a resposta aparece, se não está nela.
+ * @param showPace leva aos Ajustes, onde a resposta aparece, se não está nela.
  */
 class PhraseCopy(
     private val files: CopyFiles,

@@ -24,7 +24,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.CoroutineContext
 
 /**
- * O teste da campainha, da faixa ao som: [press] é o toque, na faixa ou no botão do Ritmo. Mesma thread do [AppController]; só o volume é lido em
+ * O teste da campainha, da faixa ao som: [press] é o toque, na faixa ou no botão dos Ajustes. Mesma thread do [AppController]; só o volume é lido em
  * [background]. Aparelho que trava ao responder não segura o som.
  */
 class BellCheck(
@@ -101,12 +101,12 @@ class BellCheck(
 }
 
 /**
- * A faixa pode ser a do teste, se nenhum aviso do aparelho a tem: só onde a pessoa usa o app com tudo bem. No Ritmo há o botão; na Pausa, na
+ * A faixa pode ser a do teste, se nenhum aviso do aparelho a tem: só onde a pessoa usa o app com tudo bem. Nos Ajustes há o botão; na Pausa, na
  * calibração e no editor, ninguém é convidado a nada.
  */
 fun AppUiState.hasRoomForBellCheck(): Boolean =
     (screen == AppScreen.PHRASES || screen == AppScreen.KEYBOARD || screen == AppScreen.QUICK_PANEL) && !bell.isActive && bellHold == null &&
         (gaze == GazeAvailability.Available || gaze == GazeAvailability.Unavailable(GazeUnavailableReason.TOUCH_ONLY))
 
-/** O botão do Ritmo, sempre do mesmo tamanho: o que muda é só o que ele diz. */
+/** O botão dos Ajustes, sempre do mesmo tamanho: o que muda é só o que ele diz. */
 fun BellTestUi?.onButton(): String = if (this == null || step == BellTestStep.OFFERED) "Testar a campainha" else step.text

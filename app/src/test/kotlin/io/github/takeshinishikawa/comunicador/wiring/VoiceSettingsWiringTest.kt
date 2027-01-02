@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** A voz que quem cuida ajusta no Ritmo, do toque ao que se ouve e ao disco, com sessão, trava e roteiro de verdade. */
+/** A voz que quem cuida muda nos Ajustes, do toque ao que se ouve e ao disco, com sessão, trava e roteiro de verdade. */
 class VoiceSettingsWiringTest {
     private val sample = "Esta é a voz do comunicador."
 

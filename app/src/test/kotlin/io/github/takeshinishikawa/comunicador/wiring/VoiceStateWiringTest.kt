@@ -105,7 +105,7 @@ class VoiceStateWiringTest {
         for (screen in AppScreen.entries) {
             val stays = screen == AppScreen.CALIBRATION || screen == AppScreen.PHRASE_EDITOR
             assertEquals(!stays, alert!!.leadsToPace(screen), "$screen")
-            assertEquals(if (stays) "Celular sem voz em português. O botão está no Ritmo." else NO_VOICE.text, alert!!.textOn(screen))
+            assertEquals(if (stays) "Celular sem voz em português. O botão está nos Ajustes." else NO_VOICE.text, alert!!.textOn(screen))
         }
         device.reading = device.reading.copy(alarmMuted = true)
         pass(3_000)

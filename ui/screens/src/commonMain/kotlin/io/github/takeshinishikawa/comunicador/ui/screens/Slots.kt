@@ -25,7 +25,7 @@ internal data class Slot(
     val small: Boolean = false,
 )
 
-/** Regiões da tela; vazio = tela sem regiões (calibração, ritmo e editor de frases). */
+/** Regiões da tela; vazio = tela sem regiões (calibração, Ajustes e editor de frases). */
 internal fun slotsFor(state: AppUiState): List<Slot> = when (state.screen) {
     AppScreen.PHRASES -> phraseSlots(state)
     AppScreen.KEYBOARD -> keyboardSlots(state)
@@ -116,8 +116,8 @@ private fun opposite(direction: Direction): Direction = when (direction) {
 
 /** Botões da barra fixa ao lado da campainha, que está em todas as telas. [vertical] = só com cima e baixo, onde o Painel rápido não tem lado para sair nem pausar. */
 internal fun barActions(screen: AppScreen, vertical: Boolean = false): List<Pair<String, UiAction>> = when (screen) {
-    AppScreen.PHRASES -> listOf("Sim ou não" to UiAction.OpenQuickPanel, "Pausa" to UiAction.Pause, "Ritmo" to UiAction.OpenPace)
-    AppScreen.QUICK_PANEL -> listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause).filter { vertical } + ("Ritmo" to UiAction.OpenPace)
+    AppScreen.PHRASES -> listOf("Sim ou não" to UiAction.OpenQuickPanel, "Pausa" to UiAction.Pause, "Ajustes" to UiAction.OpenPace)
+    AppScreen.QUICK_PANEL -> listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause).filter { vertical } + ("Ajustes" to UiAction.OpenPace)
     AppScreen.KEYBOARD -> listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause)
     AppScreen.PAUSE -> emptyList()
     AppScreen.PACE -> listOf("Voltar às frases" to UiAction.Back)

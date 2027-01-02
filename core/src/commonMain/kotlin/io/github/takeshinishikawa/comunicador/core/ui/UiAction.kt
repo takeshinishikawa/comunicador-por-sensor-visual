@@ -36,7 +36,7 @@ sealed interface UiAction {
     /** Apaga o que o teclado aprendeu; quem chama já confirmou. Frases e ajustes ficam. */
     data object ForgetWords : UiAction
 
-    /** Só vale na tela Ritmo: o editor nunca abre pelo olhar nem no meio da conversa. */
+    /** Só vale na tela Ajustes: o editor nunca abre pelo olhar nem no meio da conversa. */
     data object OpenPhraseEditor : UiAction
 
     /** Pedidos do editor de frases. O que não cabe mais (toque repetido ou atrasado, item que não existe) é ignorado. */

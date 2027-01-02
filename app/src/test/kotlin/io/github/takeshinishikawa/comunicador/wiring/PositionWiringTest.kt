@@ -455,7 +455,7 @@ class PositionWiringTest {
                 voice.said.removeAll { it.rate == 1f }
             },
             "Pausa" to { app.act(UiAction.Pause); pass(3_000); app.act(UiAction.OpenQuickPanel) },
-            "Ritmo" to {
+            "Ajustes" to {
                 app.act(UiAction.OpenPace)
                 val n = voice.said.size
                 pass(60_000)

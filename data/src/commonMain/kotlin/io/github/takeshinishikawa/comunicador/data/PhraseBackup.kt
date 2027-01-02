@@ -8,7 +8,7 @@ import io.github.takeshinishikawa.comunicador.core.model.PhraseTree
 /** O que um arquivo de cópia guarda. Sem `toString` de dados: as frases são da pessoa e não podem parar em log. @property date AAAA-MM-DD. */
 class PhraseBackup(val date: String, val phrases: PhraseTree, val settings: AppSettings) {
     /**
-     * Os ajustes depois de restaurar: do arquivo, só os que o Ritmo muda. Os outros ficam como estão em [now]: não têm botão no app, e quem cuida
+     * Os ajustes depois de restaurar: do arquivo, só os que a tela Ajustes muda. Os outros ficam como estão em [now]: não têm botão no app, e quem cuida
      * não teria como desfazer o que um arquivo mudado à mão trouxesse.
      */
     fun settingsOver(now: AppSettings): AppSettings =

@@ -115,7 +115,7 @@ class AppController(
     private val meter = GazeMeter()
     private val measured = MutableStateFlow(GazeMeasurement())
 
-    /** Atualizada só com a tela Ritmo aberta. */
+    /** Atualizada só com a tela Ajustes aberta. */
     val measurement: StateFlow<GazeMeasurement> = measured.asStateFlow()
 
     private val correction = MutableStateFlow(REST_CORRECTION)
@@ -166,7 +166,7 @@ class AppController(
         if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
     }
 
-    /** O teste da campainha, oferecido ao abrir e no Ritmo. */
+    /** O teste da campainha, oferecido ao abrir e nos Ajustes. */
     val bellCheck = BellCheck(bell, device, background, clock, scope, log)
 
     /** O app falhou várias vezes seguidas: a câmera não liga até alguém pedir. Toque, voz e campainha seguem. */
@@ -243,7 +243,7 @@ class AppController(
         onTouched()
         if (action is UiAction.UpdateSettings) settingsTouched = true
         if (action == UiAction.LeaveSafeMode) leaveSafeMode()
-        // O resumo compara com as frases de agora, e a mensagem é do que acabou de ser feito: chegar ao Ritmo ou ir editar começa limpo.
+        // O resumo compara com as frases de agora, e a mensagem é do que acabou de ser feito: chegar aos Ajustes ou ir editar começa limpo.
         if (action == UiAction.OpenPace || action == UiAction.OpenPhraseEditor) copy.dismiss()
         guarded { guard.touched(clock.nowNanos()) }
         val before = session.state.settings
@@ -280,7 +280,7 @@ class AppController(
     }
 
     /**
-     * Troca as frases e os ajustes do Ritmo pelos da cópia, já na sessão, como se quem cuida os tivesse mudado. As duas gravações começam antes
+     * Troca as frases e os ajustes que têm botão pelos da cópia, já na sessão, como se quem cuida os tivesse mudado. As duas gravações começam antes
      * das de qualquer toque seguinte, e cada uma grava o valor mais novo.
      */
     private fun restore(backup: PhraseBackup): Deferred<Boolean> {
@@ -554,7 +554,7 @@ class AppController(
     private fun warnIfWeak(stored: DirectionCalibration) {
         val used = fitted(stored)
         if (used == null || Direction.DOWN !in AppDirectionReading.weakSides(used) || guide.isActive) return
-        weakVoice = desk.guide("Na calibração guardada, olhar para baixo está fraco. Para refazer, abra Ritmo e toque em Calibrar o olhar de novo.")
+        weakVoice = desk.guide("Na calibração guardada, olhar para baixo está fraco. Para refazer, abra Ajustes e toque em Calibrar o olhar de novo.")
     }
 
     /** A trava não espera o aviso: cortado por ela, sai inteiro quando o olhar volta a valer, se a calibração ainda for aquela. */
@@ -821,8 +821,8 @@ class AppController(
         const val ROTATION_SETTLE_MILLIS = 500L
 
         /**
-         * Na calibração e no Ritmo o olhar não comanda, e contar diluiria a taxa. No teclado ele comanda, mas a medição é a do
-         * descanso no sim ou não e nas frases, como a tela Ritmo diz: escrever no meio a mudaria.
+         * Na calibração e nos Ajustes o olhar não comanda, e contar diluiria a taxa. No teclado ele comanda, mas a medição é a do
+         * descanso no sim ou não e nas frases, como a tela Ajustes diz: escrever no meio a mudaria.
          */
         val MEASURED_SCREENS = setOf(AppScreen.PHRASES, AppScreen.QUICK_PANEL, AppScreen.PAUSE)
 

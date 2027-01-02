@@ -83,7 +83,9 @@ class LayoutTest : UiHostTest() {
     /** Como a sessão manda dentro de um nível: pedaços sem nome e "Voltar" como item de BAIXO. */
     private val inside = long.map { it.copy(title = "") } + Region(Direction.DOWN, "Voltar", listOf(RegionItem("@voltar", "Voltar")))
 
-    /** Mostra cada caso em cada tamanho e escala, com o aviso já fechado ou, com [notice], aberto. */
+    private suspend fun noCredits() = emptyList<Credit>()
+
+    /** Mostra cada caso em cada tamanho e escala, com o aviso já fechado ou, com [notice], aberto; os Ajustes, em cada uma de [parts]. */
     private fun forEachCase(
         cases: Map<String, AppUiState>,
         scales: List<Float> = listOf(1f, 1.3f),
@@ -92,20 +94,27 @@ class LayoutTest : UiHostTest() {
         pin: ScreenPin? = null,
         copy: PhraseFile? = null,
         voice: VoiceSetup? = null,
+        parts: List<SettingsPart?> = listOf<SettingsPart?>(null) + SettingsPart.SECTIONS,
         check: ComposeUiTest.() -> List<String>,
     ) = runComposeUiTest {
         var phone by mutableStateOf(PORTRAIT)
         var scale by mutableStateOf(1f)
         var state by mutableStateOf(AppUiState(AppScreen.PHRASES))
         val problems = mutableListOf<String>()
-        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", pin = pin, copy = copy, voice = voice) } }
+        val place = ScreenPlace()
+        val diagnosis = DiagnosisSetup({ emptyList() }, { true }) // com ele e os créditos, a parte App e celular tem todos os botões
+        setContent { Phone(phone, scale) { ComunicadorScreen(state, {}, "0.1.7", diagnosis = diagnosis, pin = pin, copy = copy, voice = voice, credits = ::noCredits, place = place) } }
         if (!notice) onNodeWithText("Entendi").performClick()
         for (size in sizes) for (fontScale in scales) for ((name, case) in cases) {
             phone = size
             scale = fontScale
             state = case
             waitForIdle()
-            problems += check().map { "$name, $size, fonte $fontScale×: $it" }
+            for (part in if (case.screen == AppScreen.PACE) parts else listOf(null)) {
+                place.part = part
+                waitForIdle()
+                problems += check().map { "$name, ${part?.title}, $size, fonte $fontScale×: $it" }
+            }
         }
         assertTrue(problems.isEmpty(), problems.joinToString("\n", prefix = "${problems.size} problemas\n"))
     }
@@ -384,7 +393,7 @@ class LayoutTest : UiHostTest() {
             AlertNotice("Campainha sem som. Toque aqui para aumentar o volume.", true, fix) {},
             AlertNotice("Celular sem voz em português. Toque aqui para resolver.", true, fix) {},
             AlertNotice("A voz do celular não respondeu. Toque aqui para resolver.", true, fix) {},
-            AlertNotice("Celular sem voz em português. O botão está no Ritmo.", true, null) {},
+            AlertNotice("Celular sem voz em português. O botão está nos Ajustes.", true, null) {},
             AlertNotice("Voz sem som. Toque aqui para aumentar o volume.", true, fix) {},
             AlertNotice("Celular muito quente. Ele pode desligar. Deixe em lugar fresco.", true, null) {},
             AlertNotice("Carregador desconectado. Confira o cabo e a tomada.", false, null) {},
@@ -462,12 +471,12 @@ class LayoutTest : UiHostTest() {
         readingProblems()
     }
 
-    /** Ritmo e resultado da calibração podem rolar; cada texto e botão, trazido à vista, está inteiro. */
+    /** Ajustes e resultado da calibração podem rolar; cada texto e botão, trazido à vista, está inteiro. */
     @Test
     fun paceAndCalibrationResultAreWholeWhenScrolled() = forEachCase(
         mapOf(
-            "ritmo" to AppUiState(AppScreen.PACE, gaze = available),
-            "ritmo com a voz no mínimo" to AppUiState(AppScreen.PACE, gaze = available, settings = AppSettings(speechRate = 0.5f, speechPitch = 0.7f)),
+            "ajustes" to AppUiState(AppScreen.PACE, gaze = available),
+            "ajustes com a voz no mínimo" to AppUiState(AppScreen.PACE, gaze = available, settings = AppSettings(speechRate = 0.5f, speechPitch = 0.7f)),
             "calibração começando" to AppUiState(AppScreen.CALIBRATION),
             "calibração com lados fracos" to AppUiState(
                 AppScreen.CALIBRATION,
@@ -491,10 +500,24 @@ class LayoutTest : UiHostTest() {
     fun paceIsWholeWithTheAppPinnedToTheScreen() = paceIsWhole(pinned = true)
 
     private fun paceIsWhole(pinned: Boolean) = forEachCase(
-        mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),
+        mapOf("ajustes" to AppUiState(AppScreen.PACE, gaze = available)),
         scales = listOf(1f, 1.3f, 2f),
         pin = ScreenPin(pinned) {},
+        parts = listOf(SettingsPart.PHONE),
     ) { readingProblems(scrolls = true) }
+
+    /** Lado a lado só com letra normal e largura para os três; senão, um embaixo do outro, com a largura toda. */
+    @Test
+    fun theButtonsOfThePaceStackWhenTheLetterGrowsOrThePhoneIsNarrow() {
+        fun ComposeUiTest.stacked(one: String, other: String) =
+            onNodeWithText(other, substring = true).fetchSemanticsNode().positionInRoot.y > onNodeWithText(one, substring = true).fetchSemanticsNode().positionInRoot.y
+        for ((size, scale, expected) in listOf(
+            Triple(PORTRAIT, 1f, false to false), Triple(SMALL, 1f, false to true), Triple(PORTRAIT, 1.3f, true to true), Triple(LANDSCAPE, 2f, true to true),
+        )) forEachCase(mapOf("ajustes" to AppUiState(AppScreen.PACE, gaze = available)), scales = listOf(scale), sizes = listOf(size), parts = listOf(null)) {
+            val seen = stacked("Editar frases", "Calibrar o olhar de novo") to stacked("Rápido", "Calmo")
+            if (seen == expected) emptyList() else listOf("dois e três botões empilhados: $seen")
+        }
+    }
 
     /** Os textos mais compridos de `InviteKind` (`:app`): com o botão, e com o app fixado, quando o botão dá lugar à explicação. */
     private val noVoice = "Este celular não tem a voz em português. Sem ela, o comunicador só apita e mostra o texto. "
@@ -503,22 +526,23 @@ class LayoutTest : UiHostTest() {
     fun paceIsWholeWithTheVoiceMissing() = paceIsWholeWith(
         VoiceSetup(
             noVoice + "Toque em Baixar a voz e, na lista, escolha português (Brasil). Precisa de internet só para baixar.",
-            missing = true, action = "Abrir os ajustes de voz", asked = 0, bell = BellTestButton("Campainha sem som. Aumente o volume do alarme nos ajustes do celular.") {},
+            problem = LONGEST_PROBLEM, action = "Abrir os ajustes de voz", asked = 0, bell = BellTestButton("Campainha sem som. Aumente o volume do alarme nos ajustes do celular.") {},
         ) {},
     )
 
     @Test
     fun paceIsWholeWithTheVoiceMissingAndTheAppPinned() = paceIsWholeWith(
         VoiceSetup(
-            noVoice + "Toque em Abrir a loja e instale o app de voz do Google. Depois volte aqui. Solte o app antes: o botão está mais abaixo, em App na tela.",
-            missing = true, action = null, asked = 0, bell = BellTestButton("Está no volume máximo. Deixe o celular mais perto.") {},
+            noVoice + "Toque em Abrir a loja e instale o app de voz do Google. Depois volte aqui. Solte o app antes: volte aos ajustes e abra App e celular.",
+            problem = LONGEST_PROBLEM, action = null, asked = 0, bell = BellTestButton("Está no volume máximo. Deixe o celular mais perto.") {},
         ) {},
     )
 
     private fun paceIsWholeWith(voice: VoiceSetup) = forEachCase(
-        mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),
+        mapOf("ajustes" to AppUiState(AppScreen.PACE, gaze = available)),
         scales = listOf(1f, 1.3f, 2f),
         voice = voice,
+        parts = listOf(null, SettingsPart.VOICE),
     ) { readingProblems(scrolls = true) }
 
     /**
@@ -537,7 +561,7 @@ class LayoutTest : UiHostTest() {
         var scale by mutableStateOf(1f)
         setContent { Phone(phone, scale) { ComunicadorScreen(AppUiState(AppScreen.PACE, gaze = available), {}, "0.1.7", credits = { credits }) } }
         onNodeWithText("Entendi").performClick()
-        onNodeWithText("Créditos e licenças").performScrollTo().performClick()
+        openPart(SettingsPart.CREDITS)
         val problems = mutableListOf<String>()
         for ((size, fontScale) in listOf(SMALL to 1f, PORTRAIT to 1f, PORTRAIT to 1.3f, PORTRAIT to 2f, LANDSCAPE to 1f, LANDSCAPE to 1.3f)) {
             phone = size
@@ -582,7 +606,7 @@ class LayoutTest : UiHostTest() {
             }
         }
         onNodeWithText("Entendi").performClick()
-        onNodeWithText(DIAGNOSIS).performScrollTo().performClick()
+        openPart(SettingsPart.DIAGNOSIS)
         val problems = mutableListOf<String>()
         for ((size, fontScale) in listOf(SMALL to 1f, SMALL to 1.3f, SMALL to 2f, PORTRAIT to 1f, PORTRAIT to 1.3f, PORTRAIT to 2f, LANDSCAPE to 1f, LANDSCAPE to 1.3f)) {
             phone = size
@@ -598,9 +622,10 @@ class LayoutTest : UiHostTest() {
     }
 
     private fun paceIsWholeWith(copy: PhraseCopyUi) = forEachCase(
-        mapOf("ritmo" to AppUiState(AppScreen.PACE, gaze = available)),
+        mapOf("ajustes" to AppUiState(AppScreen.PACE, gaze = available)),
         scales = listOf(1f, 1.3f, 2f),
         copy = PhraseFile(copy, {}, {}, {}, {}),
+        parts = listOf(SettingsPart.COPY),
     ) { readingProblems(scrolls = true) }
 
     @Test
@@ -661,7 +686,7 @@ class LayoutTest : UiHostTest() {
     fun theCaregiverScreensAreWholeOnASmallPhone() {
         val lines = listOf(line("Ajustar a máscara", "Preciso ajustar a máscara agora."), line("Coceira", "Estou com coceira.", hidden = true), line("Cabeça", null))
         val cases = mapOf(
-            "ritmo" to AppUiState(AppScreen.PACE, gaze = available),
+            "ajustes" to AppUiState(AppScreen.PACE, gaze = available),
             "editor" to editing(PhraseEditorUi(PhraseStorage.READY, "Desconforto", canAdd = true, saved = "Ajustar a máscara", items = lines)),
             "formulário" to editing(PhraseEditorUi(PhraseStorage.READY, "Espera", form = PhraseForm("a", "Ajustar a máscara", "Preciso ajustar a máscara agora."))),
             "calibração falhou" to AppUiState(
@@ -675,12 +700,19 @@ class LayoutTest : UiHostTest() {
             mapOf("editor com avisos" to warned, "editor sem ler" to editing(PhraseEditorUi(PhraseStorage.UNREADABLE))), sizes = listOf(SMALL),
         ) { readingProblems(scrolls = true) }
         forEachCase(
-            mapOf("ritmo com tudo" to cases.getValue("ritmo")), sizes = listOf(SMALL), pin = ScreenPin(true) {}, copy = PhraseFile(PhraseCopyUi(), {}, {}, {}, {}),
+            mapOf("ajustes com tudo" to cases.getValue("ajustes")), sizes = listOf(SMALL), pin = ScreenPin(true) {}, copy = PhraseFile(PhraseCopyUi(), {}, {}, {}, {}),
             voice = VoiceSetup(
                 noVoice + "Toque em Baixar a voz e, na lista, escolha português (Brasil). Precisa de internet só para baixar.",
-                missing = true, action = "Abrir os ajustes de voz", asked = 0, bell = BellTestButton("Está no volume máximo. Deixe o celular mais perto.") {},
+                problem = LONGEST_PROBLEM, action = "Abrir os ajustes de voz", asked = 0, bell = BellTestButton("Está no volume máximo. Deixe o celular mais perto.") {},
             ) {},
         ) { readingProblems(scrolls = true) }
+        forEachCase(
+            mapOf("ajustes com a voz em aviso" to cases.getValue("ajustes")), scales = listOf(1f, 1.3f, 2f), sizes = listOf(SMALL), parts = listOf(null),
+            voice = VoiceSetup("", LONGEST_PROBLEM, null, 0) {},
+        ) {
+            onNodeWithText("Voz e campainha: $LONGEST_PROBLEM").assertExists()
+            readingProblems(scrolls = true)
+        }
     }
 
     /** "Editar", "Ocultar" e os outros crescem com a fonte: com ela grande, as setas descem. Na normal, tudo numa linha só. */
@@ -835,3 +867,6 @@ class LayoutTest : UiHostTest() {
         }
     }
 }
+
+/** O maior rótulo de `VoiceState.problem` (`:app`), no botão da seção. */
+private const val LONGEST_PROBLEM = "a voz não respondeu"

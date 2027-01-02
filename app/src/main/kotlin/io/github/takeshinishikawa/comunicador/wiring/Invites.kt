@@ -22,8 +22,8 @@ enum class InviteKind(
     ),
     UNBLOCK_CAMERA(
         InviteStep.CAMERA,
-        "O celular está bloqueando a câmera para este app. Nos ajustes, toque em Permissões, depois em Câmera e em Permitir.",
-        "Abrir os ajustes",
+        "O celular está bloqueando a câmera para este app. Nos ajustes do celular, toque em Permissões, depois em Câmera e em Permitir.",
+        "Abrir os ajustes do celular",
     ),
     DOWNLOAD_VOICE(
         InviteStep.VOICE,
@@ -63,13 +63,21 @@ enum class InviteKind(
 /** Na ordem em que se pede: a calibração fala, então a voz vem antes dela. */
 enum class InviteStep { CAMERA, VOICE, CALIBRATE }
 
-/** O que dizer, no convite e no Ritmo, a quem precisa resolver a voz; `null` = nada a resolver. */
+/** O que dizer, no convite e nos Ajustes, a quem precisa resolver a voz; `null` = nada a resolver. */
 val VoiceState.invite: InviteKind?
     get() = when (this) {
         VoiceState.CHECKING, VoiceState.READY -> null
         VoiceState.TO_DOWNLOAD -> InviteKind.DOWNLOAD_VOICE
         VoiceState.TO_INSTALL -> InviteKind.INSTALL_VOICE
         VoiceState.NOT_ANSWERING -> InviteKind.CHECK_VOICE
+    }
+
+/** O mesmo em poucas palavras, para o botão da seção nos Ajustes: só falta a voz que um motor respondeu que não tem. */
+val VoiceState.problem: String?
+    get() = when (this) {
+        VoiceState.CHECKING, VoiceState.READY -> null
+        VoiceState.TO_DOWNLOAD, VoiceState.TO_INSTALL -> "falta a voz"
+        VoiceState.NOT_ANSWERING -> "a voz não respondeu"
     }
 
 /**
@@ -99,7 +107,7 @@ fun closedAfter(kind: InviteKind, state: AppUiState, cameraBlocked: Boolean, voi
     return if (inviteFor(state, cameraBlocked, voice, now) == null) InviteStep.entries.toSet() else now
 }
 
-/** Os números do teste no aparelho, do jeito que a tela Ritmo mostra. */
+/** Os números do teste no aparelho, do jeito que a tela Ajustes mostra. */
 fun GazeMeasurement.lines(): List<String> {
     val seconds = gazeMillis / 1_000
     return listOf(
