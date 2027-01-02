@@ -3,11 +3,13 @@ package io.github.takeshinishikawa.comunicador.wiring
 import io.github.takeshinishikawa.comunicador.core.model.EventCode
 import io.github.takeshinishikawa.comunicador.core.port.Clock
 import io.github.takeshinishikawa.comunicador.core.port.SafeLog
+import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.safety.AlertKind
 import io.github.takeshinishikawa.comunicador.safety.DeviceAlert
 import io.github.takeshinishikawa.comunicador.safety.DeviceAlertRules
 import io.github.takeshinishikawa.comunicador.safety.DevicePort
 import io.github.takeshinishikawa.comunicador.safety.DeviceReading
+import io.github.takeshinishikawa.comunicador.safety.VoiceHealth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -24,7 +26,7 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 
 /**
- * Bateria, carregador, calor, campainha e voz sem som: lê o aparelho em [background] com o app à frente, mostra em [shown] e fala o que
+ * Bateria, carregador, calor, campainha sem som, voz sem som ou ausente: lê o aparelho em [background] com o app à frente, mostra em [shown] e fala o que
  * a [DeviceAlertRules] manda. Mesma thread do [AppController]. Leitura que trava só para os avisos.
  *
  * @param callOnAlarm toca o som curto no canal de alarme, ou devolve `null` se a campainha toca ou alguém fala ou é guiado
@@ -35,6 +37,7 @@ class DeviceAlerts(
     private val device: DevicePort,
     private val background: CoroutineContext,
     private val visible: StateFlow<Boolean>,
+    private val voiceState: StateFlow<VoiceState>,
     private val clock: Clock,
     private val scope: CoroutineScope,
     private val log: SafeLog,
@@ -91,7 +94,7 @@ class DeviceAlerts(
             if (raise) safely { device.raiseMutedVolumes() }
             safely { device.read() }
         }
-        rules.update(reading ?: DeviceReading(), nowMillis(), afterRaise = raise)
+        rules.update((reading ?: DeviceReading()).copy(voice = voiceState.value.health), nowMillis(), afterRaise = raise)
         publish()
         if (visible.value) talk()
     }
@@ -117,7 +120,7 @@ class DeviceAlerts(
             return
         }
         val kind = rules.toSay(nowMillis()) ?: return
-        if (kind == AlertKind.SILENT_VOICE) {
+        if (kind == AlertKind.SILENT_VOICE || kind == AlertKind.NO_VOICE) {
             voice = callOnAlarm() ?: return
             rules.said(kind, nowMillis()) // já ao começar: cortado, este som não se repete
         } else {
@@ -128,6 +131,14 @@ class DeviceAlerts(
         sayingSince = nowMillis()
     }
 
+    private val VoiceState.health: VoiceHealth?
+        get() = when (this) {
+            VoiceState.CHECKING -> null
+            VoiceState.READY -> VoiceHealth.READY
+            VoiceState.TO_DOWNLOAD, VoiceState.TO_INSTALL -> VoiceHealth.MISSING
+            VoiceState.NOT_ANSWERING -> VoiceHealth.NOT_ANSWERING
+        }
+
     private fun nowMillis() = clock.nowNanos() / 1_000_000L
 
     private companion object {
@@ -135,3 +146,14 @@ class DeviceAlerts(
         const val VOICE_LIMIT_MILLIS = 20_000L
     }
 }
+
+/**
+ * Tocar na faixa leva ao Ritmo, onde está o que fazer. Na calibração e no editor de frases não: um toque sem querer jogaria fora o que
+ * está em curso.
+ */
+fun DeviceAlert.leadsToPace(screen: AppScreen): Boolean =
+    kind == AlertKind.NO_VOICE && screen != AppScreen.CALIBRATION && screen != AppScreen.PHRASE_EDITOR
+
+/** Onde o toque não resolve, a faixa não o promete. */
+fun DeviceAlert.textOn(screen: AppScreen): String =
+    if (kind == AlertKind.NO_VOICE && !leadsToPace(screen)) text.replace("Toque aqui para resolver.", "O botão está no Ritmo.") else text

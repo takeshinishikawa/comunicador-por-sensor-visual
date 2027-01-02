@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 enum class Beep {
@@ -18,6 +19,9 @@ enum class Beep {
 
 /** Voz e sons do aparelho. Pode lançar: quem trata é o [VoiceDesk]. Cancelar uma chamada para o som dela. */
 interface VoiceOutput {
+    /** Se há voz para as frases. Muda em qualquer thread. */
+    val state: StateFlow<VoiceState>
+
     /** Fala e volta no fim; `false` = nenhuma voz falou. Uma fala por vez. */
     suspend fun say(text: String, rate: Float, pitch: Float): Boolean
 

@@ -12,7 +12,12 @@ data class DeviceReading(
     val totalSilence: Boolean? = null,
     /** O canal de mídia, o das frases, está em zero ou mudo. */
     val voiceMuted: Boolean? = null,
+    /** Não vem do [DevicePort]: quem sabe é a cadeia de voz. */
+    val voice: VoiceHealth? = null,
 )
+
+/** A voz em português do celular. */
+enum class VoiceHealth { READY, MISSING, NOT_ANSWERING }
 
 /** Pode ser lento: chame fora da thread da tela. */
 interface DevicePort {
@@ -22,13 +27,14 @@ interface DevicePort {
     fun raiseMutedVolumes()
 }
 
-/** Do mais ao menos urgente. @property text o que a faixa mostra e a voz fala; [SILENT_BELL] e [SILENT_VOICE], sem som, só mostram. */
+/** Do mais ao menos urgente. @property text o que a faixa mostra e a voz fala; [SILENT_BELL], [NO_VOICE] e [SILENT_VOICE] só mostram. */
 enum class AlertKind(val text: String) {
     OVERHEATED("Celular muito quente. Ele pode desligar. Deixe em lugar fresco."),
     BATTERY_CRITICAL("Bateria quase no fim. Ligue o carregador agora."),
     BATTERY_LOW("Bateria baixa. Ligue o carregador."),
     UNPLUGGED("Carregador desconectado. Confira o cabo e a tomada."),
     SILENT_BELL("Campainha sem som. Toque aqui para aumentar o volume."),
+    NO_VOICE("Celular sem voz em português. Toque aqui para resolver."),
     SILENT_VOICE("Voz sem som. Toque aqui para aumentar o volume."),
 }
 
@@ -54,6 +60,9 @@ data class DeviceAlert(val kind: AlertKind, val text: String, val canRaiseVolume
  * fechar. Com as duas, a faixa é uma só; fechar fecha o que ela dizia, as duas ou uma. O
  * silêncio total conta como volta para a voz: quando acaba, ela reaparece e chama. A "fala" da voz sem som é um som curto no canal de alarme, que espera
  * enquanto ele também estiver mudo; a campainha sem som não chama ninguém.
+ *
+ * Sem voz em português ([AlertKind.NO_VOICE]): o ciclo e o som da voz sem som, entre as duas e numa faixa própria, que volume nenhum conserta.
+ * Enquanto ela está à mostra, a voz sem som espera a vez, na faixa e no som.
  */
 class DeviceAlertRules {
     private class Alert(var since: Long) {
@@ -93,7 +102,7 @@ class DeviceAlertRules {
         known = DeviceReading(
             reading.batteryPercent ?: known.batteryPercent, reading.plugged ?: known.plugged, reading.overheated ?: known.overheated,
             reading.alarmMuted ?: known.alarmMuted, reading.totalSilence ?: known.totalSilence,
-            reading.voiceMuted ?: known.voiceMuted,
+            reading.voiceMuted ?: known.voiceMuted, reading.voice ?: known.voice,
         )
         val unplugged = known.plugged == false
         val battery = known.batteryPercent?.takeIf { unplugged } ?: 100
@@ -104,6 +113,7 @@ class DeviceAlertRules {
                 AlertKind.BATTERY_LOW -> battery <= LOW_PERCENT
                 AlertKind.UNPLUGGED -> unplugged && (wasPlugged || seen[kind]?.active == true) // só quando se vê sair da tomada
                 AlertKind.SILENT_BELL -> bellIsSilent()
+                AlertKind.NO_VOICE -> known.voice == VoiceHealth.MISSING || known.voice == VoiceHealth.NOT_ANSWERING
                 // No silêncio total a faixa só fala do Não Perturbe: fechá-la não pode fechar um aviso que ninguém viu.
                 AlertKind.SILENT_VOICE -> known.voiceMuted == true && known.totalSilence != true
             }
@@ -117,7 +127,7 @@ class DeviceAlertRules {
                 alert.said = false // o intervalo entre falas é o de [saidAt]
             }
             alert.active = happening
-            if (happening && alert.returned && (kind in SILENT || nowMillis - alert.since >= REPEAT_MILLIS)) {
+            if (happening && alert.returned && (kind in LASTING || nowMillis - alert.since >= REPEAT_MILLIS)) {
                 alert.begin(nowMillis)
                 alert.cuts = 0
             }
@@ -147,12 +157,13 @@ class DeviceAlertRules {
     }
 
     /**
-     * O que falta falar, ou chamar por som se é [AlertKind.SILENT_VOICE]; `null` = nada. Segue sendo o mesmo até [said];
+     * O que falta falar, ou chamar por som se é [AlertKind.NO_VOICE] ou [AlertKind.SILENT_VOICE]; `null` = nada. Segue sendo o mesmo até [said];
      * depois de [cut], ele e os menos urgentes esperam [RETRY_MILLIS].
      */
     fun toSay(nowMillis: Long): AlertKind? = current()
         .filter { (kind, it) -> kind != AlertKind.SILENT_BELL && !it.said && seen.none { (other, o) -> o.active && other <= kind && nowMillis - o.cutAt < RETRY_MILLIS } }
-        .filter { (kind, _) -> kind != AlertKind.SILENT_VOICE || !bellIsSilent() } // o som sai pelo canal de alarme
+        .filter { (kind, _) -> kind !in LASTING || !bellIsSilent() } // o som sai pelo canal de alarme
+        .let { all -> if (isOpen(AlertKind.NO_VOICE)) all - AlertKind.SILENT_VOICE else all }
         .filter { (kind, _) -> nowMillis - (saidAt[kind] ?: -REPEAT_MILLIS) >= REPEAT_MILLIS }
         .keys.minOrNull()
 
@@ -176,12 +187,12 @@ class DeviceAlertRules {
         if (++it.cuts >= MAX_CUTS) said(kind, nowMillis)
     }
 
-    /** O mais novo, por [FRESH_MILLIS]; depois o que está sem som, até corrigir ou dispensar; por fim o mais urgente. */
+    /** O mais novo, por [FRESH_MILLIS]; depois o que tira o som ou a voz, até corrigir ou dispensar; por fim o mais urgente. */
     fun shown(nowMillis: Long): DeviceAlert? {
         val alerts = current()
-        val fresh = alerts.filter { (kind, it) -> kind !in SILENT && nowMillis - it.since < FRESH_MILLIS }
+        val fresh = alerts.filter { (kind, it) -> kind !in LASTING && nowMillis - it.since < FRESH_MILLIS }
         val kind = fresh.keys.minWithOrNull(compareByDescending<AlertKind> { fresh.getValue(it).since }.thenBy { it })
-            ?: SILENT.firstOrNull { it in alerts }
+            ?: LASTING.firstOrNull { it in alerts }
             ?: alerts.keys.minOrNull()
             ?: return null
         val silent = kind in SILENT
@@ -189,10 +200,13 @@ class DeviceAlertRules {
             silent && known.totalSilence == true -> "Campainha sem som. Desligue o Não Perturbe do celular."
             silent && kind in raiseFailed -> "Ainda sem som. Desligue o Não Perturbe ou aumente ${if (kind == AlertKind.SILENT_BELL) "o alarme" else "a mídia"} nos ajustes."
             namesBoth(kind) -> "Campainha e voz sem som. Toque aqui para aumentar o volume."
+            kind == AlertKind.NO_VOICE && known.voice == VoiceHealth.NOT_ANSWERING -> "A voz do celular não respondeu. Toque aqui para resolver."
             else -> kind.text
         }
-        return DeviceAlert(kind, text, canRaiseVolume = silent && known.totalSilence != true, onTop = silent || kind in fresh)
+        return DeviceAlert(kind, text, canRaiseVolume = silent && known.totalSilence != true, onTop = kind in LASTING || kind in fresh)
     }
+
+    private fun isOpen(kind: AlertKind) = seen[kind]?.run { active && !closed } == true
 
     private fun bellIsSilent() = known.alarmMuted == true || known.totalSilence == true
 
@@ -206,6 +220,9 @@ class DeviceAlertRules {
 
     companion object {
         private val SILENT = setOf(AlertKind.SILENT_BELL, AlertKind.SILENT_VOICE)
+
+        /** Por cima até corrigir ou fechar, nesta ordem: sem eles, o que a pessoa pede não chega a ninguém. */
+        private val LASTING = listOf(AlertKind.SILENT_BELL, AlertKind.NO_VOICE, AlertKind.SILENT_VOICE)
         const val LOW_PERCENT = 20
         const val CRITICAL_PERCENT = 10
         const val REPEAT_MILLIS = 300_000L

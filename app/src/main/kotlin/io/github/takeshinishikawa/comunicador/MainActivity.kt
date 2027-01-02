@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,9 +48,17 @@ import io.github.takeshinishikawa.comunicador.ui.screens.Invite
 import io.github.takeshinishikawa.comunicador.ui.screens.PhraseFile
 import io.github.takeshinishikawa.comunicador.ui.screens.ScreenPin
 import io.github.takeshinishikawa.comunicador.ui.screens.TestMeasurement
+import io.github.takeshinishikawa.comunicador.ui.screens.VoiceSetup
+import io.github.takeshinishikawa.comunicador.wiring.GOOGLE_VOICE
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
+import io.github.takeshinishikawa.comunicador.wiring.InviteStep
+import io.github.takeshinishikawa.comunicador.wiring.VoiceState
+import io.github.takeshinishikawa.comunicador.wiring.closedAfter
+import io.github.takeshinishikawa.comunicador.wiring.invite
 import io.github.takeshinishikawa.comunicador.wiring.inviteFor
+import io.github.takeshinishikawa.comunicador.wiring.leadsToPace
 import io.github.takeshinishikawa.comunicador.wiring.lines
+import io.github.takeshinishikawa.comunicador.wiring.textOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -148,12 +158,22 @@ class MainActivity : ComponentActivity() {
         val measurement by graph.app.measurement.collectAsState()
         val restCorrection by graph.app.restCorrection.collectAsState()
         val copy by graph.app.copy.ui.collectAsState()
+        val voice by graph.app.voiceState.collectAsState()
         val preview by graph.camera.preview.collectAsState()
         // O convite é da abertura. Depois do primeiro toque ou do olhar funcionando, a faixa de estado basta.
-        var invited by rememberSaveable { mutableStateOf(false) }
+        var closed by rememberSaveable { mutableStateOf(emptySet<InviteStep>()) }
+        val closeAll = { closed = InviteStep.entries.toSet() }
         val gazeWorks = state.gaze == GazeAvailability.Available
-        LaunchedEffect(gazeWorks) { if (gazeWorks) invited = true }
-        val invite = if (invited) null else inviteFor(state, cameraBlocked)
+        LaunchedEffect(gazeWorks) { if (gazeWorks) closeAll() }
+        val invite = inviteFor(state, cameraBlocked, voice, closed)
+        // Convite não troca por um anterior: com o de calibrar à mostra, a voz que falhar fica para a faixa.
+        LaunchedEffect(invite) { if (invite == InviteKind.CALIBRATE) closed = closed + InviteStep.VOICE }
+        LaunchedEffect(voice == VoiceState.CHECKING) {
+            if (voice != VoiceState.CHECKING) return@LaunchedEffect
+            delay(VOICE_WAIT_MILLIS)
+            closed = closed + InviteStep.VOICE
+        }
+        var voiceAsked by remember { mutableIntStateOf(0) }
         val onPace = state.screen == AppScreen.PACE
         LaunchedEffect(onPace) {
             while (onPace) {
@@ -180,15 +200,25 @@ class MainActivity : ComponentActivity() {
                 ComunicadorScreen(
                     state = state,
                     onAction = { action ->
-                        if (action != UiAction.RingBell && action != UiAction.SilenceBell) invited = true
+                        if (action != UiAction.RingBell && action != UiAction.SilenceBell) closeAll()
                         act(action)
                     },
                     versionLabel = BuildConfig.VERSION_NAME,
                     position = position,
                     alert = alert?.let {
-                        AlertNotice(it.text, it.onTop, if (it.canRaiseVolume) graph.app.alerts::raiseVolume else null) { graph.app.alerts.dismiss(it.kind) }
+                        val onFix: (() -> Unit)? = when {
+                            it.canRaiseVolume -> graph.app.alerts::raiseVolume
+                            it.leadsToPace(state.screen) -> ({ voiceAsked++; act(UiAction.OpenPace) })
+                            else -> null
+                        }
+                        AlertNotice(it.textOn(state.screen), it.onTop, onFix) { graph.app.alerts.dismiss(it.kind) }
                     },
-                    invite = invite?.let { kind -> Invite(kind.message, kind.action, onAccept = { accept(kind) }, onDismiss = { invited = true }) },
+                    invite = invite?.let { kind ->
+                        Invite(
+                            kind.message, kind.action, onAccept = { accept(kind) },
+                            onDismiss = { closed = closedAfter(kind, state, cameraBlocked, voice, closed) }, kind.dismiss,
+                        )
+                    },
                     pin = remember(pinned) { ScreenPin(pinned, ::pin) },
                     copy = remember(copy) {
                         PhraseFile(
@@ -199,6 +229,7 @@ class MainActivity : ComponentActivity() {
                             onCancel = graph.app.copy::dismiss,
                         )
                     },
+                    voice = remember(voice, pinned, voiceAsked) { voiceSetup(voice, voiceAsked) },
                     measurement = remember(measurement, restCorrection) {
                         TestMeasurement(measurement.lines(), restCorrection, graph.app::setRestCorrection, testFailures(), graph.app::resetMeasurement)
                     },
@@ -206,6 +237,18 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun voiceSetup(voice: VoiceState, asked: Int): VoiceSetup {
+        val toFix = voice.invite
+        val message = toFix?.message ?: if (voice == VoiceState.READY) "Voz em português: pronta." else "Voz em português: conferindo."
+        return VoiceSetup(
+            message = if (toFix != null && pinned) "$message $LET_GO_FIRST" else message,
+            missing = toFix != null,
+            action = toFix?.action?.takeIf { !pinned },
+            asked = asked,
+            onFix = { toFix?.let(::accept) },
+        )
     }
 
     private suspend fun credits() = withContext(Dispatchers.IO) {
@@ -224,7 +267,23 @@ class MainActivity : ComponentActivity() {
     private fun accept(kind: InviteKind) = when (kind) {
         InviteKind.ALLOW_CAMERA -> cameraRequest.launch(Manifest.permission.CAMERA)
         InviteKind.UNBLOCK_CAMERA -> openAppSettings()
+        InviteKind.DOWNLOAD_VOICE, InviteKind.INSTALL_VOICE, InviteKind.CHECK_VOICE -> fixVoice(kind)
         InviteKind.CALIBRATE -> graph.app.act(UiAction.StartCalibration)
+    }
+
+    /**
+     * A tela do Android que resolve a voz e, se o aparelho não a tem, a mais próxima. Fixado na tela, o Android pode barrá-la sem dizer nada:
+     * o Ritmo explica como soltar.
+     */
+    private fun fixVoice(kind: InviteKind) {
+        pinned = isPinned()
+        if (pinned) return act(UiAction.OpenPace)
+        val best = when (kind) {
+            InviteKind.DOWNLOAD_VOICE -> Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(GOOGLE_VOICE)
+            InviteKind.INSTALL_VOICE -> Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$GOOGLE_VOICE"))
+            else -> null
+        }
+        openFirst(listOfNotNull(best, Intent(VOICE_SETTINGS), Intent(Settings.ACTION_SETTINGS)))
     }
 
     private fun choose(open: () -> Unit) {
@@ -243,11 +302,18 @@ class MainActivity : ComponentActivity() {
         if (file != null) use(file.toString()) else graph.app.copy.notChosen(isPinned())
     }
 
-    private fun openAppSettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-        } catch (e: ActivityNotFoundException) {
-            // Aparelho sem essa tela: a faixa continua dizendo o que falta, e o toque segue.
+    private fun openAppSettings() = openFirst(listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))))
+
+    /** A primeira tela que o aparelho tiver. Na mesma tarefa, sem `NEW_TASK`: o Voltar traz de volta ao app, e a vigia segue embaixo. */
+    private fun openFirst(screens: List<Intent>) {
+        for (screen in screens) {
+            try {
+                return startActivity(screen)
+            } catch (e: ActivityNotFoundException) {
+                // A próxima. Sem nenhuma, a faixa continua dizendo o que falta, e o toque segue.
+            } catch (e: SecurityException) {
+                // Existe, mas não abre para outros apps.
+            }
         }
     }
 
@@ -264,5 +330,12 @@ class MainActivity : ComponentActivity() {
         /** O sinal da falha nativa. */
         const val SIGSEGV = 11
         const val PIN_READ_MILLIS = 500L
+
+        /** Quanto o convite de calibrar espera a conferência da voz. */
+        const val VOICE_WAIT_MILLIS = 10_000L
+
+        /** Sem constante pública no Android. */
+        const val VOICE_SETTINGS = "com.android.settings.TTS_SETTINGS"
+        const val LET_GO_FIRST = "Solte o app antes: o botão está mais abaixo, em App na tela."
     }
 }

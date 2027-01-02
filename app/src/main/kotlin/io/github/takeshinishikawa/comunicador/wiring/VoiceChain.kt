@@ -13,6 +13,9 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -22,8 +25,8 @@ interface SystemVoice : SpeechEngine {
     var speechRate: Float
     var speechPitch: Float
 
-    /** Há voz utilizável. Vale para quando o motor começou: não percebe se ele morrer depois. */
-    suspend fun awaitReady(): Boolean
+    /** O que ele tem agora; `null` = não iniciou a tempo. Instalar uma voz pode só valer para um motor novo. */
+    suspend fun check(): VoiceAnswer?
 
     fun close()
 }
@@ -34,17 +37,19 @@ interface SystemVoice : SpeechEngine {
  * - **Voz que morre volta:** o serviço de voz pode ser atualizado ou parado com o app aberto, e o motor antigo nunca mais
  *   fala. Uma fala que não saiu por ele manda fazer outro, sem esperar por isso: a fala seguinte já usa o novo, se ficou
  *   pronto. Até [ATTEMPTS] tentativas, cada vez mais espaçadas; a próxima fala que falhar recomeça.
+ * - **O motor padrão do celular vem primeiro.** Outro instalado só é procurado se ele respondeu que não tem a voz, ou se falhou duas
+ *   vezes seguidas: quem já tem voz não muda de voz porque o motor dela estava sendo atualizado.
  * - **Serviço preso prende só o motor dele:** cada motor tem a sua thread ([newWorker]), e nada dele é chamado na de quem
  *   pede para falar ou parar.
  *
  * Uma fala por vez; cancelar a chamada para o som.
  *
- * @param create chamado na thread do motor; lançar = não há motor.
+ * @param create recebe o pacote do motor (`null` = o padrão) e é chamado na thread dele; lançar = não há motor.
  * @param scope precisa de `SupervisorJob`.
  * @param lane onde o estado daqui anda, uma tarefa por vez.
  */
 class VoiceChain(
-    private val create: () -> SystemVoice,
+    private val create: (engine: String?) -> SystemVoice,
     lastResort: SpeechEngine,
     private val clock: Clock,
     private val log: SafeLog,
@@ -66,10 +71,15 @@ class VoiceChain(
     private var pitch = 1f
     private val speech = SpeechOrchestrator(listOf(Current(), lastResort), clock, log)
 
-    /** Prepara a voz e, se ela não serve, procura de novo já: a pessoa pode ter acabado de instalar uma. Chame ao abrir. */
+    private val published = MutableStateFlow(VoiceState.CHECKING)
+
+    /** Quem diz que falta voz é a conferência de um motor novo, nunca uma fala que falhou. */
+    val state: StateFlow<VoiceState> = published.asStateFlow()
+
+    /** Confere a voz e, se ela não serve, procura outra já: a pessoa pode ter acabado de instalar uma. Chame ao abrir e ao voltar; não espera. */
     suspend fun refresh(): Unit = withContext(lane) {
-        val engine = current ?: return@withContext run { current = Engine() }
-        if (fresh != null || (!broken && engine.isReady())) return@withContext
+        if (current == null) current = Engine()
+        if (fresh != null) return@withContext
         renewing?.cancel()
         waitMillis = 0
         renew()
@@ -88,6 +98,7 @@ class VoiceChain(
         val spoke = speech.speakDetailed(text).spokenBy == EngineKind.SYSTEM_TTS
         broken = !spoke
         if (spoke) {
+            published.value = VoiceState.READY
             renewing?.cancel()
             waitMillis = 0
         } else if (renewing?.isActive != true && fresh == null) {
@@ -98,20 +109,56 @@ class VoiceChain(
 
     private fun renew() {
         renewing = scope.launch(lane) {
+            var unanswered = 0
             repeat(ATTEMPTS) {
                 delay(waitMillis - (clock.nowNanos() - lastTryAt) / 1_000_000L)
                 lastTryAt = clock.nowNanos()
                 waitMillis = (waitMillis * 2).coerceIn(FIRST_WAIT_MILLIS, MAX_WAIT_MILLIS)
-                val engine = Engine()
-                try {
-                    if (engine.isReady()) {
-                        fresh = engine
+                if (!broken) {
+                    // O de agora pode só ter demorado: trocá-lo à toa custaria outra espera.
+                    val serves = current?.check()?.serves
+                    if (serves == true && !broken) {
+                        published.value = VoiceState.READY
+                        waitMillis = 0
                         return@launch
                     }
-                } finally {
-                    if (fresh !== engine) engine.close()
+                    if (serves == null) unanswered++
                 }
+                val found = search(insist = unanswered > 0)
+                if (found == null) unanswered++ else unanswered = 0
+                if (found != null) published.value = found else if (unanswered >= 2) published.value = VoiceState.NOT_ANSWERING
+                if (found == VoiceState.READY) return@launch
             }
+        }
+    }
+
+    /**
+     * Um motor novo que sirva, em [fresh]: o padrão e, se ele não serve, os outros, um de cada vez. Cada um tem [READY_LIMIT_MILLIS].
+     *
+     * @param insist já houve uma tentativa sem resposta: o padrão que não inicia não segura mais os outros.
+     * @return `null` = não deu para saber.
+     */
+    private suspend fun search(insist: Boolean): VoiceState? {
+        val first = ask(null) ?: return null
+        if (first.serves == true) return VoiceState.READY
+        if (first.serves == null && !insist) return null
+        val answered = mutableSetOf<String?>()
+        if (first.serves == false) answered += first.default
+        for (name in first.others()) when (ask(name)?.serves) {
+            true -> return VoiceState.READY
+            false -> answered += name
+            null -> Unit
+        }
+        return missingVoice(first.installed, answered)
+    }
+
+    /** Fica em [fresh] o que serve; os outros são fechados, mesmo no meio de uma busca cancelada. */
+    private suspend fun ask(name: String?): VoiceAnswer? {
+        val engine = Engine(name)
+        try {
+            return engine.check().also { if (it?.serves == true) fresh = engine }
+        } finally {
+            if (fresh !== engine) engine.close()
         }
     }
 
@@ -127,19 +174,25 @@ class VoiceChain(
     }
 
     /** Um [SystemVoice] e a thread dele. As ordens chegam lá uma por vez e na ordem em que foram dadas. */
-    private inner class Engine {
+    private inner class Engine(name: String? = null) {
         private val worker = newWorker()
         private val voice: Deferred<SystemVoice?> = scope.async(worker) {
             try {
-                create()
+                create(name)
             } catch (e: Exception) {
                 null
             }
         }
 
-        suspend fun isReady(): Boolean {
-            val answer = scope.async(worker) { voice.await()?.awaitReady() == true }
-            return withTimeoutOrNull(READY_LIMIT_MILLIS) { answer.await() } == true
+        suspend fun check(): VoiceAnswer? {
+            val answer = scope.async(worker) {
+                try {
+                    voice.await()?.check()
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            return withTimeoutOrNull(READY_LIMIT_MILLIS) { answer.await() }
         }
 
         suspend fun speak(text: String, onFirstAudio: () -> Unit): SpeechResult {

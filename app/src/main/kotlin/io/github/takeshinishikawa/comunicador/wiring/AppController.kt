@@ -120,6 +120,12 @@ class AppController(
     /** O descanso torto é descontado ([RestCenteringParams])? Desligado por padrão; só para o teste no aparelho: em RAM, nunca gravado. */
     val restCorrection: StateFlow<Boolean> = correction.asStateFlow()
 
+    /** A voz em português do celular: pronta, ou o que falta. */
+    val voiceState: StateFlow<VoiceState> = voice.state
+
+    /** A voz que faltava chegou, e quem cuida ainda não a ouviu. */
+    private var voiceArrived = false
+
     private val shownPosition = MutableStateFlow<PositionUi?>(null)
 
     /** O olhar está parado porque o celular saiu do lugar, ou até conferir o centro; `null` = não está. */
@@ -139,7 +145,7 @@ class AppController(
     private val visible = MutableStateFlow(false)
 
     /** O que o aparelho precisa que alguém faça antes de o app parar. */
-    val alerts = DeviceAlerts(device, background, visible, clock, scope, log, { if (voiceIsFree()) desk.attentionOnAlarm() else null }) { text, onEnd ->
+    val alerts = DeviceAlerts(device, background, visible, voice.state, clock, scope, log, { if (voiceIsFree()) desk.attentionOnAlarm() else null }) { text, onEnd ->
         if (voiceIsFree()) desk.guide(text, attention = true) { onEnd() } else null
     }
 
@@ -196,6 +202,15 @@ class AppController(
                 feed { onBell(now) }
             }
         }
+        scope.launch {
+            var mute = false
+            voiceState.collect { now ->
+                if (now == VoiceState.CHECKING) return@collect
+                voiceArrived = mute && now == VoiceState.READY
+                mute = now.isMute
+                introduceVoice()
+            }
+        }
         scope.launch { tickForever() }
         words.start()
         draft.start()
@@ -222,6 +237,13 @@ class AppController(
         val now = session.state.settings
         val changed = now.speechRate != before.speechRate || now.speechPitch != before.speechPitch
         if (changed && voiceIsFree()) desk.sample(VOICE_SAMPLE)
+    }
+
+    /** Uma vez, com o app à frente: a voz pode ter chegado enquanto quem cuida a baixava, em outra tela. Canal ocupado: não insiste. */
+    private fun introduceVoice() {
+        if (!voiceArrived || !visible.value) return
+        voiceArrived = false
+        if (voiceIsFree()) desk.sample(VOICE_SAMPLE)
     }
 
     /**
@@ -273,6 +295,7 @@ class AppController(
             publishCalibration()
             refreshAvailability()
         }
+        introduceVoice()
     }
 
     fun onCameraPermission(granted: Boolean) = guarded {

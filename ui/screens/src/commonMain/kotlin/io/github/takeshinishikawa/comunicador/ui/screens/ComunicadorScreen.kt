@@ -58,6 +58,7 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.statusLine
  * @param alert aviso do aparelho, no lugar da faixa de estado; `null` = nenhum.
  * @param pin o app fixado na tela, no Ritmo; `null` = sem a opção.
  * @param copy a cópia das frases em arquivo, no Ritmo; `null` = sem ela.
+ * @param voice a voz do celular, no Ritmo; `null` = sem essa parte.
  * @param measurement medição de teste, no fim do Ritmo; `null` = sem ela.
  * @param credits lê os créditos e licenças, abertos pelo Ritmo; `null` = sem a opção.
  */
@@ -72,6 +73,7 @@ fun ComunicadorScreen(
     alert: AlertNotice? = null,
     pin: ScreenPin? = null,
     copy: PhraseFile? = null,
+    voice: VoiceSetup? = null,
     credits: (suspend () -> List<Credit>)? = null,
 ) {
     var noticeOpen by rememberSaveable { mutableStateOf(true) }
@@ -79,6 +81,13 @@ fun ComunicadorScreen(
     LaunchedEffect(started) { if (started) noticeOpen = false }
     var creditsOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.screen) { if (state.screen != AppScreen.PACE) creditsOpen = false }
+    val voiceAsked = voice?.asked ?: 0
+    LaunchedEffect(voiceAsked) {
+        if (voiceAsked > 0) { // tocaram na faixa da voz: nada pode cobrir a resposta
+            noticeOpen = false
+            creditsOpen = false
+        }
+    }
     val act: (UiAction) -> Unit = { action ->
         noticeOpen = false
         onAction(action)
@@ -107,7 +116,7 @@ fun ComunicadorScreen(
                 noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
                 invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, modifier)
                 creditsOpen && credits != null && state.screen == AppScreen.PACE -> CreditsContent(credits, onClose = { creditsOpen = false }, modifier)
-                else -> Content(state, position, versionLabel, pin, copy, measurement, credits?.let { { creditsOpen = true } }, formText, landscape, act, modifier)
+                else -> Content(state, position, versionLabel, pin, copy, voice, measurement, credits?.let { { creditsOpen = true } }, formText, landscape, act, modifier)
             }
         }
         if (landscape) {
@@ -179,6 +188,7 @@ private fun Content(
     versionLabel: String,
     pin: ScreenPin?,
     copy: PhraseFile?,
+    voice: VoiceSetup?,
     measurement: TestMeasurement?,
     onCredits: (() -> Unit)?,
     formText: FormText,
@@ -188,7 +198,7 @@ private fun Content(
 ) {
     when (state.screen) {
         AppScreen.CALIBRATION -> CalibrationContent(state.calibration, state.settings, onAction, modifier)
-        AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, measurement, onCredits, onAction, modifier)
+        AppScreen.PACE -> PaceContent(state.settings, versionLabel, pin, copy, voice, measurement, onCredits, onAction, modifier)
         AppScreen.PHRASE_EDITOR -> state.editor?.let { PhraseEditorContent(it, formText, onAction, modifier) }
         AppScreen.PHRASES, AppScreen.KEYBOARD, AppScreen.QUICK_PANEL, AppScreen.PAUSE -> DirectionBoard(
             slots = remember(state.screen, state.regions, state.breadcrumb, state.settings, state.bell) { slotsFor(state) },

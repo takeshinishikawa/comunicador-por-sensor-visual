@@ -91,6 +91,9 @@ class MainActivityTest {
     @BeforeTest
     fun voiceHasSound() = application.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_MUSIC, 1, 0)
 
+    @BeforeTest
+    fun enginesHaveAVoice() = FakeEngines.reset()
+
     /** O arquivo do DataStore é um por processo de teste: uma campainha deixada tocando voltaria no teste seguinte. */
     @AfterTest
     fun silence() {
@@ -566,6 +569,7 @@ class MainActivityTest {
 
     /** O arquivo das falhas de verdade: quem sai da tela não conta; três quedas à vista abrem sem a câmera, e a faixa a religa. */
     @Test
+    @Config(shadows = [FakeEngines::class]) // com voz: a faixa de quem não a tem viria antes
     fun threeFallsInFrontOpenInSafeModeAndTheStripLeavesIt() {
         AndroidDevice(application).raiseMutedVolumes() // mudo de fábrica neste Android simulado, e o aviso disso toma a faixa
         openFailureHistory(application).onScreen(false)
@@ -624,6 +628,7 @@ class MainActivityTest {
 
     /** Do volume do Android simulado até a faixa, e do toque nela de volta ao volume. */
     @Test
+    @Config(shadows = [FakeEngines::class]) // com voz: a faixa de quem não a tem viria antes
     fun aMutedAlarmIsShownAndATouchTurnsTheBellSoundOn() {
         val audio = application.getSystemService(AudioManager::class.java)
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 0, 0)
@@ -639,6 +644,7 @@ class MainActivityTest {
 
     /** As frases saem pelo canal de mídia: em zero, a pessoa fala e ninguém ouve. O toque não mexe no alarme, que tem som. */
     @Test
+    @Config(shadows = [FakeEngines::class]) // com voz: a faixa de quem não a tem viria antes
     fun aMutedVoiceIsShownAndATouchTurnsItOnWithoutTouchingTheAlarm() {
         val audio = application.getSystemService(AudioManager::class.java)
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
