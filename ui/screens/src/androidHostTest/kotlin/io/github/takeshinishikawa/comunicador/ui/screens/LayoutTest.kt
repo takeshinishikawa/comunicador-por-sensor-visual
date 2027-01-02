@@ -352,7 +352,8 @@ class LayoutTest : UiHostTest() {
         }
         // Sem rolar: o que está fora da rolagem não pode se mexer.
         fun buttons() = onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }
-        for (size in listOf(PORTRAIT, LANDSCAPE)) for (fontScale in listOf(1f, 1.3f, 2f)) for ((name, screen) in screens) {
+        for (size in listOf(PORTRAIT, LANDSCAPE, SMALL)) for (fontScale in listOf(1f, 1.3f, 2f)) for ((name, screen) in screens) {
+            if (size == SMALL && fontScale == 2f) continue // um parágrafo do convite fica mais alto que a área que rola
             phone = size
             scale = fontScale
             state = screen
@@ -538,7 +539,7 @@ class LayoutTest : UiHostTest() {
         onNodeWithText("Entendi").performClick()
         onNodeWithText("Créditos e licenças").performScrollTo().performClick()
         val problems = mutableListOf<String>()
-        for ((size, fontScale) in listOf(PORTRAIT to 1f, PORTRAIT to 1.3f, PORTRAIT to 2f, LANDSCAPE to 1f, LANDSCAPE to 1.3f)) {
+        for ((size, fontScale) in listOf(SMALL to 1f, PORTRAIT to 1f, PORTRAIT to 1.3f, PORTRAIT to 2f, LANDSCAPE to 1f, LANDSCAPE to 1.3f)) {
             phone = size
             scale = fontScale
             waitForIdle()
@@ -613,7 +614,69 @@ class LayoutTest : UiHostTest() {
         scales = listOf(1f, 1.3f, 2f),
     ) { readingProblems(scrolls = true) }
 
-    /** Quem tocou lá embaixo vê o aviso inteiro sem rolar, e a lista não sai de baixo do dedo. */
+    /** Num celular de 320 dp, sem cortar. Na fonte 2×, só o que não tem parágrafo mais alto que a área que rola. */
+    @Test
+    fun theCaregiverScreensAreWholeOnASmallPhone() {
+        val lines = listOf(line("Ajustar a máscara", "Preciso ajustar a máscara agora."), line("Coceira", "Estou com coceira.", hidden = true), line("Cabeça", null))
+        val cases = mapOf(
+            "ritmo" to AppUiState(AppScreen.PACE, gaze = available),
+            "editor" to editing(PhraseEditorUi(PhraseStorage.READY, "Desconforto", canAdd = true, saved = "Ajustar a máscara", items = lines)),
+            "formulário" to editing(PhraseEditorUi(PhraseStorage.READY, "Espera", form = PhraseForm("a", "Ajustar a máscara", "Preciso ajustar a máscara agora."))),
+            "calibração falhou" to AppUiState(
+                AppScreen.CALIBRATION,
+                calibration = CalibrationUi(null, "Não consegui ver seus olhos. Ajuste a luz e a posição do celular.", failed = true, weakSides = setOf(Direction.LEFT, Direction.RIGHT)),
+            ),
+        )
+        forEachCase(cases, scales = listOf(1f, 1.3f, 2f), sizes = listOf(SMALL)) { readingProblems(scrolls = true) }
+        val warned = editing(PhraseEditorUi(PhraseStorage.UNSAVED, "Desconforto", canAdd = true, moved = everyone, items = lines))
+        forEachCase(
+            mapOf("editor com avisos" to warned, "editor sem ler" to editing(PhraseEditorUi(PhraseStorage.UNREADABLE))), sizes = listOf(SMALL),
+        ) { readingProblems(scrolls = true) }
+        forEachCase(
+            mapOf("ritmo com tudo" to cases.getValue("ritmo")), sizes = listOf(SMALL), pin = ScreenPin(true) {}, copy = PhraseFile(PhraseCopyUi(), {}, {}, {}, {}),
+            voice = VoiceSetup(
+                noVoice + "Toque em Baixar a voz e, na lista, escolha português (Brasil). Precisa de internet só para baixar.",
+                missing = true, action = "Abrir os ajustes de voz", asked = 0, bell = BellTestButton("Está no volume máximo. Deixe o celular mais perto.") {},
+            ) {},
+        ) { readingProblems(scrolls = true) }
+    }
+
+    /** "Editar", "Ocultar" e os outros crescem com a fonte: com ela grande, as setas descem. Na normal, tudo numa linha só. */
+    @Test
+    fun theWordsOfEachPhraseGrowWithTheFont() = runComposeUiTest {
+        val list = PhraseEditorUi(
+            PhraseStorage.READY, "Desconforto", canAdd = true,
+            items = listOf(line("Frio", "Estou com frio."), line("Coceira", "Estou com coceira.", hidden = true), line("Cabeça", null)),
+        )
+        var phone by mutableStateOf(PORTRAIT)
+        var scale by mutableStateOf(1f)
+        setContent { Phone(phone, scale) { ComunicadorScreen(editing(list), {}, "0.1.7") } }
+        onNodeWithText("Entendi").performClick()
+        val problems = mutableListOf<String>()
+        val words = listOf("Abrir", "Editar", "Mostrar", "Ocultar")
+        fun letters() = words.associateWith { word ->
+            onAllNodes(hasText(word), useUnmergedTree = true).fetchSemanticsNodes().minOf { it.letterDp(scale) }
+        }
+        fun top(button: String) = onNodeWithContentDescription(button).fetchSemanticsNode().positionInRoot.y
+        for (size in listOf(PORTRAIT, SMALL)) {
+            phone = size
+            scale = 1f
+            waitForIdle()
+            val normal = letters()
+            if (top("Subir Frio") != top("Editar Frio")) problems += "$size: as setas desceram na fonte normal"
+            for (large in listOf(1.3f, 2f)) {
+                scale = large
+                waitForIdle()
+                letters().forEach { (word, dp) ->
+                    if (dp < 1.3f * normal.getValue(word) - 0.01f) problems += "$size, fonte $large×: $word foi de ${normal[word]} para $dp dp"
+                }
+                if (top("Subir Frio") <= top("Editar Frio")) problems += "$size, fonte $large×: as setas não desceram"
+            }
+        }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n"))
+    }
+
+    /** Quem tocou lá embaixo vê o aviso inteiro sem rolar, em letra que cresce com a fonte, e a lista não sai de baixo do dedo. */
     @Test
     fun theWarningsOfTheEditorAreAlwaysInViewAndDoNotPushTheList() = runComposeUiTest {
         val list = PhraseEditorUi(PhraseStorage.READY, "Desconforto", canAdd = true, items = List(6) { line("Frase $it", "Fala $it") })
@@ -623,7 +686,7 @@ class LayoutTest : UiHostTest() {
         setContent { Phone(phone, scale) { ComunicadorScreen(editing(ui), {}, "0.1.7") } }
         onNodeWithText("Entendi").performClick()
         val problems = mutableListOf<String>()
-        for (size in listOf(PORTRAIT, LANDSCAPE)) for (fontScale in listOf(1f, 1.3f, 2f)) {
+        for (size in listOf(PORTRAIT, SMALL, LANDSCAPE)) for (fontScale in listOf(1f, 1.3f, 2f)) {
             phone = size
             scale = fontScale
             ui = list
@@ -637,6 +700,12 @@ class LayoutTest : UiHostTest() {
                 val fixed = hasText(warning, substring = true) and !hasScrollAction() and !hasAnyAncestor(hasScrollAction())
                 val node = onAllNodes(fixed).fetchSemanticsNodes().singleOrNull()
                 if (node == null || node.boundsInRoot.height < node.size.height - 1) problems += "$size, fonte $fontScale×: \"$warning\" em ${node?.boundsInRoot}"
+                if (node == null) continue
+                val letter = node.letterDp(fontScale)
+                val least = if (fontScale == 2f) 1.3f * 16 else 16f
+                if (size == PORTRAIT && letter < least) problems += "$size, fonte $fontScale×: \"$warning\" em $letter dp"
+                val height = with(density) { node.parent!!.size.height.toDp() } // sem a margem de 4 dp; deitado, um quarto são 66 dp, e antes eram 64
+                if (size == LANDSCAPE && height > 59.dp) problems += "$size, fonte $fontScale×: \"$warning\" com $height de altura"
             }
         }
         assertTrue(problems.isEmpty(), problems.joinToString("\n"))
