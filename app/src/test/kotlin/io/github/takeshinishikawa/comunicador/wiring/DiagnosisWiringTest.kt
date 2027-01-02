@@ -22,6 +22,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.AppScreen
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.lang.reflect.Modifier
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -93,7 +94,8 @@ class DiagnosisWiringTest {
     /** Do rosto, só distância e ângulo; nada do olhar, da pálpebra nem do que a pessoa diz. Campo novo aqui é decisão do dono. */
     @Test
     fun onlyTheAllowedFieldsExistAndNoneIsText() {
-        val fields = Diagnosis::class.java.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+        fun fieldsOf(type: Class<*>) = type.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
+        val fields = fieldsOf(Diagnosis::class.java)
         assertEquals(
             listOf(
                 "afterFailure", "batteryPercent", "calibration", "cameraStops", "directions", "distanceCm", "dwellMillis", "faceReadMillis95",
@@ -104,7 +106,7 @@ class DiagnosisWiringTest {
         )
         val numbers = setOf(java.lang.Integer::class.java, java.lang.Float::class.java, java.lang.Boolean::class.java)
         for (field in fields) assertTrue(field.type.isPrimitive || field.type.isEnum || field.type in numbers, "${field.name}: ${field.type}")
-        assertEquals(listOf("android", "model", "version"), AboutPhone::class.java.declaredFields.map { it.name }.sorted())
+        assertEquals(listOf("android", "model", "version"), fieldsOf(AboutPhone::class.java).map { it.name }.sorted())
     }
 
     @Test

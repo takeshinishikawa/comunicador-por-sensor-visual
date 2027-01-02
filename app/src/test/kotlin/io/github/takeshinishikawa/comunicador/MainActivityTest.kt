@@ -201,8 +201,9 @@ class MainActivityTest {
                 app.act(UiAction.UpdateSettings(settings.copy(bellCapMinutes = 1)))
                 onNodeWithContentDescription("Tocar a campainha").performClick()
                 passUntil("campainha tocando") { state.bell.isActive }
-                repeat(140) { if (state.bell.isActive) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500)) }
-                assertEquals(false, state.bell.isActive)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(70))
+                app.act(UiAction.RingBell) // ela espera em tempo real: o pedido a acorda, e o relógio simulado já passou do teto
+                passUntil("campainha parada pelo teto") { !state.bell.isActive }
                 onNodeWithText("Ritmo").performClick()
                 onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
                 val line = "Campainha que parou sem ninguém silenciar: 1"
