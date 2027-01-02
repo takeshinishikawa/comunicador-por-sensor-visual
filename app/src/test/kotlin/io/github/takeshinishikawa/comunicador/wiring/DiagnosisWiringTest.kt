@@ -263,6 +263,29 @@ class DiagnosisWiringTest {
         assertEquals(listOf<Any?>(2, 1, 1, null), now.run { listOf(cameraStops, faceReadStops, otherFailures, lux) })
     }
 
+    /** O erro some antes de a câmera voltar, ou fica velho até ela religar: a parada é a mesma. */
+    @Test
+    fun aStopEndsOnlyWithANewFrame() = appTest {
+        open()
+        show()
+        camera.muted = true
+        camera.isFailing = true
+        pass(800)
+        camera.isFailing = false
+        pass(6_000)
+        assertEquals(1, now.cameraStops)
+        camera.muted = false
+        pass(1_500)
+        camera.isFailing = true
+        pass(1_500)
+        app.onVisible(false)
+        pass(5_000)
+        app.onVisible(true)
+        camera.isFailing = false
+        pass(3_000)
+        assertEquals(2, now.cameraStops)
+    }
+
     @Test
     fun theLiveReadingsAreTheOnesOfNow() = appTest(settings = FakeSettingsRepository(AppSettings(dwellMillis = 1_500))) {
         open()

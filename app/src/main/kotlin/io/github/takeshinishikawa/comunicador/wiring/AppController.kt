@@ -447,6 +447,7 @@ class AppController(
     }
 
     private fun onFrame(features: FaceFeatures) {
+        stops.onFrame(tracking.status())
         val now = clock.nowNanos()
         if (now < ignoreFramesUntil) return
         updateGuard()

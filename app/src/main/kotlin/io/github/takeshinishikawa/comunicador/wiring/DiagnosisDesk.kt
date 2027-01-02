@@ -106,7 +106,7 @@ class BellTally {
 
 /**
  * Quantas vezes a câmera e a leitura do rosto pararam. Conta pelo que se vê, e não pelos eventos: a câmera que outro app tomou, ou que se
- * calou, não deixa evento, e cada nova tentativa da mesma falha deixa um.
+ * calou, não deixa evento, e cada nova tentativa da mesma falha deixa um. A parada só acaba com quadro novo: o erro some antes de a câmera voltar.
  */
 class StopTally(private val log: CountingLog) {
     var camera = 0
@@ -117,13 +117,18 @@ class StopTally(private val log: CountingLog) {
     private var landmarkerErrors = 0
 
     fun onStatus(now: Tracking) {
-        val stops = now == Tracking.CAMERA_ERROR || now == Tracking.NO_FRAMES
-        if (!stops && !stopped) return
-        val errors = log.count(EventCode.LANDMARKER_ERROR)
-        if (stops && !stopped) if (errors > landmarkerErrors) faceRead++ else camera++
-        stopped = stops
-        landmarkerErrors = errors
+        if (stopped || !now.stops) return
+        stopped = true
+        if (log.count(EventCode.LANDMARKER_ERROR) > landmarkerErrors) faceRead++ else camera++
     }
+
+    fun onFrame(now: Tracking) {
+        if (!stopped || now.stops) return
+        stopped = false
+        landmarkerErrors = log.count(EventCode.LANDMARKER_ERROR)
+    }
+
+    private val Tracking.stops get() = this == Tracking.CAMERA_ERROR || this == Tracking.NO_FRAMES
 }
 
 /** Repassa a [inner] e conta quantas vezes veio cada código. Os números que vêm junto não ficam. De qualquer thread. */
