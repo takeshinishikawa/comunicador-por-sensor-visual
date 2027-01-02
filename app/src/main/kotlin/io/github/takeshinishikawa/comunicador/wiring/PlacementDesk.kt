@@ -32,15 +32,14 @@ interface LightPort {
  * acabou de falhar) e uma tela a está mostrando: quem coleta [shown] é quem a mostra. Fora disso nada é calculado e o sensor de luz fica
  * desligado. Não grava, não fala e não impede nada.
  */
-class PlacementDesk(private val light: LightPort, private val scope: CoroutineScope, private val log: SafeLog) {
+class PlacementDesk(light: LightPort, scope: CoroutineScope, log: SafeLog) {
     private val guide = PhonePlacement()
     private val state = MutableStateFlow<PositionUi?>(null)
     val shown: StateFlow<PositionUi?> = state.asStateFlow()
 
     private var on = false
     private var afterFailure = false
-    private var lux = Float.NaN
-    private var lightJob: Job? = null
+    private val light = LightWatch(light, scope, log)
 
     /** @param serves o app precisa dela agora. @param failed é a tela da calibração que falhou, e não o convite. */
     fun update(serves: Boolean, failed: Boolean, nowNanos: Long) {
@@ -48,9 +47,7 @@ class PlacementDesk(private val light: LightPort, private val scope: CoroutineSc
         if (wanted != on) {
             on = wanted
             guide.reset()
-            lightJob?.cancel()
-            lux = Float.NaN
-            lightJob = if (wanted) scope.launch { watchLight() } else null
+            light.turn(wanted)
         }
         afterFailure = failed
         guide.onTick(nowNanos)
@@ -59,19 +56,8 @@ class PlacementDesk(private val light: LightPort, private val scope: CoroutineSc
 
     fun onFrame(features: FaceFeatures, nowNanos: Long) {
         if (!on) return
-        guide.onFrame(features, lux, nowNanos)
+        guide.onFrame(features, light.lux, nowNanos)
         publish()
-    }
-
-    /** Sensor que falha ou se cala não leva nada junto: volta a ser "não se sabe". */
-    private suspend fun watchLight() {
-        try {
-            light.lux.collect { lux = it }
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            log.event(EventCode.APP_ERROR)
-        }
-        lux = Float.NaN
     }
 
     private fun publish() {
@@ -92,6 +78,31 @@ class PlacementDesk(private val light: LightPort, private val scope: CoroutineSc
         val MOLD = PhonePlacement.MOLD.mark
         const val GOOD_TO_START = "Posição boa. Toque em Calibrar."
         const val GOOD_AFTER_FAILURE = "Posição boa. Pode tentar de novo."
+    }
+}
+
+/** O sensor de luz, ligado só entre [turn] `true` e `false`. */
+internal class LightWatch(private val light: LightPort, private val scope: CoroutineScope, private val log: SafeLog) {
+    /** `NaN` = não se sabe. */
+    var lux = Float.NaN
+        private set
+    private var job: Job? = null
+
+    fun turn(on: Boolean) {
+        job?.cancel()
+        lux = Float.NaN
+        job = if (on) scope.launch { watch() } else null
+    }
+
+    /** Sensor que falha ou se cala não leva nada junto: volta a ser "não se sabe". */
+    private suspend fun watch() {
+        try {
+            light.lux.collect { lux = it }
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            log.event(EventCode.APP_ERROR)
+        }
+        lux = Float.NaN
     }
 }
 

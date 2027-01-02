@@ -23,6 +23,7 @@ import io.github.takeshinishikawa.comunicador.safety.AndroidDevice
 import io.github.takeshinishikawa.comunicador.safety.androidBell
 import io.github.takeshinishikawa.comunicador.safety.openFailureHistory
 import io.github.takeshinishikawa.comunicador.wiring.AppController
+import io.github.takeshinishikawa.comunicador.wiring.CountingLog
 import io.github.takeshinishikawa.comunicador.wiring.VisibleScreens
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +41,7 @@ import java.time.LocalDate
  * o que o [AppController] pede: uma thread só, e nada roda dentro da chamada que o agendou.
  */
 class AppGraph(context: Context) {
-    private val log = LogcatLog
+    private val log = CountingLog(LogcatLog)
 
     private val failures = openFailureHistory(context)
 

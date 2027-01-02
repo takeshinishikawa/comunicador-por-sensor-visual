@@ -122,7 +122,7 @@ private fun levels(lid: LidLevels?): String =
 private fun percent(share: Float?): String = share?.let { "${(it * 100).roundToInt()}%" } ?: "–"
 
 /** Com vírgula e 1 ou 2 casas ([scale] 10 ou 100), igual em qualquer idioma do celular. */
-private fun decimal(value: Float?, scale: Int): String {
+internal fun decimal(value: Float?, scale: Int): String {
     if (value == null) return "–"
     val n = (value * scale).roundToInt()
     return "${n / scale},${(n % scale).toString().padStart(if (scale == 100) 2 else 1, '0')}"
