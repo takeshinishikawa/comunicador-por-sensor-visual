@@ -27,7 +27,7 @@ plant_base() { # o que tem de passar
   plant "$ENGINE" $'import androidx.camera.core.ImageProxy\n/** Um quadro.\n * class Publica */\n@OptIn(X::class) internal class Engine(\n    val a: Int,\n) {\n    fun submit(image: ImageProxy) {\n        val s = "}"\n        val c = \'}\'\n    }\n}\nprivate fun ImageProxy.width() = 1\ninternal enum class E { A }'
   plant vision/src/androidMain/kotlin/com/google/android/datatransport/T.kt $'// chamado por com.google.mediapipe.x\n/* ImageProxy */\nclass Publica'
   plant vision/src/androidHostTest/kotlin/T.kt $'import com.google.mediapipe.x\nclass T'
-  plant vision/src/commonMain/kotlin/Pub.kt 'class CameraFeatureSource'
+  plant vision/src/commonMain/kotlin/Pub.kt $'import android.media.ImageReader\nclass CameraFeatureSource'
 }
 
 plant_base; BASE="$(mktemp -d)"; trap 'rm -rf "$TMP" "$BASE"' EXIT
@@ -57,6 +57,7 @@ A=app/src/main/kotlin/A.kt
 rejects "$LOG" $A 'import android.util.Log as L'
 rejects "$LOG" $A 'Log.d("x", frase)'
 rejects "$LOG" $A 'frases.forEach(Log::d)'
+rejects "$LOG" $A '    Log'
 rejects "$LOG" $A 'android.util.Log.wtf("x", frase)'
 rejects "$LOG" $A 'print(frase)'
 rejects "$LOG" $A '    println(frase)'
@@ -94,6 +95,8 @@ for d in 'class P' 'public class P' 'data class P(val a: MPImage)' 'interface P'
   rejects "$API" "$ENGINE" "$d" "$MP"
 done
 rejects "$API" "$ENGINE" 'fun p(a: ImageProxy) = 1' 'import androidx.camera.core.*'
+rejects "$API" "$ENGINE" 'var onFrame: ((Bitmap) -> Unit)? = null' 'import android.graphics.Bitmap'
+rejects "$API" "$ENGINE" 'fun p(a: Image) = 1' 'import android.media.Image'
 rejects "$API" "$ENGINE" 'class P' "$MP"$'\ninternal class A {\n    val s = "{"\n}\n'
 rejects "$API" vision/src/jvmMain/kotlin/A.kt 'class P' "$MP"
 rejects "$API" vision/src/androidMain/java/A.java 'public final class P {}' "$MP;"
