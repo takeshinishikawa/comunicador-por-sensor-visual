@@ -19,48 +19,64 @@ novo = '<string name="pref_log_level">2</string><string name="pref_log_level_key
 sh("am force-stop " + TBP)
 open("p.xml", "w").write(x.replace("</map>", novo + "</map>") if "</map>" in x else "<map>" + novo + "</map>")
 adb("push", "p.xml", "/data/local/tmp/p.xml"); sh("cat /data/local/tmp/p.xml > " + f); sh("setprop log.tag.talkback VERBOSE")
-CRU = [3]
-def ouve(nome, acao, seg=5):
-    sh("logcat -G 8M"); sh("logcat -c"); acao(); juntos = []; fim = time.time() + seg
+def liga2():
+    liga(); time.sleep(10); sh("input tap 540 1000"); time.sleep(5)
+FR = re.compile(r'(\d\d:\d\d\.\d+).*Speaking fragment text[= ]"(.*?)"(?:,| with)')
+def seg(t): m, s_ = t.split(":"); return int(m) * 60 + float(s_)
+def ouve(nome, acao, dur=6):
+    sh("logcat -c"); acao(); pares = []; fim = time.time() + dur
     while time.time() < fim:
         u = set(re.findall(r"usage=USAGE_(\w+)", "\n".join(l for l in sh("dumpsys audio").splitlines() if "AudioPlaybackConfiguration" in l and "state:started" in l)))
-        juntos.append("+".join(sorted(u)) or "-")
-    pt = sh("pidof " + TBP).split(); o = sh("logcat -d").splitlines()
-    l = [x for x in o if pt and len(x.split()) > 2 and x.split()[2] in pt]
-    fala = [re.sub(r"^\S+ (\S+) +\d+ +\d+ ", r"\1 ", x)[:260] for x in l if re.search(r"(?i)speak|outputting|text=|utteranc|announce", x)]
-    print("\n@@ %s | sons: %s" % (nome, " > ".join(k for i, k in enumerate(juntos) if i == 0 or k != juntos[i - 1])))
-    print("   motor:", [x.split()[1] for x in o if "Synthesis request" in x], "| linhas do TalkBack:", len(l))
-    if CRU[0] > 0: CRU[0] -= 1; print("\n".join("   CRU " + x[:260] for x in l[:60]))
-    for x in fala[:25]: print("   ", x)
+        pares.append("+".join(sorted(x[:9] for x in u)) or "-")
+    o = sh("logcat -d").splitlines(); tb = []
+    for l in o:
+        m = FR.search(l)
+        if m:
+            sub = re.search(r"subtype:(\w+)", l); tb.append((seg(m.group(1)), m.group(2), sub.group(1) if sub else ""))
+    mot = [seg(x.split()[1][3:]) for x in o if "Synthesis request" in x]
+    app = [t for t in mot if not any(-0.1 <= t - b[0] < 0.35 for b in tb)]
+    print("\n@@ %s | sons: %s" % (nome, " > ".join(k for i, k in enumerate(pares) if i == 0 or k != pares[i - 1])))
+    tudo = [(t, "TALKBACK", x + "  (" + e + ")") for t, x, e in tb] + [(t, "VOZ DO APP", "") for t in app]
+    z = min([t for t, _, _ in tudo] or [0])
+    for t, q, x in sorted(tudo): print("   %5.1f s  %s  %s" % (t - z, q, x))
+    if CRU[0]: CRU[0] -= 1; print("\n".join("   CRU " + l[:200] for l in o if "FailoverText" in l or "Synthesis" in l)[:1500])
+CRU = [1]
 def toque(p): return lambda: sh("input tap %d %d" % p)
 def duplo(p): return lambda: sh("input tap %d %d; input tap %d %d" % (p + p))
-def onde(rx, t): 
+def onde(rx, t):
     a = acha(rx, t, 0); return a[1] if a else None
+def frases_():
+    for _ in range(7):
+        t = tela()
+        if acha("^Pausa$", t, 0): return t
+        b = acha("^Voltar às frases$", t, 0) or acha("^Voltar$", t, 0) or acha("^Silenciar$", t, 0)
+        if b: sh("input tap %d %d" % b[1]); time.sleep(1.2)
+    return tela()
+def rola(rx):
+    for _ in range(12):
+        t = tela()
+        a = acha(rx, t, 0)
+        if a and a[1][1] < 1900: return a[1]
+        sh("input swipe 540 1500 540 1000 300"); time.sleep(0.8)
 abre_limpo(); time.sleep(6); entra(); entra(); time.sleep(1)
-frases = tela(); print("FRASES", frases)
-toca("^Ritmo$"); time.sleep(1.5); ritmo_ = tela(); print("RITMO", ritmo_)
-toca("^Editar frases$"); time.sleep(1.5); ed = tela(); print("EDITOR", ed)
-abrir = acha("^Abrir ", ed, 0); sh("input tap %d %d" % abrir[1]); time.sleep(1.5); grupo = tela(); print("GRUPO", grupo)
-ne = acha("^Editar ", grupo, 0); sh("input tap %d %d" % ne[1]); time.sleep(2); form = tela(); print("FORM", form)
-ouve_form = acha("^O que aparece na tela$", form, 0); campos = [t for t in form]
-liga(); ouve("formulário: toque no primeiro campo", toque(campos[[s for s, _ in campos].index("O que aparece na tela")][1]))
-c = [p for s, p in form if s == "O que aparece na tela"]; v = [p for s, p in form if s == "O que a voz fala"]
-for p in c[-1:] + v[-1:]: ouve("formulário: campo em %s" % (p,), toque(p), 6)
-desliga(); sh("input keyevent BACK"); time.sleep(1)
-for _ in range(6):
-    t = tela()
-    if acha("^Pausa$", t, 0): break
-    b = acha("^Voltar às frases$", t, 0) or acha("^Voltar$", t, 0)
-    if b: sh("input tap %d %d" % b[1]); time.sleep(1.2)
-frases = tela(); print("FRASES2", [s for s, _ in frases]); liga()
-alvo = acha("^(Sim|Água|Dor|Não)$", frases, 0) or frases[6]; print("ALVO", alvo)
-ouve("frases: foco em " + alvo[0], toque(alvo[1])); ouve("frases: duplo toque em " + alvo[0], duplo(alvo[1]), 6)
-b = onde("^Campainha$|Tocar a campainha", frases); ouve("campainha: foco", toque(b), 4); ouve("campainha: tocar", duplo(b), 9); ouve("campainha: silenciar", duplo(b), 4)
-r = onde("^Ritmo$", frases); ouve("ritmo: foco", toque(r), 3); ouve("ritmo: abrir", duplo(r), 10)
-desliga(); sh("input swipe 500 1500 500 500 300"); time.sleep(1)
-for _ in range(8):
-    t = tela()
-    if acha("^Voz mais rápida$", t, 0): break
-    sh("input swipe 500 1400 500 800 300"); time.sleep(0.8)
-m = onde("^Voz mais rápida$", t); print("MAIS", m); liga()
-if m: ouve("voz mais rápida: foco", toque(m), 3); ouve("voz mais rápida: tocar", duplo(m), 7)
+f0 = frases_(); alvo = onde("^Sim$", f0); camp = onde("^Campainha$", f0); rit = onde("^Ritmo$", f0); print("PONTOS", alvo, camp, rit)
+def s1():
+    liga2(); ouve("frases: foco em Sim", toque(alvo)); ouve("frases: escolher Sim", duplo(alvo), 7)
+    ouve("campainha: foco", toque(camp)); ouve("campainha: tocar", duplo(camp), 12); ouve("campainha: silenciar", duplo(camp), 6)
+    ouve("Ritmo: foco", toque(rit)); ouve("Ritmo: abrir", duplo(rit), 12)
+def s2():
+    frases_(); toca("^Ritmo$"); m = rola("^Voz mais rápida$"); print("MAIS", m); liga2(); ouve("voz mais rápida: foco", toque(m)); ouve("voz mais rápida: tocar", duplo(m), 7)
+def s3():
+    frases_(); toca("^Ritmo$"); m = rola("^Médio: 1,5 s$"); liga2(); ouve("médio: foco", toque(m)); ouve("médio: tocar", duplo(m), 7)
+def s4():
+    frases_(); toca("^Ritmo$"); toca("^Editar frases$"); toca("^Abrir Sentimentos$"); time.sleep(1); g = tela(); ne = onde("^Editar Te amo$", g); oc = onde("^Ocultar Te amo$", g); liga2()
+    ouve("editor: ocultar, foco", toque(oc)); ouve("editor: ocultar, tocar", duplo(oc), 7); ouve("editor: mostrar, tocar", duplo(oc), 7)
+    ouve("editor: editar, foco", toque(ne)); ouve("editor: abrir o formulário", duplo(ne), 9)
+def s5():
+    frases_(); toca("^Ritmo$"); toca("^Editar frases$"); toca("^Abrir Sentimentos$"); time.sleep(1); toca("^Editar Te amo$"); time.sleep(2); t = tela()
+    c = [p for s_, p in t if s_ == "O que aparece na tela"][-1]; v = [p for s_, p in t if s_ == "O que a voz fala"][-1]; liga2()
+    ouve("campo da voz: foco", toque(v), 8); ouve("campo da tela: foco", toque(c), 8)
+for f in (s1, s2, s3, s4, s5):
+    try: f()
+    except Exception: print("ERRO", f.__name__, traceback.format_exc()[-500:])
+    sh("input keyevent BACK") if f is s5 else None; desliga()
