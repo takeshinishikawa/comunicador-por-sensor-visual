@@ -94,6 +94,7 @@ class AppGraph(context: Context) {
         failures = failures,
         copyFiles = AndroidCopyFiles(context.contentResolver),
         today = { LocalDate.now().toString() },
+        light = AndroidLight(context),
     )
 
     init {

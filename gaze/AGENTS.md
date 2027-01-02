@@ -26,6 +26,7 @@ se vê num arquivo só.
 | `Homography`, `LookTrial` → `LookResult` | teste do olhar (só Lab): 3 modelos (hoje, recentrar, homografia) sobre as mesmas amostras; só agregados |
 | `PhoneGuide` (`GuideTarget`, `PhonePose` → `PhoneCue`) | guia quem leva o celular até uma posição: contorno, molde, erro, encaixou, girou e para onde o **celular** anda (rosto à direita do molde = celular para a direita). Só a conta; tempo, fala, bipe e tela são de quem usa. Folgas em `GuideLimits` |
 | `FaceOval` | molde e contorno do guia na tela **espelhada**: celular para a direita = molde à esquerda; perto = maior |
+| `PhonePlacement` → `Placement` | como o celular está posto **antes** de haver calibração (distância, lugar, ângulo por `PhoneAdvice`, luz que vem de fora): uma orientação por vez, com folga; só orienta. Limites provisórios, sem régua |
 | `EightWay`, `EightWayTrial` | 8 direções além da borda, só do Lab; canto = soma dos lados, `ClosedEyes` diz se o alvo seria lido fechado |
 | `LookCriteria` | vereditos do teste do olhar; valores escritos antes do teste, **não mudam depois do resultado** |
 | `GuidedOrientationProtocol` (retrato × paisagem), `LookTestProtocol` (olhar) | roteiros por voz: máquinas de estado sem tela nem áudio; quem usa implementa `GuidedOutput`/`LookTestOutput`. As falas do olhar estão em `LookPrompt`; `LookTestProtocol.guide`, `inPlace` e `phoneArrow` são o que a tela desenha e o Lab grava. `LookTestProtocol.collector` é público **só para leitura** do `:tools:replay` (contar quadros recusados por motivo): ninguém de fora lhe entrega quadros |

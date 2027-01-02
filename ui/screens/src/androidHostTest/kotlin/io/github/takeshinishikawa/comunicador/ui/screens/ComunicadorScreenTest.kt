@@ -51,6 +51,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.SelectionProgress
 import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.unavailableText
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -538,6 +539,55 @@ class ComunicadorScreenTest : UiHostTest() {
         onNodeWithText("Botão b").performClick()
         mainClock.advanceTimeBy(100)
         assertEquals(listOf("b"), pressed)
+    }
+
+    /** A linha ao vivo muda o tempo todo: "Calibrar" não pode ficar surdo por causa dela. */
+    @Test
+    fun calibratingIsAcceptedWhileTheLivePlacementChanges() = runComposeUiTest {
+        var pressed = 0
+        val placement = MutableStateFlow<PositionUi?>(null)
+        val invite = Invite("Falta calibrar.", "Calibrar", { pressed++ }, {}, showsPlacement = true)
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(phrases, { actions += it }, "0.1.7", invite, placement = placement) } }
+        onNodeWithText("Entendi").performClick()
+        mainClock.autoAdvance = false
+        repeat(5) { i ->
+            placement.value = PositionUi("Linha $i")
+            mainClock.advanceTimeBy(100)
+            onNodeWithText("Linha $i").assertIsDisplayed()
+            onNodeWithText("Calibrar").performClick()
+            mainClock.advanceTimeBy(50)
+            assertEquals(i + 1, pressed)
+        }
+    }
+
+    /** Quem coleta a posição liga o sensor de luz: só o convite de calibrar e a calibração que falhou, e só à vista. */
+    @Test
+    fun thePlacementIsCollectedOnlyWhileItIsOnTheScreen() = runComposeUiTest {
+        val placement = MutableStateFlow<PositionUi?>(PositionUi("Posição boa."))
+        val calibrate = Invite("Falta calibrar.", "Calibrar", {}, {}, showsPlacement = true)
+        var invite by mutableStateOf<Invite?>(calibrate)
+        var state by mutableStateOf(phrases)
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(state, { actions += it }, "0.1.7", invite, placement = placement) } }
+        fun collected(what: String, expected: Int) {
+            waitForIdle()
+            mainClock.advanceTimeByFrame()
+            waitForIdle()
+            assertEquals(expected, placement.subscriptionCount.value, what)
+            assertEquals(expected, onAllNodesWithText("Posição boa.").fetchSemanticsNodes().size, what)
+        }
+        collected("coberta pelo aviso", 0)
+        onNodeWithText("Entendi").performClick()
+        collected("convite de calibrar", 1)
+        invite = Invite("Falta a câmera.", "Permitir", {}, {})
+        collected("outro convite", 0)
+        invite = null
+        collected("frases", 0)
+        state = AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(Direction.UP, "Olhe para cima."))
+        collected("calibrando", 0)
+        state = AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(null, "Não vi o rosto.", failed = true))
+        collected("falhou", 1)
+        state = AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(null, "Já dá para usar.", weakSides = setOf(Direction.DOWN)))
+        collected("valeu com um lado fraco", 0)
     }
 
     /** Pronta, a parte da voz é uma linha só; faltando, um botão só. */
