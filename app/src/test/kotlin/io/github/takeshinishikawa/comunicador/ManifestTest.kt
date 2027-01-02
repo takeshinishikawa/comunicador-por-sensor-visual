@@ -10,6 +10,7 @@ import org.robolectric.annotation.Config
 import org.xmlpull.v1.XmlPullParser
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** O manifesto **mesclado** (com o que as dependências pedem) contra AGENTS.md §1 e §2. */
 @RunWith(RobolectricTestRunner::class)
@@ -35,6 +36,13 @@ class ManifestTest {
         assertEquals(0, app.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
         assertEquals(mapOf("full-backup-content" to DOMAINS), excluded(R.xml.full_backup_content))
         assertEquals(mapOf("cloud-backup" to DOMAINS, "device-transfer" to DOMAINS), excluded(R.xml.data_extraction_rules))
+    }
+
+    /** No Android 8 (API 26 e 27) o `.so` do MediaPipe não carrega: falta `aligned_alloc`, que só existe da API 28 em diante. */
+    @Test
+    fun doesNotInstallWhereTheGazeCannotOpen() {
+        val min = app.applicationInfo.minSdkVersion
+        assertTrue(min >= 28, "minSdk $min: abaixo do 28 o app instala e o olhar nunca abre")
     }
 
     /** O ícone, a lista de recentes e a notificação da campainha abrem a vigia; só ela abre a principal. */
