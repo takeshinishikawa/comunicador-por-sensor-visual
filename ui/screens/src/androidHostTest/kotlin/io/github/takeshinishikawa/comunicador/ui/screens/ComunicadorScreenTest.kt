@@ -54,6 +54,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.unavailableText
 import org.robolectric.annotation.Config
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -77,9 +78,9 @@ class ComunicadorScreenTest : UiHostTest() {
         gaze = GazeAvailability.Available,
     )
 
-    private fun showing(first: AppUiState, closeNotice: Boolean = true, block: ComposeUiTest.() -> Unit) = runComposeUiTest {
+    private fun showing(first: AppUiState, closeNotice: Boolean = true, placement: StateFlow<PositionUi?>? = null, block: ComposeUiTest.() -> Unit) = runComposeUiTest {
         state = first
-        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(state, { actions += it }, "0.1.7-abc", position = position) } }
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(state, { actions += it }, "0.1.7-abc", position = position, placement = placement) } }
         if (closeNotice && onAllNodesWithText("Entendi").fetchSemanticsNodes().isNotEmpty()) onNodeWithText("Entendi").performClick()
         waitForIdle()
         block()
@@ -101,7 +102,8 @@ class ComunicadorScreenTest : UiHostTest() {
     fun nothingIsReadAloudDuringTheSpeechOrTheBellExceptTheHighlight() {
         val editor = PhraseEditorUi(PhraseStorage.UNSAVED, "Corpo", isFull = true, moved = listOf("Frio"), saved = "Medo")
         val failed = AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(null, "Não deu certo.", failed = true))
-        for (screen in listOf(phrases, AppUiState(AppScreen.PACE), editing(editor), failed)) showing(screen) {
+        val live = MutableStateFlow<PositionUi?>(PositionUi("Longe demais. Aproxime o celular do rosto.")) // na calibração que falhou
+        for (screen in listOf(phrases, AppUiState(AppScreen.PACE), editing(editor), failed)) showing(screen, placement = live) {
             assertTrue(LiveRegionMode.Polite in every(SemanticsProperties.LiveRegion), "${screen.screen}: nada seria lido nem no silêncio")
             listOf(
                 screen.copy(speaking = "Dor"), screen.copy(bell = BellState(BellPhase.RINGING, 1L)), screen.copy(bell = BellState(BellPhase.SILENT_WAIT, 1L)),

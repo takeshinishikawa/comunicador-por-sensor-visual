@@ -208,7 +208,7 @@ private fun Field(name: String, text: MutableState<String>, action: ImeAction, m
 @Composable
 private fun Warning(text: String, highest: Dp) {
     val place = Modifier.fillMaxWidth().heightIn(WARNING_HEIGHT, maxOf(WARNING_HEIGHT, highest)).background(Color(Tone.WARNING.background), SHAPE).padding(horizontal = 8.dp, vertical = 4.dp)
-    FitText(text, Tone.WARNING, place.readAloud(text), maxSp = 18, stepSp = 1)
+    FitText(text, Tone.WARNING, place.readAloud(text), maxSp = 18)
 }
 
 @Composable

@@ -31,7 +31,6 @@ class FitTest {
             assertEquals(TEXT_FLOOR_DP.toFloat(), sizes.last() * scale, 0.001f)
             assertEquals(sizes.sortedDescending(), sizes)
         }
-        assertEquals(listOf(18f, 17f, 16f, 15f, 14f, 13f), fitSizes(18, 1f, stepSp = 1))
         assertEquals(listOf(10f), fitSizes(10, 1f)) // já começa abaixo do piso: não aumenta sozinho
     }
 
