@@ -724,6 +724,7 @@ class MainActivityTest {
             onNodeWithText("Ajustes").performClick()
             openPart("App e celular")
             onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+            passUntil("relatório") { onAllNodesWithText("Copiar relatório").fetchSemanticsNodes().isNotEmpty() } // ao chegar, ele empurra o que está embaixo
             onNodeWithText("Forçar erro").performScrollTo().assertIsDisplayed()
             onNodeWithText("Forçar queda").performScrollTo().assertIsDisplayed()
         }
@@ -843,6 +844,7 @@ class MainActivityTest {
             onNodeWithText("Ajustes").performClick()
             openPart("App e celular")
             onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+            passUntil("relatório") { onAllNodesWithText("Copiar relatório").fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("Correção do descanso: ligada").performScrollTo().performClick()
             onNodeWithText("Correção do descanso: ligada (escolhido)").assertIsDisplayed()
             assertNotNull(activity).recreate()
