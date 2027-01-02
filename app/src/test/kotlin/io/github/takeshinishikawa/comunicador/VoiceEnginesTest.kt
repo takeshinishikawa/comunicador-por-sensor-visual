@@ -82,6 +82,12 @@ class VoiceEnginesTest {
         throw AssertionError("não aconteceu: $what; voz=${app.voiceState.value} faixa=${app.alerts.shown.value} falou=${FakeEngines.spoken}")
     }
 
+    /** Da primeira tela dos Ajustes a uma seção, pelo botão. */
+    private fun AndroidComposeUiTest<MainActivity>.openPart(title: String) {
+        onNodeWithText(title, substring = true).performScrollTo().performClick()
+        waitForIdle()
+    }
+
     private fun AndroidComposeUiTest<MainActivity>.nextScreen(): Intent? = shadowOf(assertNotNull(activity)).nextStartedActivity
 
     /** Sem voz nenhuma, o motor respondeu; e sabe-se de quem mais dá para tentar. */
@@ -124,6 +130,10 @@ class VoiceEnginesTest {
             onNodeWithText(AlertKind.NO_VOICE.text).performClick()
             assertEquals(AppScreen.PACE, app.state.value.screen)
             onNodeWithText(InviteKind.INSTALL_VOICE.message).assertIsDisplayed()
+            onNodeWithText("Voltar aos ajustes").performClick()
+            openPart("Cópia das frases e teclado")
+            onNodeWithText(AlertKind.NO_VOICE.text).performClick() // de outra seção também
+            onNodeWithText(InviteKind.INSTALL_VOICE.message).assertIsDisplayed()
             onNodeWithText("Abrir a loja").assertIsDisplayed().performClick()
             val store = assertNotNull(nextScreen())
             assertEquals("market://details?id=com.google.android.tts", store.dataString)
@@ -152,6 +162,8 @@ class VoiceEnginesTest {
             passUntil("o exemplo") { GOOGLE_VOICE to "Esta é a voz do comunicador." in FakeEngines.spoken }
             passUntil("faixa fora da tela") { app.alerts.shown.value == null }
             onNodeWithText("Voz em português: pronta.").assertIsDisplayed()
+            onNodeWithText("Voltar aos ajustes").performClick()
+            onNodeWithText("Voz e campainha").assertIsDisplayed()
             assertTrue(onAllNodesWithText("Baixar a voz").fetchSemanticsNodes().isEmpty())
         }
     }
@@ -162,7 +174,7 @@ class VoiceEnginesTest {
         application.graph.onVisible(screen, appeared = true, hasCameraPermission = false)
     }
 
-    /** O convite da voz vem depois do da câmera; fixado na tela, leva ao Ritmo, que manda soltar em vez de tentar. */
+    /** O convite da voz vem depois do da câmera; fixado na tela, leva à seção da voz, que manda soltar em vez de tentar. */
     @Test
     fun theInviteForTheVoiceFollowsTheCameraAndPinnedItOnlyExplains() {
         FakeEngines.voices = mapOf(FakeEngines.DEFAULT to emptyList())
@@ -177,9 +189,14 @@ class VoiceEnginesTest {
             waitForIdle()
             assertEquals(null, nextScreen())
             assertEquals(AppScreen.PACE, app.state.value.screen)
-            onNodeWithText("Solte o app antes: o botão está mais abaixo, em App na tela.", substring = true).assertIsDisplayed()
+            onNodeWithText("Solte o app antes: volte aos ajustes e abra App e celular.", substring = true).assertIsDisplayed()
             assertTrue(onAllNodesWithText("Abrir a loja").fetchSemanticsNodes().isEmpty())
+            onNodeWithText("Voltar aos ajustes").performClick()
+            onNodeWithText("Voz e campainha: falta a voz").assertIsDisplayed()
+            openPart("App e celular")
             onNodeWithText("Soltar o app").performScrollTo().performClick()
+            onNodeWithText("Voltar aos ajustes").performClick()
+            openPart("Voz e campainha")
             onNodeWithText("Abrir a loja").performScrollTo().assertIsDisplayed()
         }
     }

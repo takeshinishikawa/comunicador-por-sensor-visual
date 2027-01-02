@@ -53,6 +53,7 @@ import io.github.takeshinishikawa.comunicador.ui.screens.PhraseFile
 import io.github.takeshinishikawa.comunicador.ui.screens.ScreenPin
 import io.github.takeshinishikawa.comunicador.ui.screens.TestMeasurement
 import io.github.takeshinishikawa.comunicador.ui.screens.VoiceSetup
+import io.github.takeshinishikawa.comunicador.ui.screens.rememberScreenPlace
 import io.github.takeshinishikawa.comunicador.wiring.AboutPhone
 import io.github.takeshinishikawa.comunicador.wiring.GOOGLE_VOICE
 import io.github.takeshinishikawa.comunicador.wiring.InviteKind
@@ -79,6 +80,9 @@ class MainActivity : ComponentActivity() {
 
     /** O app está fixado na tela. O Android não avisa quando muda: é relido com o Ritmo aberto. */
     private var pinned by mutableStateOf(false)
+
+    /** Quantas vezes pediram para ver o que falta à voz. */
+    private var voiceAsked by mutableIntStateOf(0)
 
     private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraBlocked = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
@@ -182,7 +186,6 @@ class MainActivity : ComponentActivity() {
             delay(VOICE_WAIT_MILLIS)
             closed = closed + InviteStep.VOICE
         }
-        var voiceAsked by remember { mutableIntStateOf(0) }
         val onPace = state.screen == AppScreen.PACE
         LaunchedEffect(onPace) {
             while (onPace) {
@@ -190,9 +193,18 @@ class MainActivity : ComponentActivity() {
                 delay(PIN_READ_MILLIS)
             }
         }
+        val place = rememberScreenPlace()
+        val onAction = { action: UiAction ->
+            if (action != UiAction.RingBell && action != UiAction.SilenceBell) closeAll()
+            act(action)
+        }
         BackHandler {
-            // No editor, um passo; no resto, o app vai para trás. Encerrar aqui faria a vigia, que está embaixo, abrir outro.
-            if (state.screen == AppScreen.PHRASE_EDITOR) act(UiAction.Back) else moveTaskToBack(true)
+            // No editor e nos Ajustes, um passo; no resto, o app vai para trás. Encerrar aqui faria a vigia, que está embaixo, abrir outro.
+            when {
+                onPace && place.goBack() -> Unit
+                onPace || state.screen == AppScreen.PHRASE_EDITOR -> onAction(UiAction.Back)
+                else -> moveTaskToBack(true)
+            }
         }
         Box(Modifier.fillMaxSize()) {
             // Atrás do tema, que é opaco: a imagem não aparece, mas o CameraX precisa dela na tela para mandar quadros.
@@ -208,17 +220,14 @@ class MainActivity : ComponentActivity() {
             ComunicadorTheme {
                 ComunicadorScreen(
                     state = state,
-                    onAction = { action ->
-                        if (action != UiAction.RingBell && action != UiAction.SilenceBell) closeAll()
-                        act(action)
-                    },
+                    onAction = onAction,
                     versionLabel = BuildConfig.VERSION_NAME,
                     position = position,
                     placement = graph.app.placement,
                     alert = alert?.let {
                         val onFix: (() -> Unit)? = when {
                             it.canRaiseVolume -> graph.app.alerts::raiseVolume
-                            it.leadsToPace(state.screen) -> ({ voiceAsked++; act(UiAction.OpenPace) })
+                            it.leadsToPace(state.screen) -> ::showVoice
                             else -> null
                         }
                         AlertNotice(it.textOn(state.screen), it.onTop, onFix) { graph.app.alerts.dismiss(it.kind) }
@@ -252,6 +261,7 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     credits = ::credits,
+                    place = place,
                 )
             }
         }
@@ -296,6 +306,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Os Ajustes, já em Voz e campainha. */
+    private fun showVoice() {
+        voiceAsked++
+        act(UiAction.OpenPace)
+    }
+
     private fun accept(kind: InviteKind) = when (kind) {
         InviteKind.ALLOW_CAMERA -> cameraRequest.launch(Manifest.permission.CAMERA)
         InviteKind.UNBLOCK_CAMERA -> openAppSettings()
@@ -309,7 +325,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun fixVoice(kind: InviteKind) {
         pinned = isPinned()
-        if (pinned) return act(UiAction.OpenPace)
+        if (pinned) return showVoice()
         val best = when (kind) {
             InviteKind.DOWNLOAD_VOICE -> Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(GOOGLE_VOICE)
             InviteKind.INSTALL_VOICE -> Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$GOOGLE_VOICE"))
@@ -368,6 +384,6 @@ class MainActivity : ComponentActivity() {
 
         /** Sem constante pública no Android. */
         const val VOICE_SETTINGS = "com.android.settings.TTS_SETTINGS"
-        const val LET_GO_FIRST = "Solte o app antes: o botão está mais abaixo, em App na tela."
+        const val LET_GO_FIRST = "Solte o app antes: volte aos ajustes e abra App e celular."
     }
 }

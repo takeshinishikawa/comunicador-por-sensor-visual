@@ -166,4 +166,4 @@ fun DeviceAlert.leadsToPace(screen: AppScreen): Boolean =
 
 /** Onde o toque não resolve, a faixa não o promete. */
 fun DeviceAlert.textOn(screen: AppScreen): String =
-    if (kind == AlertKind.NO_VOICE && !leadsToPace(screen)) text.replace("Toque aqui para resolver.", "O botão está no Ritmo.") else text
+    if (kind == AlertKind.NO_VOICE && !leadsToPace(screen)) text.replace("Toque aqui para resolver.", "O botão está nos Ajustes.") else text

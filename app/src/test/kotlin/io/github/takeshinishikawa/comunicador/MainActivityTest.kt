@@ -119,6 +119,17 @@ class MainActivityTest {
         throw AssertionError("não aconteceu: $what; estado: gaze=${state.gaze} tela=${state.screen} campainha=${state.bell}; na tela: $seen")
     }
 
+    /** Da primeira tela dos Ajustes a uma seção, pelo botão. */
+    private fun AndroidComposeUiTest<MainActivity>.openPart(title: String) {
+        onNodeWithText(title, substring = true).performScrollTo().performClick()
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<MainActivity>.pressBack() {
+        assertNotNull(activity).onBackPressedDispatcher.onBackPressed()
+        waitForIdle()
+    }
+
     @Test
     fun opensOnTheNoticeAndThenAsksForTheCameraInPlainWords() = runAndroidComposeUiTest<MainActivity> {
         onNodeWithText("Versão de teste.").assertIsDisplayed()
@@ -155,8 +166,14 @@ class MainActivityTest {
         assertEquals(AppScreen.PAUSE, state.screen)
         ringAndSilence()
         onNodeWithContentDescription("Direita: Retomar", substring = true).performClick()
-        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Ajustes").performClick()
         ringAndSilence()
+        for (part in listOf("Voz e campainha", "Direções, sim e não", "Cópia das frases e teclado", "App e celular")) {
+            openPart(part)
+            ringAndSilence()
+            onNodeWithText("Voltar aos ajustes").performClick()
+        }
+        openPart("App e celular")
         onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
         ringAndSilence()
         onNodeWithText("Zerar a medição").performScrollTo().assertIsDisplayed()
@@ -176,7 +193,8 @@ class MainActivityTest {
         onNodeWithText("Agora não, usar o toque").performClick()
         onNodeWithText("Mudar posição").performClick() // sem voz: a frase não sai
         passUntil("texto em destaque") { state.highlightText != null }
-        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Ajustes").performClick()
+        openPart("App e celular")
         onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
         passUntil("relatório") { onAllNodesWithText("Copiar relatório").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(false, clipboard.hasPrimaryClip())
@@ -204,7 +222,8 @@ class MainActivityTest {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(70))
                 app.act(UiAction.RingBell) // ela espera em tempo real: o pedido a acorda, e o relógio simulado já passou do teto
                 passUntil("campainha parada pelo teto") { !state.bell.isActive }
-                onNodeWithText("Ritmo").performClick()
+                onNodeWithText("Ajustes").performClick()
+                openPart("App e celular")
                 onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
                 val line = "Campainha que parou sem ninguém silenciar: 1"
                 passUntil("relatório") { onAllNodesWithText(line).fetchSemanticsNodes().isNotEmpty() }
@@ -215,12 +234,13 @@ class MainActivityTest {
         }
     }
 
-    /** A lista e os textos que vão no APK, da tela Ritmo à licença inteira, com a campainha funcionando. */
+    /** A lista e os textos que vão no APK, dos Ajustes à licença inteira, com a campainha funcionando. */
     @Test
     fun theCreditsInsideTheAppOpenFromThePace() = runAndroidComposeUiTest<MainActivity> {
         onNodeWithText("Entendi").performClick()
         onNodeWithText("Agora não, usar o toque").performClick()
-        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Ajustes").performClick()
+        openPart("App e celular")
         onNodeWithText("Créditos e licenças").performScrollTo().performClick()
         passUntil("lista de créditos") { onAllNodesWithText("Okio").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("Protocol Buffers").performScrollTo().performClick()
@@ -232,7 +252,7 @@ class MainActivityTest {
         onNodeWithText("gitlab.com/libeigen/eigen", substring = true).assertIsDisplayed() // a MPL-2.0 manda dizer onde está o código
         onNodeWithText("Mozilla Public License Version 2.0", substring = true).assertExists()
         onNodeWithText("Voltar à lista").performClick()
-        onNodeWithText("Voltar ao Ritmo").performClick()
+        onNodeWithText("Voltar aos ajustes").performClick()
         onNodeWithText("Editar frases").assertIsDisplayed()
     }
 
@@ -301,11 +321,11 @@ class MainActivityTest {
     private fun AndroidComposeUiTest<MainActivity>.openPaceWithPhrases() {
         onNodeWithText("Entendi").performClick()
         onNodeWithText("Agora não, usar o toque").performClick()
-        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Ajustes").performClick()
         onNodeWithText("Editar frases").performClick()
         passUntil("frases lidas") { state.editor?.storage == PhraseStorage.READY }
-        assertNotNull(activity).onBackPressedDispatcher.onBackPressed()
-        waitForIdle()
+        pressBack()
+        openPart(COPY)
     }
 
     /** Do botão ao arquivo e de volta, com o disco, a sessão e o `ContentResolver` de verdade; a resposta chega a uma Activity refeita. */
@@ -331,6 +351,8 @@ class MainActivityTest {
         assertEquals(Intent.ACTION_OPEN_DOCUMENT, open.action)
         assertEquals("*/*", open.type)
         assertTrue(Intent.CATEGORY_OPENABLE in open.categories)
+        pressBack() // a resposta acha os Ajustes na primeira tela, e abre a seção dela sozinha
+        onNodeWithText("Editar frases").assertIsDisplayed()
         assertNotNull(activity).recreate()
         answer(openCode)
         passUntil("resumo") { copy.summary != null }
@@ -340,6 +362,13 @@ class MainActivityTest {
         passUntil("restaurado") { copy.busy == null }
         onNodeWithText("Pronto.", substring = true).assertIsDisplayed()
         assertEquals(YesNoMapping.DOWN_YES, state.settings.yesNo)
+        // Já vista: refeita a tela, ela não puxa de volta quem foi para outra parte.
+        pressBack()
+        openPart("App e celular")
+        assertNotNull(activity).recreate()
+        waitForIdle()
+        onNodeWithText("Fixar o app na tela").assertIsDisplayed()
+        assertTrue(copy.message != null)
         onNodeWithText("Voltar às frases").performClick()
         onNodeWithText("Banheiro").performClick()
         onNodeWithText("Troca").performClick()
@@ -347,7 +376,8 @@ class MainActivityTest {
 
         // O disco é um só por processo de teste: devolve o que havia.
         Files.file.writeText(saved)
-        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Ajustes").performClick()
+        openPart(COPY)
         answer(askFor("Restaurar de um arquivo").second)
         passUntil("resumo") { copy.summary != null }
         onNodeWithText("Restaurar agora").performScrollTo().performClick()
@@ -376,13 +406,9 @@ class MainActivityTest {
     /** O editor, o disco e o botão Voltar do Android de verdade: criar, sair sem fechar o app e tocar na frase nova. */
     @Test
     fun theCaregiverCreatesAPhraseAndTheAndroidBackLeavesStepByStep() = runAndroidComposeUiTest<MainActivity> {
-        fun back() {
-            assertNotNull(activity).onBackPressedDispatcher.onBackPressed()
-            waitForIdle()
-        }
         onNodeWithText("Entendi").performClick()
         onNodeWithText("Agora não, usar o toque").performClick()
-        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Ajustes").performClick()
         onNodeWithText("Editar frases").performClick()
         passUntil("frases lidas") { state.editor?.storage == PhraseStorage.READY }
         onNodeWithContentDescription("Abrir Banheiro").performScrollTo().performClick()
@@ -393,7 +419,7 @@ class MainActivityTest {
         assertEquals("Banho", state.editor?.saved)
         onNodeWithText("Nova frase").performClick()
         val seen = List(3) {
-            back()
+            pressBack()
             state.editor?.title ?: state.screen.name
         }
         assertEquals(listOf("Banheiro", "", "PACE"), seen)
@@ -404,11 +430,68 @@ class MainActivityTest {
         passUntil("texto em destaque") { state.highlightText == "Quero tomar banho." }
     }
 
-    /** Encerrar faria a vigia, que está embaixo, abrir outra tela: fora do editor o Voltar só manda o app para trás. */
+    /** Nos Ajustes, um nível por vez, e quem cuida não tira o comunicador da tela da pessoa; o aviso aberto por cima fecha antes. */
+    @Test
+    fun theAndroidBackClimbsOutOfTheSettingsOneLevelAtATime() = runAndroidComposeUiTest<MainActivity> {
+        onNodeWithText("Entendi").performClick()
+        onNodeWithText("Agora não, usar o toque").performClick()
+        onNodeWithText("Ajustes").performClick()
+        openPart("App e celular")
+        onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
+        onNodeWithText("Versão de teste").performClick()
+        onNodeWithText("Versão de teste.").assertIsDisplayed()
+        pressBack()
+        onNodeWithText("Voltar aos ajustes").assertIsDisplayed() // o diagnóstico continua atrás do aviso
+        pressBack()
+        onNodeWithText("Editar frases").assertIsDisplayed()
+        openPart("Direções, sim e não")
+        pressBack()
+        onNodeWithText("Editar frases").assertIsDisplayed()
+        assertEquals(AppScreen.PACE, state.screen)
+        pressBack()
+        assertEquals(AppScreen.PHRASES, state.screen)
+        onNodeWithText("Dor").assertIsDisplayed()
+        pressBack() // daqui, como sempre, o app vai para trás
+        assertEquals(AppScreen.PHRASES, state.screen)
+        assertEquals(false, assertNotNull(activity).isFinishing)
+    }
+
+    /** Mudado dentro de uma seção, vale na hora e está no disco: um segundo [AppGraph] é o app reaberto. */
+    @Test
+    fun aSettingChangedInsideASectionIsKeptWhenTheAppReopens() {
+        val app = application.graph.app
+        val before = state.settings
+        try {
+            runAndroidComposeUiTest<MainActivity> {
+                onNodeWithText("Entendi").performClick()
+                onNodeWithText("Agora não, usar o toque").performClick()
+                onNodeWithText("Ajustes").performClick()
+                openPart("Direções, sim e não")
+                onNodeWithText("Nos lados").performScrollTo().performClick()
+                onNodeWithText("Nos lados (escolhido)").assertIsDisplayed()
+                onNodeWithText("Voltar aos ajustes").performClick()
+                openPart("Voz e campainha")
+                onNodeWithContentDescription("Voz mais devagar").performScrollTo().performClick()
+                val changed = before.copy(yesNo = YesNoMapping.LEFT_YES, speechRate = 0.9f)
+                assertEquals(changed, state.settings)
+                val reopened = AppGraph(application).app
+                reopened.onVisible(true)
+                try {
+                    passUntil("ajustes lidos do disco") { reopened.state.value.settings == changed }
+                } finally {
+                    reopened.onVisible(false)
+                }
+            }
+        } finally {
+            app.act(UiAction.UpdateSettings(before)) // o disco é um por processo de teste
+        }
+    }
+
+    /** Encerrar faria a vigia, que está embaixo, abrir outra tela: fora do editor e dos Ajustes o Voltar só manda o app para trás. */
     @Test
     fun theAndroidBackNeverClosesTheApp() = runAndroidComposeUiTest<MainActivity> {
         val screen = assertNotNull(activity)
-        for (step in listOf(null, UiAction.Pause, UiAction.OpenPace)) {
+        for (step in listOf(null, UiAction.Pause, UiAction.OpenQuickPanel)) {
             step?.let(application.graph.app::act)
             waitForIdle()
             val before = state.screen
@@ -544,7 +627,8 @@ class MainActivityTest {
     fun theCaregiverPinsTheAppAndLetsItGoFromPace() = runAndroidComposeUiTest<MainActivity> {
         onNodeWithText("Entendi").performClick()
         onNodeWithText("Agora não, usar o toque").performClick()
-        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Ajustes").performClick()
+        openPart("App e celular")
         val system = assertNotNull(activity).activityManager
         fun isPinned() = system.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
         assertEquals(false, isPinned())
@@ -573,7 +657,8 @@ class MainActivityTest {
     fun anAndroidThatRefusesToPinTakesNothingDown() = runAndroidComposeUiTest<MainActivity> {
         onNodeWithText("Entendi").performClick()
         onNodeWithText("Agora não, usar o toque").performClick()
-        onNodeWithText("Ritmo").performClick()
+        onNodeWithText("Ajustes").performClick()
+        openPart("App e celular")
         onNodeWithText("Fixar o app na tela").performScrollTo().performClick()
         onNodeWithText("Fixar o app na tela").assertIsDisplayed()
         onNodeWithText("Voltar às frases").performClick()
@@ -636,7 +721,8 @@ class MainActivityTest {
             passUntil("faixa do modo seguro") { onAllNodesWithText(strip, substring = true).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(strip, substring = true).performClick()
             assertEquals(GazeAvailability.Unavailable(GazeUnavailableReason.NO_PERMISSION), state.gaze)
-            onNodeWithText("Ritmo").performClick()
+            onNodeWithText("Ajustes").performClick()
+            openPart("App e celular")
             onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
             onNodeWithText("Forçar erro").performScrollTo().assertIsDisplayed()
             onNodeWithText("Forçar queda").performScrollTo().assertIsDisplayed()
@@ -737,7 +823,8 @@ class MainActivityTest {
                 assertEquals(1, audio.getStreamVolume(AudioManager.STREAM_ALARM), "o primeiro teste é no volume de sempre")
                 onNodeWithText("Não ouviu?", substring = true).performClick()
                 passUntil("volume mais alto") { audio.getStreamVolume(AudioManager.STREAM_ALARM) > 1 }
-                onNodeWithText("Ritmo").performClick()
+                onNodeWithText("Ajustes").performClick()
+                openPart("Voz e campainha")
                 onNodeWithText("Testando a campainha…").assertIsDisplayed()
                 passUntil("fim do outro teste") { !isShown("Testando") }
             }
@@ -753,7 +840,8 @@ class MainActivityTest {
         runAndroidComposeUiTest<MainActivity> {
             onNodeWithText("Entendi").performClick()
             onNodeWithText("Agora não, usar o toque").performClick()
-            onNodeWithText("Ritmo").performClick()
+            onNodeWithText("Ajustes").performClick()
+            openPart("App e celular")
             onNodeWithText("Diagnóstico do app").performScrollTo().performClick()
             onNodeWithText("Correção do descanso: ligada").performScrollTo().performClick()
             onNodeWithText("Correção do descanso: ligada (escolhido)").assertIsDisplayed()
@@ -765,3 +853,5 @@ class MainActivityTest {
         assertEquals(false, app.restCorrection.value)
     }
 }
+
+private const val COPY = "Cópia das frases e teclado"

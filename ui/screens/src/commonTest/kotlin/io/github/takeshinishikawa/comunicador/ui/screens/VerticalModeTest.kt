@@ -34,9 +34,9 @@ class VerticalModeTest {
             assertEquals(mapping, three.copy(yesNo = mapping).panelYesNo)
         }
         val bar = barActions(AppScreen.QUICK_PANEL, vertical = true)
-        assertEquals(listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause, "Ritmo" to UiAction.OpenPace), bar)
+        assertEquals(listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause, "Ajustes" to UiAction.OpenPace), bar)
         for (screen in AppScreen.entries - AppScreen.QUICK_PANEL) assertEquals(barActions(screen), barActions(screen, vertical = true), "$screen")
-        assertEquals(listOf<Pair<String, UiAction>>("Ritmo" to UiAction.OpenPace), barActions(AppScreen.QUICK_PANEL))
+        assertEquals(listOf<Pair<String, UiAction>>("Ajustes" to UiAction.OpenPace), barActions(AppScreen.QUICK_PANEL))
     }
 
     private fun opposite(side: Direction) = if (side == Direction.UP) Direction.DOWN else Direction.UP

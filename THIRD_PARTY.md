@@ -24,7 +24,7 @@ As diretas, de todos os apps. A lista completa do `:app` está em [Créditos do 
 
 ## Créditos do app
 
-O que vai no APK do `:app`: o mesmo que a tela **Créditos e licenças** (Ritmo) mostra, com copyright e texto integral em
+O que vai no APK do `:app`: o mesmo que a tela **Créditos e licenças** (Ajustes → App e celular) mostra, com copyright e texto integral em
 `app/src/main/assets/creditos/`. Um teste (`CreditsTest`) compara esta tabela com a lista da tela, e a CI compara a lista com todas as
 dependências, diretas e transitivas, e com os `.so` do APK (`scripts/check-licenses`).
 

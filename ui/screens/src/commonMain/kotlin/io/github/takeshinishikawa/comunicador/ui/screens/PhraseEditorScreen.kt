@@ -225,7 +225,7 @@ internal const val LABEL_FIELD = "O que aparece na tela"
 internal const val SPOKEN_FIELD = "O que a voz fala"
 private val WARNING_HEIGHT = 64.dp
 
-/** Fonte do sistema a partir da qual "Editar" e "Ocultar" não crescem com as setas ao lado. */
-private const val LARGE_FONT = 1.3f
+/** Fonte do sistema a partir da qual botões lado a lado ficam pequenos para o que dizem. */
+internal const val LARGE_FONT = 1.3f
 private val SHAPE = RoundedCornerShape(12.dp)
 private val FULL = Modifier.fillMaxWidth().height(64.dp)

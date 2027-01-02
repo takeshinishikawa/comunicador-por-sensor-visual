@@ -19,6 +19,8 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -93,6 +95,14 @@ internal fun SemanticsNode.textLayout(): TextLayoutResult {
     val results = mutableListOf<TextLayoutResult>()
     config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
     return results.single()
+}
+
+/** Da primeira tela dos Ajustes a [part], pelos botões que quem cuida toca. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.openPart(part: SettingsPart) {
+    if (part !in SettingsPart.SECTIONS) openPart(SettingsPart.PHONE)
+    onNodeWithText(part.title, substring = true).performScrollTo().performClick()
+    waitForIdle()
 }
 
 /** A letra escrita, em dp, já com a fonte do sistema. */

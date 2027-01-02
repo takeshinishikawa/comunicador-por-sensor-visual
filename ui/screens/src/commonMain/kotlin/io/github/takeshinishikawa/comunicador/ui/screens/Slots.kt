@@ -116,8 +116,8 @@ private fun opposite(direction: Direction): Direction = when (direction) {
 
 /** Botões da barra fixa ao lado da campainha, que está em todas as telas. [vertical] = só com cima e baixo, onde o Painel rápido não tem lado para sair nem pausar. */
 internal fun barActions(screen: AppScreen, vertical: Boolean = false): List<Pair<String, UiAction>> = when (screen) {
-    AppScreen.PHRASES -> listOf("Sim ou não" to UiAction.OpenQuickPanel, "Pausa" to UiAction.Pause, "Ritmo" to UiAction.OpenPace)
-    AppScreen.QUICK_PANEL -> listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause).filter { vertical } + ("Ritmo" to UiAction.OpenPace)
+    AppScreen.PHRASES -> listOf("Sim ou não" to UiAction.OpenQuickPanel, "Pausa" to UiAction.Pause, "Ajustes" to UiAction.OpenPace)
+    AppScreen.QUICK_PANEL -> listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause).filter { vertical } + ("Ajustes" to UiAction.OpenPace)
     AppScreen.KEYBOARD -> listOf("Frases" to UiAction.Back, "Pausa" to UiAction.Pause)
     AppScreen.PAUSE -> emptyList()
     AppScreen.PACE -> listOf("Voltar às frases" to UiAction.Back)

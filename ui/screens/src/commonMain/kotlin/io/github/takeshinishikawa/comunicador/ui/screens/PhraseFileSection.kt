@@ -37,7 +37,7 @@ class PhraseFile(
 internal fun PhraseFileSection(file: PhraseFile, settings: AppSettings, button: Modifier) {
     val ui = file.ui
     val place = remember { BringIntoViewRequester() }
-    // Na volta da tela de arquivos, o Ritmo pode estar no começo: a resposta não pode ficar escondida mais embaixo.
+    // Com letra grande, quem tocou no botão já rolou: a resposta não pode ficar escondida mais em cima.
     LaunchedEffect(ui) {
         if (ui == PhraseCopyUi()) return@LaunchedEffect
         place.bringIntoView()
@@ -53,8 +53,7 @@ internal fun PhraseFileSection(file: PhraseFile, settings: AppSettings, button: 
             summary != null -> Summary(summary, settings, file, button)
             else -> {
                 Line("O arquivo guarda as frases e os ajustes desta pessoa, sem senha. Quem abrir o arquivo pode ler. A calibração e as palavras do teclado não vão nele.")
-                BarButton("Salvar em arquivo", file.onSave, button)
-                BarButton("Restaurar de um arquivo", file.onRestore, button)
+                SideBySide(listOf("Salvar em arquivo" to file.onSave, "Restaurar de um arquivo" to file.onRestore)) { (label, ask), half -> BarButton(label, ask, half) }
             }
         }
     }

@@ -554,7 +554,7 @@ class AppController(
     private fun warnIfWeak(stored: DirectionCalibration) {
         val used = fitted(stored)
         if (used == null || Direction.DOWN !in AppDirectionReading.weakSides(used) || guide.isActive) return
-        weakVoice = desk.guide("Na calibração guardada, olhar para baixo está fraco. Para refazer, abra Ritmo e toque em Calibrar o olhar de novo.")
+        weakVoice = desk.guide("Na calibração guardada, olhar para baixo está fraco. Para refazer, abra Ajustes e toque em Calibrar o olhar de novo.")
     }
 
     /** A trava não espera o aviso: cortado por ela, sai inteiro quando o olhar volta a valer, se a calibração ainda for aquela. */

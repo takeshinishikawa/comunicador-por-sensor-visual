@@ -173,6 +173,7 @@ class VerticalScreenTest : UiHostTest() {
     fun paceTurnsItOnAndOffWithTheWarningInView() = onScreen { screen, problems ->
         screen.state = AppUiState(AppScreen.PACE, settings = AppSettings(dwellMillis = 1_500, yesNo = YesNoMapping.LEFT_YES))
         waitForIdle()
+        openPart(SettingsPart.DIRECTIONS)
         onNodeWithText("Três lados (escolhido)").performScrollTo().assertIsSelected()
         onNodeWithText("Nos lados (escolhido)").performScrollTo().assertIsDisplayed()
         onNodeWithText(VERTICAL_WARNING).performScrollTo().assertIsDisplayed()
@@ -217,7 +218,7 @@ class VerticalScreenTest : UiHostTest() {
     fun touchReachesEverythingFromThePanelAndThePause() = onScreen { screen, _ ->
         screen.state = state(AppScreen.QUICK_PANEL)
         waitForIdle()
-        for (button in listOf("Frases", "Pausa", "Ritmo", "Sim", "Não")) onNodeWithText(button).performClick()
+        for (button in listOf("Frases", "Pausa", "Ajustes", "Sim", "Não")) onNodeWithText(button).performClick()
         screen.state = resume("Retomar: olhe para baixo duas vezes")
         waitForIdle()
         onNodeWithText("Retomar: olhe para baixo duas vezes").performClick()

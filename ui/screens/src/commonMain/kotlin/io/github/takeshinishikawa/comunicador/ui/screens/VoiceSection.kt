@@ -38,7 +38,6 @@ internal fun VoiceSection(voice: VoiceSetup, button: Modifier) {
     val place = remember { BringIntoViewRequester() }
     LaunchedEffect(voice.asked) { if (voice.asked > 0) place.bringIntoView(Rect(0f, 0f, 1f, 1f)) }
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(place), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Title("Voz e campainha")
         Line(voice.message, if (voice.missing) Tone.WARNING else null)
         if (voice.action != null) BarButton(voice.action, voice.onFix, button, Tone.REGION)
         if (voice.bell != null) BarButton(voice.bell.label, voice.bell.onPress, button, Tone.REGION)
