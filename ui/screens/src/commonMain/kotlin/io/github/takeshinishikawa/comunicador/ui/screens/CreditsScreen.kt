@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
@@ -45,7 +46,7 @@ internal fun CreditsContent(load: suspend () -> List<Credit>, onClose: () -> Uni
     val credits by produceState<List<Credit>?>(null) { value = load() }
     var open by remember { mutableStateOf<Credit?>(null) }
     val place = rememberScrollState() // voltar do texto devolve a lista onde estava
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.semantics { paneTitle = "Créditos e licenças" }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val credit = open
         Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BarButton(

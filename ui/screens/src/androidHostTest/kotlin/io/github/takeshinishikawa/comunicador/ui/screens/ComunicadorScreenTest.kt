@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -52,6 +54,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.unavailableText
 import org.robolectric.annotation.Config
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -75,9 +78,9 @@ class ComunicadorScreenTest : UiHostTest() {
         gaze = GazeAvailability.Available,
     )
 
-    private fun showing(first: AppUiState, closeNotice: Boolean = true, block: ComposeUiTest.() -> Unit) = runComposeUiTest {
+    private fun showing(first: AppUiState, closeNotice: Boolean = true, placement: StateFlow<PositionUi?>? = null, block: ComposeUiTest.() -> Unit) = runComposeUiTest {
         state = first
-        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(state, { actions += it }, "0.1.7-abc", position = position) } }
+        setContent { Phone(PORTRAIT, 1f) { ComunicadorScreen(state, { actions += it }, "0.1.7-abc", position = position, placement = placement) } }
         if (closeNotice && onAllNodesWithText("Entendi").fetchSemanticsNodes().isNotEmpty()) onNodeWithText("Entendi").performClick()
         waitForIdle()
         block()
@@ -90,6 +93,57 @@ class ComunicadorScreenTest : UiHostTest() {
 
     private fun ComposeUiTest.tap(description: String) = onNodeWithContentDescription(description, substring = true).performClick()
     private fun ComposeUiTest.absent(text: String) = onAllNodesWithText(text, substring = true).assertCountEquals(0)
+
+    private fun <T> ComposeUiTest.every(key: SemanticsPropertyKey<T>): List<T> =
+        onAllNodes(SemanticsMatcher.keyIsDefined(key), useUnmergedTree = true).fetchSemanticsNodes().map { it.config[key] }
+
+    /** O leitor de tela não fala por cima da pessoa nem da campainha; só o destaque, que é a voz dela quando a do app falha. */
+    @Test
+    fun nothingIsReadAloudDuringTheSpeechOrTheBellExceptTheHighlight() {
+        val editor = PhraseEditorUi(PhraseStorage.UNSAVED, "Corpo", isFull = true, moved = listOf("Frio"), saved = "Medo")
+        val failed = AppUiState(AppScreen.CALIBRATION, calibration = CalibrationUi(null, "Não deu certo.", failed = true))
+        val live = MutableStateFlow<PositionUi?>(PositionUi("Longe demais. Aproxime o celular do rosto.")) // na calibração que falhou
+        for (screen in listOf(phrases, AppUiState(AppScreen.PACE), editing(editor), failed)) showing(screen, placement = live) {
+            assertTrue(LiveRegionMode.Polite in every(SemanticsProperties.LiveRegion), "${screen.screen}: nada seria lido nem no silêncio")
+            listOf(
+                screen.copy(speaking = "Dor"), screen.copy(bell = BellState(BellPhase.RINGING, 1L)), screen.copy(bell = BellState(BellPhase.SILENT_WAIT, 1L)),
+            ).forEach { busy ->
+                show(busy)
+                assertEquals(emptyList(), every(SemanticsProperties.LiveRegion), "$busy")
+                show(busy.copy(highlightText = "Dor"))
+                assertEquals(listOf(LiveRegionMode.Assertive), every(SemanticsProperties.LiveRegion), "$busy")
+            }
+        }
+    }
+
+    /** No fim da fala: o que mudou durante ela é lido; o que não mudou só volta a ser lido quando mudar. */
+    @Test
+    fun theEndOfTheSpeechReadsOnlyWhatChanged() = showing(phrases) {
+        val lost = GazeAvailability.Unavailable(GazeUnavailableReason.NO_FACE)
+        show(phrases.copy(speaking = "Dor"))
+        show(phrases)
+        assertEquals(emptyList(), every(SemanticsProperties.LiveRegion), "releria a faixa a cada frase")
+        show(phrases.copy(gaze = lost))
+        assertEquals(listOf(LiveRegionMode.Polite), every(SemanticsProperties.LiveRegion))
+        show(phrases.copy(speaking = "Dor", gaze = lost))
+        show(phrases.copy(speaking = "Dor"))
+        assertEquals(emptyList(), every(SemanticsProperties.LiveRegion))
+        show(phrases)
+        assertEquals(listOf(LiveRegionMode.Polite), every(SemanticsProperties.LiveRegion))
+    }
+
+    /** O leitor diz em que tela de quem cuida está. Nas do olhar, não: falaria a cada escolha. */
+    @Test
+    fun onlyTheCaregiverScreensSayTheirNameWhenTheyOpen() = showing(phrases) {
+        show(AppUiState(AppScreen.PACE))
+        assertEquals(listOf("Ritmo"), every(SemanticsProperties.PaneTitle))
+        show(editing(PhraseEditorUi(PhraseStorage.READY, "Corpo")))
+        assertEquals(listOf("Editar frases"), every(SemanticsProperties.PaneTitle))
+        for (screen in AppScreen.entries - AppScreen.PACE - AppScreen.PHRASE_EDITOR) {
+            show(phrases.copy(screen = screen, calibration = CalibrationUi(Direction.UP, "Olhe para cima").takeIf { screen == AppScreen.CALIBRATION }))
+            assertEquals(emptyList(), every(SemanticsProperties.PaneTitle), "$screen")
+        }
+    }
 
     @Test
     fun opensOnTheWholeNoticeWithTheBellAtHandAndItStaysReachable() = showing(phrases, closeNotice = false) {
@@ -741,6 +795,7 @@ class ComunicadorScreenTest : UiHostTest() {
         list = listOf(Credit("Okio", "Apache-2.0", "Copyright da Okio", "Arquivos", "Texto inteiro da licença"))
         onNodeWithText("Créditos e licenças").performScrollTo().performClick()
         onNodeWithText(CREDITS_INTRO).assertIsDisplayed()
+        assertEquals(listOf("Créditos e licenças"), every(SemanticsProperties.PaneTitle))
         assertTrue(onAllNodesWithText("Texto inteiro da licença").fetchSemanticsNodes().isEmpty())
         phone = LANDSCAPE
         onNodeWithText("Okio").performScrollTo().performClick()

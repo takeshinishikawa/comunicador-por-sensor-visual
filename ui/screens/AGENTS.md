@@ -20,7 +20,7 @@ dentro de `ComunicadorTheme`.
 | `PaceScreen` + `Pace` | ritmo e voz (velocidade e tom) do cuidador e lugar do sim e não; fixar o app na tela (`ScreenPin`, quem fixa é `:app`); os três prontos partem do padrão de `AppSettings` |
 | `PhraseFileSection` | a cópia das frases em arquivo, no Ritmo (`PhraseFile`): resposta e resumo vêm à vista sozinhos; sim e não trocados, em destaque |
 | `CreditsScreen` | créditos e licenças, abertos pelo fim do Ritmo, no lugar dele: a lista e, ao tocar, o texto inteiro. Quem lê os arquivos é `:app` |
-| `PhraseEditorScreen` | editor de frases de quem cuida: lista e formulário, como vêm em `PhraseEditorUi`. Com o teclado do Android aberto, a campainha fica à vista. "Mudaram de lugar" e "não conseguiu guardar" ficam embaixo, fora do que rola |
+| `PhraseEditorScreen` | editor de frases de quem cuida: lista e formulário, como vêm em `PhraseEditorUi`. Com o teclado do Android aberto, a campainha fica à vista. "Mudaram de lugar" e "não conseguiu guardar" ficam embaixo, fora do que rola, até um quarto da altura cada um. Com fonte de 1,3× ou mais, as setas de cada frase descem |
 
 O único estado guardado aqui: se o aviso inteiro está à mostra (nunca por cima do formulário), se os créditos estão (sair do Ritmo os fecha), o texto digitado no editor (em `ComunicadorScreen`, para girar não o perder) e a confirmação de "Esquecer palavras aprendidas" (Ritmo).
 
@@ -28,9 +28,11 @@ O único estado guardado aqui: se o aviso inteiro está à mostra (nunca por cim
 - Depende só de `:core` e `:ui:designsystem`. Nada de regra de seleção, voz ou disco aqui: isso é de `:interaction` e `:app`.
 - Código em `commonMain`, sem `android.*`. Exceção: `KeyboardThatDoesNotLearn`, em `androidMain`. As telas não se conhecem: quem troca de tela é `AppUiState.screen`.
 - Modo só vertical (`AppSettings.isVertical`): nada fica à esquerda nem à direita; o que perdeu o lado (frases e pausa no painel) vai para a barra. `VERTICAL_WARNING` acompanha todo botão que o liga. Deitado, um grupo cheio de rótulos no limite do editor pode rolar.
-- Letra que não cabe diminui ou rola, nunca corta: `LayoutTest` confere em retrato e paisagem de 6", fonte 1,3× e 2×. Tela nova entra nele.
+- Letra que não cabe diminui ou rola, nunca corta: `LayoutTest` confere em retrato e paisagem de 6", fonte 1,3× e 2×; as de quem cuida, também em 320 dp. Tela nova entra nele.
 - Tela que pode não caber usa `verticalScrollWithBar` (a barra diz que há mais embaixo); o aviso não rola.
 - Nada muda de lugar quando o rosto some, a fala começa ou o gesto da campainha aparece: é para lá que a pessoa está olhando.
+- Leitor de tela: o que se lê sozinho usa `readAloud`, que se cala enquanto a pessoa fala ou a campainha está em curso (`ComunicadorScreen` diz quando). Só o
+  destaque da voz que falhou é lido sempre. Todo botão tem rótulo com palavra. Tela de quem cuida tem `paneTitle`; as do olhar e a calibração, não.
 - O texto do aviso é obrigatório e fechado: não encurtar.
 
 ## Como escrever um teste de tela

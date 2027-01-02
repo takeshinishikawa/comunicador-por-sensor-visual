@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -135,9 +136,12 @@ class MainActivityTest {
     fun touchGoesThroughEveryScreenWithTheBellAtHand() = runAndroidComposeUiTest<MainActivity> {
         onNodeWithText("Entendi").performClick()
         onNodeWithText("Agora não, usar o toque").performClick()
+        fun readAlone() = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion), useUnmergedTree = true).fetchSemanticsNodes().size
+        assertTrue(readAlone() > 0)
         fun ringAndSilence() {
             onNodeWithContentDescription("Tocar a campainha").performClick()
             passUntil("campainha tocando em ${state.screen}") { state.bell.isActive }
+            passUntil("leitor de tela quieto com a campainha em ${state.screen}") { readAlone() == 0 }
             onNodeWithContentDescription("Silenciar a campainha").performClick()
             passUntil("campainha calada em ${state.screen}") { !state.bell.isActive }
         }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import io.github.takeshinishikawa.comunicador.core.ui.UiAction
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BarButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.BellButton
 import io.github.takeshinishikawa.comunicador.ui.designsystem.FitText
+import io.github.takeshinishikawa.comunicador.ui.designsystem.LocalQuiet
 import io.github.takeshinishikawa.comunicador.ui.designsystem.StatusLine
 import io.github.takeshinishikawa.comunicador.ui.designsystem.StatusStrip
 import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
@@ -108,72 +110,74 @@ fun ComunicadorScreen(
     // Aqui, e não na tela do editor: girar o celular a desmonta, e o que foi digitado se perderia.
     val formText = rememberFormText(state.editor?.form)
 
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
-        // O teclado do Android encolhe esta caixa: sem somá-lo de volta, um celular em pé passaria por deitado com ele aberto.
-        val keyboard = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
-        val landscape = maxWidth > maxHeight + keyboard
-        // Deitado, com o teclado do Android aberto: a altura que sobra é da campainha e do formulário; a faixa some, com o aviso do aparelho, até fechar o teclado.
-        val cramped = landscape && state.screen == AppScreen.PHRASE_EDITOR && maxHeight < 200.dp
-        val content: @Composable (Modifier) -> Unit = { modifier ->
-            when {
-                noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
-                invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, placement, landscape, modifier)
-                creditsOpen && credits != null && state.screen == AppScreen.PACE -> CreditsContent(credits, onClose = { creditsOpen = false }, modifier)
-                else -> Content(state, position, placement, versionLabel, pin, copy, voice, measurement, credits?.let { { creditsOpen = true } }, formText, landscape, act, modifier)
+    CompositionLocalProvider(LocalQuiet provides (state.speaking != null || state.bell.isActive)) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
+            // O teclado do Android encolhe esta caixa: sem somá-lo de volta, um celular em pé passaria por deitado com ele aberto.
+            val keyboard = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
+            val landscape = maxWidth > maxHeight + keyboard
+            // Deitado, com o teclado do Android aberto: a altura que sobra é da campainha e do formulário; a faixa some, com o aviso do aparelho, até fechar o teclado.
+            val cramped = landscape && state.screen == AppScreen.PHRASE_EDITOR && maxHeight < 200.dp
+            val content: @Composable (Modifier) -> Unit = { modifier ->
+                when {
+                    noticeOpen -> Notice(versionLabel, modifier, onClose = toggleNotice)
+                    invite != null && state.screen == AppScreen.PHRASES -> InviteContent(invite, placement, landscape, modifier)
+                    creditsOpen && credits != null && state.screen == AppScreen.PACE -> CreditsContent(credits, onClose = { creditsOpen = false }, modifier)
+                    else -> Content(state, position, placement, versionLabel, pin, copy, voice, measurement, credits?.let { { creditsOpen = true } }, formText, landscape, act, modifier)
+                }
             }
-        }
-        if (landscape) {
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!cramped) Row(
-                        modifier = Modifier.fillMaxWidth().height(if (!highlighted || typing) 48.dp else 72.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        NoticeStrip(!writing, toggleNotice)
-                        if (!typing || !highlighted || !calm) {
-                            val share = if (warning != null && !(typing && highlighted)) 1.6f else 1f
-                            Status(state, position, warning, act, Modifier.weight(share).fillMaxHeight())
+            if (landscape) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!cramped) Row(
+                            modifier = Modifier.fillMaxWidth().height(if (!highlighted || typing) 48.dp else 72.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            NoticeStrip(!writing, toggleNotice)
+                            if (!typing || !highlighted || !calm) {
+                                val share = if (warning != null && !(typing && highlighted)) 1.6f else 1f
+                                Status(state, position, warning, act, Modifier.weight(share).fillMaxHeight())
+                            }
+                            val wide = if (typing && !calm) 0.7f else 1.4f
+                            Highlight(state.highlightText, Modifier.weight(wide).fillMaxHeight(), card = typing)
+                            PathAndStop(
+                                state, act, pathModifier = Modifier.weight(if (typing && calm) 1.4f else 0.6f).fillMaxHeight(),
+                                // O mesmo texto duas vezes só o deixaria menor; se é outro, o escrito também está no meio.
+                                showDraft = !highlighted || (calm && state.highlightText != state.draft?.text),
+                                showPath = warning == null, // na mesma linha, o aviso precisa da largura dele
+                            )
                         }
-                        val wide = if (typing && !calm) 0.7f else 1.4f
-                        Highlight(state.highlightText, Modifier.weight(wide).fillMaxHeight(), card = typing)
-                        PathAndStop(
-                            state, act, pathModifier = Modifier.weight(if (typing && calm) 1.4f else 0.6f).fillMaxHeight(),
-                            // O mesmo texto duas vezes só o deixaria menor; se é outro, o escrito também está no meio.
-                            showDraft = !highlighted || (calm && state.highlightText != state.draft?.text),
-                            showPath = warning == null, // na mesma linha, o aviso precisa da largura dele
-                        )
+                        content(Modifier.fillMaxWidth().weight(1f))
+                    }
+                    Column(Modifier.width(112.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Bar(state, act, bell = Modifier.fillMaxWidth().weight(1.6f), other = Modifier.fillMaxWidth().weight(1f), onlyBell = cramped)
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NoticeStrip(!writing, toggleNotice)
+                        val instead = typing && highlighted && !calm // a faixa de baixo está ocupada; o escrito está no meio
+                        if (instead) Highlight(state.highlightText, Modifier.weight(1f).fillMaxHeight(), card = true)
+                        PathAndStop(state, act, pathModifier = Modifier.weight(1f).fillMaxHeight(), showDraft = !instead)
+                    }
+                    // O texto em destaque toma o lugar da faixa quando ela só diria que está tudo bem. A altura do conjunto é a
+                    // mesma com e sem faixa: perder o rosto ou começar o gesto não pode mexer os alvos.
+                    Column(
+                        modifier = Modifier.fillMaxWidth().height(if (highlighted && !typing) 120.dp else 52.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!highlighted || !calm) Status(state, position, warning, act, Modifier.fillMaxWidth().height(52.dp))
+                        if (highlighted && (calm || !typing)) Highlight(state.highlightText, Modifier.fillMaxWidth().weight(1f), card = typing)
                     }
                     content(Modifier.fillMaxWidth().weight(1f))
-                }
-                Column(Modifier.width(112.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Bar(state, act, bell = Modifier.fillMaxWidth().weight(1.6f), other = Modifier.fillMaxWidth().weight(1f), onlyBell = cramped)
-                }
-            }
-        } else {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NoticeStrip(!writing, toggleNotice)
-                    val instead = typing && highlighted && !calm // a faixa de baixo está ocupada; o escrito está no meio
-                    if (instead) Highlight(state.highlightText, Modifier.weight(1f).fillMaxHeight(), card = true)
-                    PathAndStop(state, act, pathModifier = Modifier.weight(1f).fillMaxHeight(), showDraft = !instead)
-                }
-                // O texto em destaque toma o lugar da faixa quando ela só diria que está tudo bem. A altura do conjunto é a
-                // mesma com e sem faixa: perder o rosto ou começar o gesto não pode mexer os alvos.
-                Column(
-                    modifier = Modifier.fillMaxWidth().height(if (highlighted && !typing) 120.dp else 52.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (!highlighted || !calm) Status(state, position, warning, act, Modifier.fillMaxWidth().height(52.dp))
-                    if (highlighted && (calm || !typing)) Highlight(state.highlightText, Modifier.fillMaxWidth().weight(1f), card = typing)
-                }
-                content(Modifier.fillMaxWidth().weight(1f))
-                Row(Modifier.fillMaxWidth().height(68.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Bar(state, act, bell = Modifier.weight(1.7f).fillMaxHeight(), other = Modifier.weight(1f).fillMaxHeight())
+                    Row(Modifier.fillMaxWidth().height(68.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Bar(state, act, bell = Modifier.weight(1.7f).fillMaxHeight(), other = Modifier.weight(1f).fillMaxHeight())
+                    }
                 }
             }
+            val look = position?.look
+            if (look != null && !noticeOpen) LookTarget(look, Modifier.fillMaxSize().padding(if (landscape) TARGETS_LANDSCAPE else TARGETS_PORTRAIT))
         }
-        val look = position?.look
-        if (look != null && !noticeOpen) LookTarget(look, Modifier.fillMaxSize().padding(if (landscape) TARGETS_LANDSCAPE else TARGETS_PORTRAIT))
     }
 }
 
@@ -264,7 +268,7 @@ private fun Status(state: AppUiState, position: PositionUi?, alert: AlertNotice?
 }
 
 /**
- * Letra grande para quem cuida ler, principalmente quando a voz falha.
+ * Letra grande para quem cuida ler, principalmente quando a voz falha. O leitor de tela a lê mesmo em [LocalQuiet]: sem a voz do app, é a da pessoa.
  * @param card no teclado: faixa baixa, com fundo de aviso, porque ali a letra não cresce o bastante para chamar a atenção.
  */
 @Composable

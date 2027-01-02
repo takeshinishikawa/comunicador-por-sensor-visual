@@ -30,6 +30,9 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.ComunicadorTheme
 internal val PORTRAIT = DpSize(360.dp, 712.dp)
 internal val LANDSCAPE = DpSize(712.dp, 336.dp)
 
+/** Um celular menor, ou com o "Zoom da tela" no máximo. Só as telas de quem cuida entram com ele. */
+internal val SMALL = DpSize(320.dp, 620.dp)
+
 /** Desenha num espaço exato e com a fonte do sistema em [fontScale]. As barras já saíram de [size]: não descontar de novo. */
 @Composable
 internal fun Phone(size: DpSize, fontScale: Float, content: @Composable () -> Unit) {
@@ -44,7 +47,7 @@ internal fun Phone(size: DpSize, fontScale: Float, content: @Composable () -> Un
 
 /**
  * O que está errado na tela, ou vazio: texto cortado, fora da tela ou com palavra partida; alvo de toque cortado ou com
- * menos de 48 dp (36 dp se é uma letra do teclado). Devolve em vez de falhar para uma rodada da CI mostrar todos os casos.
+ * menos de 48 dp (36 dp se é uma letra do teclado), ou sem nenhuma palavra para o leitor de tela dizer. Devolve em vez de falhar para uma rodada da CI mostrar todos os casos.
  *
  * @param scrolls esta tela pode rolar: traz à vista, antes de medir, o que está dentro de uma área que rola.
  */
@@ -78,6 +81,8 @@ internal fun ComposeUiTest.readingProblems(scrolls: Boolean = false): List<Strin
     forEachInView(onAllNodes(hasClickAction())) { node ->
         val name = node.config.getOrNull(SemanticsProperties.ContentDescription) ?: node.config.getOrNull(SemanticsProperties.Text)
         val least = if (node.isLetter()) key else min
+        // O leitor diz a descrição no lugar do texto: uma seta ou um "+" sem ela não dizem nada.
+        if (!node.isLetter() && !WORD.containsMatchIn(name?.toString().orEmpty())) problems += "botão sem palavra: $name"
         if (node.size.width < least || node.size.height < least) problems += "alvo pequeno: $name ${node.size}"
         if (!node.isWhole()) problems += "alvo cortado: $name ${node.boundsInRoot} de ${node.size}"
     }
@@ -90,6 +95,11 @@ internal fun SemanticsNode.textLayout(): TextLayoutResult {
     return results.single()
 }
 
-private fun SemanticsNode.isLetter() = config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text?.length == 1
+/** A letra escrita, em dp, já com a fonte do sistema. */
+internal fun SemanticsNode.letterDp(fontScale: Float): Float = textLayout().layoutInput.style.fontSize.value * fontScale
+
+private val WORD = Regex("\\p{L}{2,}")
+
+private fun SemanticsNode.isLetter() = config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text?.singleOrNull()?.isLetter() == true
 
 private fun SemanticsNode.isWhole() = boundsInRoot.width >= size.width - 1 && boundsInRoot.height >= size.height - 1
