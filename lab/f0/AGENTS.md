@@ -91,7 +91,7 @@ para as frases do usuário.
 
 ## Regras
 - Permissões: só `CAMERA` e `VIBRATE` (checado no manifesto mesclado por `scripts/check-permissions`).
-- minSdk 26; ABIs `arm64-v8a` e `armeabi-v7a`, **um APK por ABI** (split; sem APK universal). O release do app nunca depende de
+- minSdk 28; ABIs `arm64-v8a` e `armeabi-v7a`, **um APK por ABI** (split; sem APK universal). O release do app nunca depende de
   `:lab:*`.
 - Sem gravação de quadros. Landmarks, só os 44 pontos da gravação do teste do olhar, acima; outra série real, só pela exceção de laboratório
   da arquitetura.

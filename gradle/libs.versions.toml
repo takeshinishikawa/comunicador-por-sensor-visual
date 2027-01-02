@@ -5,6 +5,7 @@ agp = "9.4.0"
 android-compileSdk = "37"
 # Versão menor do compileSdk só onde há Compose (:lab:f0, :app e :ui:*): Compose BOM 2026.12.00 e androidx.core 1.19 exigem API 37.1.
 android-compileSdkMinor = "1"
+# Não desça: o .so do MediaPipe (0.10.35) usa aligned_alloc, que só existe do Android 9 (API 28) em diante; no 8 o olhar nunca abre.
 android-minSdk = "28"
 android-targetSdk = "36"
 androidx-compose-bom = "2026.12.00"
@@ -21,8 +22,8 @@ kotlinx-coroutines = "1.11.0"
 androidx-datastore = "1.3.0"
 # CameraX (só :vision): última estável em 2026-12 (1.7.0, 18/11/2026).
 androidx-camera = "1.7.0"
-# MediaPipe Tasks Vision (Face Landmarker, só :vision). Apache-2.0. Última da linha 0.10: a 1.x (1.4.0, atual) declara
-# minSdk 28 e o projeto fixa minSdk 26 — subir para 1.x depende de decisão do dono sobre o minSdk.
+# MediaPipe Tasks Vision (Face Landmarker, só :vision). Apache-2.0. Última da linha 0.10. A 1.x (1.4.0, atual) declara
+# minSdk 28, que o projeto já tem: subir é tarefa própria.
 # Ao subir, confira RemoteLoggingClient inteiro contra os substitutos vazios da telemetria: TelemetryStubsTest (:vision)
 # só cobre a criação, logEvent e classe nova que passe a usá-la.
 mediapipe-tasks = "0.10.35"

@@ -26,7 +26,7 @@ import kotlinx.coroutines.currentCoroutineContext
  *
  * **Por que buffer curto + produtor/consumidor, e não buffer de 2–5 s:** no modo stream a reprodução só começa com o
  * buffer cheio o bastante (limiar de início = tamanho do buffer; `setStartThresholdInFrames` só existe da API 31 em
- * diante e o minSdk é 26), então um buffer grande atrasaria a 1ª sílaba de frases curtas. O motor mantém o buffer
+ * diante e o minSdk é 28), então um buffer grande atrasaria a 1ª sílaba de frases curtas. O motor mantém o buffer
  * curto e escreve de outra thread: a síntese da próxima frase não espera a escrita da anterior.
  */
 internal class PcmPlayer(private val sampleRate: Int) {
