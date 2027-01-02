@@ -63,7 +63,7 @@ enum class InviteKind(
 /** Na ordem em que se pede: a calibração fala, então a voz vem antes dela. */
 enum class InviteStep { CAMERA, VOICE, CALIBRATE }
 
-/** O que dizer, no convite e no Ritmo, a quem precisa resolver a voz; `null` = nada a resolver. */
+/** O que dizer, no convite e nos Ajustes, a quem precisa resolver a voz; `null` = nada a resolver. */
 val VoiceState.invite: InviteKind?
     get() = when (this) {
         VoiceState.CHECKING, VoiceState.READY -> null
@@ -99,7 +99,7 @@ fun closedAfter(kind: InviteKind, state: AppUiState, cameraBlocked: Boolean, voi
     return if (inviteFor(state, cameraBlocked, voice, now) == null) InviteStep.entries.toSet() else now
 }
 
-/** Os números do teste no aparelho, do jeito que a tela Ritmo mostra. */
+/** Os números do teste no aparelho, do jeito que a tela Ajustes mostra. */
 fun GazeMeasurement.lines(): List<String> {
     val seconds = gazeMillis / 1_000
     return listOf(

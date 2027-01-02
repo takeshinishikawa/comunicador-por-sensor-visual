@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
     /** O Android não mostra mais o pedido; só se sabe depois de pedir. */
     private var cameraBlocked by mutableStateOf(false)
 
-    /** O app está fixado na tela. O Android não avisa quando muda: é relido com o Ritmo aberto. */
+    /** O app está fixado na tela. O Android não avisa quando muda: é relido com os Ajustes abertos. */
     private var pinned by mutableStateOf(false)
 
     /** Quantas vezes pediram para ver o que falta à voz. */
@@ -321,7 +321,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * A tela do Android que resolve a voz e, se o aparelho não a tem, a mais próxima. Fixado na tela, o Android pode barrá-la sem dizer nada:
-     * o Ritmo explica como soltar.
+     * a seção da voz, nos Ajustes, explica como soltar.
      */
     private fun fixVoice(kind: InviteKind) {
         pinned = isPinned()

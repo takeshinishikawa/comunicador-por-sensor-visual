@@ -51,16 +51,16 @@ import kotlinx.coroutines.flow.StateFlow
  * O app inteiro: desenha [state] e devolve em [onAction] o que foi tocado. Não decide seleção nem troca de tela.
  * Só guarda o que está sendo digitado no editor de frases e, em [place], o que está aberto. Use dentro de `ComunicadorTheme`.
  *
- * @param versionLabel versão instalada, mostrada no aviso e no Ritmo.
+ * @param versionLabel versão instalada, mostrada no aviso e nos Ajustes.
  * @param position o olhar travado por posição, por cima das telas de direção; `null` = não está.
  * @param invite pedido a quem cuida, no lugar das frases e só depois do aviso; `null` = nenhum.
  * @param alert aviso do aparelho, no lugar da faixa de estado; `null` = nenhum.
- * @param pin o app fixado na tela, no Ritmo; `null` = sem a opção.
- * @param copy a cópia das frases em arquivo, no Ritmo; `null` = sem ela.
- * @param voice a voz do celular, no Ritmo; `null` = sem essa parte.
- * @param diagnosis como o app está, com a medição de teste, aberto pelo Ritmo; `null` = sem a opção.
+ * @param pin o app fixado na tela, nos Ajustes; `null` = sem a opção.
+ * @param copy a cópia das frases em arquivo, nos Ajustes; `null` = sem ela.
+ * @param voice a voz do celular, nos Ajustes; `null` = sem essa parte.
+ * @param diagnosis como o app está, com a medição de teste, aberto pelos Ajustes; `null` = sem a opção.
  * @param placement como pôr o celular, ao vivo, no convite de calibrar e na calibração que falhou; só é coletada enquanto está à mostra.
- * @param credits lê os créditos e licenças, abertos pelo Ritmo; `null` = sem a opção.
+ * @param credits lê os créditos e licenças, abertos pelos Ajustes; `null` = sem a opção.
  * @param place o aviso e a parte dos Ajustes que estão abertos; quem trata o Voltar do Android passa o seu.
  */
 @Composable

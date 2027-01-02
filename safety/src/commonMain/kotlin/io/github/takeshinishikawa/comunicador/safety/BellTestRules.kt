@@ -2,7 +2,7 @@ package io.github.takeshinishikawa.comunicador.safety
 
 /**
  * Onde está o teste da campainha.
- * @property text o que a faixa diz; no Ritmo, o que o botão diz, menos em [OFFERED].
+ * @property text o que a faixa diz; nos Ajustes, o que o botão diz, menos em [OFFERED].
  * @property leads tocar na faixa testa, ou testa mais alto; senão, ela só informa.
  */
 enum class BellTestStep(val text: String, val leads: Boolean) {

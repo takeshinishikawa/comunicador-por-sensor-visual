@@ -148,7 +148,7 @@ class BellCheckWiringTest {
         app.act(UiAction.RingBell)
         pass(20)
         assertNull(step)
-        app.bellCheck.press() // com a campainha no ar, no botão do Ritmo
+        app.bellCheck.press() // com a campainha no ar, no botão dos Ajustes
         pass(20)
         assertEquals(null to 0, step to bell.tests)
         app.act(UiAction.SilenceBell)
@@ -162,7 +162,7 @@ class BellCheckWiringTest {
         assertNull(step)
     }
 
-    /** Sem som, o botão do Ritmo sobe o volume antes; se não adianta, diz isso em vez de tocar para ninguém. */
+    /** Sem som, o botão dos Ajustes sobe o volume antes; se não adianta, diz isso em vez de tocar para ninguém. */
     @Test
     fun aSilentBellIsNeverPretended() {
         fun press(answer: BellTestStep, tests: Int, set: FakeDevice.() -> Unit) = appTest {

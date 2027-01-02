@@ -3,7 +3,7 @@
 **Tipo:** KMP com Compose Multiplatform, só alvo Android (entra só com SDK) · **Pacote:** `io.github.takeshinishikawa.comunicador.ui.screens`
 
 ## Responsabilidade
-As telas: recebem `AppUiState` (`core.ui`) e devolvem `UiAction`. Entrada única: `ComunicadorScreen(state, onAction, versionLabel, invite, diagnosis, position, alert, pin, copy, voice, credits, placement)`,
+As telas: recebem `AppUiState` (`core.ui`) e devolvem `UiAction`. Entrada única: `ComunicadorScreen(state, onAction, versionLabel, invite, diagnosis, position, alert, pin, copy, voice, credits, placement, place)`,
 dentro de `ComunicadorTheme`.
 
 | Arquivo | O quê |
@@ -16,14 +16,15 @@ dentro de `ComunicadorTheme`.
 | `CalibrationScreen` | alvo na direção de `step`; falha e refazer um lado |
 | `InviteContent` | pedido a quem cuida (permissão da câmera, calibrar), no lugar das frases; o texto vem de `:app`. O que toma o lugar de outro ignora o toque por 0,7 s |
 | `LivePlacement` | como pôr o celular, ao vivo, no convite de calibrar e na calibração que falhou: ocupa sempre o mesmo espaço, e só ali `placement` é coletada (é o que liga o sensor de luz) |
-| `VoiceSection` | "Voz e campainha", no alto do Ritmo (`VoiceSetup`): uma linha com a voz pronta; faltando, o que fazer e um botão; e o botão que testa a campainha, que só muda de texto |
-| `PaceScreen` + `Pace` | ritmo e voz (velocidade e tom) do cuidador e lugar do sim e não; fixar o app na tela (`ScreenPin`, quem fixa é `:app`); os três prontos partem do padrão de `AppSettings` |
-| `PhraseFileSection` | a cópia das frases em arquivo, no Ritmo (`PhraseFile`): resposta e resumo vêm à vista sozinhos; sim e não trocados, em destaque |
-| `CreditsScreen` | créditos e licenças, abertos pelo fim do Ritmo, no lugar dele: a lista e, ao tocar, o texto inteiro. Quem lê os arquivos é `:app` |
-| `DiagnosisScreen` | "Diagnóstico do app" (`DiagnosisSetup`), aberto pelo Ritmo, no lugar dele: o relatório, o botão que o copia como está na tela e, no fim, a medição de teste (`TestMeasurement`), que não é copiada. `report` só é chamado com ela à mostra |
+| `VoiceSection` | o alto da seção Voz e campainha (`VoiceSetup`): uma linha com a voz pronta; faltando, o que fazer e um botão; e o botão que testa a campainha, que só muda de texto |
+| `PaceScreen` + `Pace` | a tela **Ajustes** (no código, `PACE`, `Pace` e `OpenPace`: ela já se chamou Ritmo). Primeira tela: editar frases, calibrar, tempo de olhar e as quatro seções; `ReachTest` guarda que em 360 dp nada pede arrastar. Fixar o app é `ScreenPin` (quem fixa é `:app`); os três tempos prontos partem do padrão de `AppSettings` |
+| `SettingsPart` | `SettingsPart`: as partes dos Ajustes (quatro seções, diagnóstico e créditos). `ScreenPlace`: o aviso e a parte abertos, fora da tela para o Voltar do Android (`goBack`) alcançar; é ele que abre a seção da cópia a cada resposta nova, uma vez só. `PartHeader`: o alto de todas |
+| `PhraseFileSection` | a cópia das frases em arquivo, na seção dela (`PhraseFile`): resposta e resumo a abrem sozinhos; sim e não trocados, em destaque |
+| `CreditsScreen` | créditos e licenças, abertos por App e celular: a lista e, ao tocar, o texto inteiro. Quem lê os arquivos é `:app` |
+| `DiagnosisScreen` | "Diagnóstico do app" (`DiagnosisSetup`), aberto por App e celular: o relatório, o botão que o copia como está na tela e, no fim, a medição de teste (`TestMeasurement`), que não é copiada. `report` só é chamado com ela à mostra |
 | `PhraseEditorScreen` | editor de frases de quem cuida: lista e formulário, como vêm em `PhraseEditorUi`. Com o teclado do Android aberto, a campainha fica à vista. "Mudaram de lugar" e "não conseguiu guardar" ficam embaixo, fora do que rola, até um quarto da altura cada um. Com fonte de 1,3× ou mais, as setas de cada frase descem |
 
-O único estado guardado aqui: se o aviso inteiro está à mostra (nunca por cima do formulário), se os créditos ou o diagnóstico estão (sair do Ritmo os fecha), o texto digitado no editor (em `ComunicadorScreen`, para girar não o perder) e a confirmação de "Esquecer palavras aprendidas" (Ritmo).
+O único estado guardado aqui: o que está em `ScreenPlace` (o aviso inteiro, nunca por cima do formulário, e a parte dos Ajustes, que sair deles fecha), o texto digitado no editor (em `ComunicadorScreen`, para girar não o perder) e a confirmação de "Esquecer palavras aprendidas".
 
 ## Regras
 - Depende só de `:core` e `:ui:designsystem`. Nada de regra de seleção, voz ou disco aqui: isso é de `:interaction` e `:app`.
@@ -34,6 +35,7 @@ O único estado guardado aqui: se o aviso inteiro está à mostra (nunca por cim
 - Nada muda de lugar quando o rosto some, a fala começa ou o gesto da campainha aparece: é para lá que a pessoa está olhando.
 - Leitor de tela: o que se lê sozinho usa `readAloud`, que se cala enquanto a pessoa fala ou a campainha está em curso (`ComunicadorScreen` diz quando). Só o
   destaque da voz que falhou é lido sempre. Todo botão tem rótulo com palavra. Tela de quem cuida tem `paneTitle`; as do olhar e a calibração, não.
+- Botões lado a lado nos Ajustes usam `SideBySide`: viram coluna com fonte de 1,3× ou mais. Ajuste novo entra numa seção e no `ReachTest`.
 - O texto do aviso é obrigatório e fechado: não encurtar.
 
 ## Como escrever um teste de tela

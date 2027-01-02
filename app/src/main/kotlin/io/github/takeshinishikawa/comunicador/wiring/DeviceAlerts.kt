@@ -158,7 +158,7 @@ class DeviceAlerts(
 }
 
 /**
- * Tocar na faixa leva ao Ritmo, onde está o que fazer. Na calibração e no editor de frases não: um toque sem querer jogaria fora o que
+ * Tocar na faixa leva aos Ajustes, onde está o que fazer. Na calibração e no editor de frases não: um toque sem querer jogaria fora o que
  * está em curso.
  */
 fun DeviceAlert.leadsToPace(screen: AppScreen): Boolean =

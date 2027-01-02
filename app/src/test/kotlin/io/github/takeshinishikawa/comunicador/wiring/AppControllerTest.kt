@@ -788,7 +788,7 @@ class AppControllerTest {
             pass(3_000)
             app.resetMeasurement()
             pass(3_000)
-            assertEquals(0, app.measurement.value.gazeMillis) // no Ritmo não conta
+            assertEquals(0, app.measurement.value.gazeMillis) // nos Ajustes não conta
             app.act(UiAction.Back)
             screen?.let(app::act)
             look(Direction.CENTER, 120_000)

@@ -33,7 +33,7 @@ internal const val CREDITS_INTRO: String = "Este app é gratuito, de código abe
     "github.com/takeshinishikawa/\ncomunicador-por-sensor-visual"
 internal const val CREDITS_MISSING: String = "Não consegui abrir a lista. Ela também está no endereço do projeto:\ngithub.com/takeshinishikawa/\ncomunicador-por-sensor-visual"
 
-/** Créditos e licenças, a partir do Ritmo: a lista e, ao tocar, o texto inteiro. Lista vazia de [load] = não deu para ler. */
+/** Créditos e licenças, a partir dos Ajustes: a lista e, ao tocar, o texto inteiro. Lista vazia de [load] = não deu para ler. */
 @Composable
 internal fun CreditsContent(load: suspend () -> List<Credit>, onClose: () -> Unit, modifier: Modifier) {
     val credits by produceState<List<Credit>?>(null) { value = load() }

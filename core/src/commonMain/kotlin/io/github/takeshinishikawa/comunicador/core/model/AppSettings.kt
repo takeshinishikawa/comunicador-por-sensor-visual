@@ -32,7 +32,7 @@ data class AppSettings(
         get() = if (directionMode == DirectionMode.TWO_VERTICAL && (yesNo == YesNoMapping.LEFT_YES || yesNo == YesNoMapping.RIGHT_YES)) YesNoMapping.UP_YES else yesNo
 
     companion object {
-        /** Os modos que quem cuida escolhe na tela Ritmo; os outros não têm botão. */
+        /** Os modos que quem cuida escolhe na tela Ajustes; os outros não têm botão. */
         val OFFERED_MODES: Set<DirectionMode> = setOf(DirectionMode.THREE, DirectionMode.TWO_VERTICAL)
         val DWELL_MILLIS: LongRange = 400L..4_000L
         val SPEECH_RATE: ClosedFloatingPointRange<Float> = 0.5f..1.5f

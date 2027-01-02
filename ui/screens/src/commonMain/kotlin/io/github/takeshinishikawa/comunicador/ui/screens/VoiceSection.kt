@@ -18,10 +18,10 @@ import io.github.takeshinishikawa.comunicador.ui.designsystem.Tone
 class BellTestButton(val label: String, val onPress: () -> Unit)
 
 /**
- * A voz do celular e o teste da campainha, no Ritmo: como está a voz e o botão que a resolve. Os textos e a tela que se abre são de `:app`.
+ * A voz do celular e o teste da campainha, no alto da seção Voz e campainha: como está a voz e o botão que a resolve. Os textos e a tela que se abre são de `:app`.
  *
  * @property action texto do botão; `null` = nada a resolver aqui.
- * @property asked quantas vezes tocaram na faixa da voz: cada uma traz esta parte à vista.
+ * @property asked quantas vezes tocaram na faixa da voz: cada uma abre a seção e traz esta parte à vista.
  * @property bell `null` = sem o teste.
  */
 class VoiceSetup(

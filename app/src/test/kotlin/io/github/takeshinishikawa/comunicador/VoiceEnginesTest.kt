@@ -53,7 +53,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Os motores de voz do celular, de mentira; `SystemTtsEngine`, `VoiceChain`, a faixa, o Ritmo e os pedidos ao Android, de verdade.
+ * Os motores de voz do celular, de mentira; `SystemTtsEngine`, `VoiceChain`, a faixa, os Ajustes e os pedidos ao Android, de verdade.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)

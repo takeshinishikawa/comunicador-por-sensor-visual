@@ -42,7 +42,7 @@ class TestMeasurement(
     val onReset: () -> Unit,
 )
 
-/** Diagnóstico, a partir do Ritmo e no lugar dele. Nada aqui se lê sozinho, a não ser a resposta de quem copiou: os números mudam sem parar. */
+/** Diagnóstico, a partir dos Ajustes e no lugar da primeira tela. Nada aqui se lê sozinho, a não ser a resposta de quem copiou: os números mudam sem parar. */
 @Composable
 internal fun DiagnosisContent(setup: DiagnosisSetup, onClose: () -> Unit, modifier: Modifier) {
     val report = setup.report()

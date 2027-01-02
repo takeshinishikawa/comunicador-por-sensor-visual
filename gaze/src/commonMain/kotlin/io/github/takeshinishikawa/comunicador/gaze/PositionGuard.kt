@@ -167,7 +167,7 @@ class PositionGuard(private val output: Output, private val config: Config = Con
     /** A pessoa está falando (ou alguém tocou numa frase): a trava espera a vez. */
     var personSpeaking = false
 
-    /** Uma tela em que os avisos atrapalham quem está mexendo (Ritmo). */
+    /** Uma tela em que os avisos atrapalham quem está mexendo (Ajustes). */
     var adjusting = false
 
     /** App em pausa: os avisos se espaçam. */

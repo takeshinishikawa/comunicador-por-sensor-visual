@@ -25,7 +25,7 @@ internal data class Slot(
     val small: Boolean = false,
 )
 
-/** Regiões da tela; vazio = tela sem regiões (calibração, ritmo e editor de frases). */
+/** Regiões da tela; vazio = tela sem regiões (calibração, Ajustes e editor de frases). */
 internal fun slotsFor(state: AppUiState): List<Slot> = when (state.screen) {
     AppScreen.PHRASES -> phraseSlots(state)
     AppScreen.KEYBOARD -> keyboardSlots(state)

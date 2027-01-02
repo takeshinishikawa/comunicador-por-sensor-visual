@@ -30,7 +30,7 @@ class VerticalModeTest {
             val yes = if (mapping == YesNoMapping.DOWN_YES) Direction.DOWN else Direction.UP
             assertEquals(mapOf(yes to UiAction.Yes, opposite(yes) to UiAction.No), panel.associate { it.direction to it.action }, "$mapping")
             val words = if (yes == Direction.UP) "Sim: em cima. Não: embaixo." else "Sim: embaixo. Não: em cima."
-            assertEquals(words, yesNoLabel(settings.panelYesNo), "o Ritmo diz o que o painel mostra")
+            assertEquals(words, yesNoLabel(settings.panelYesNo), "os Ajustes dizem o que o painel mostra")
             assertEquals(mapping, three.copy(yesNo = mapping).panelYesNo)
         }
         val bar = barActions(AppScreen.QUICK_PANEL, vertical = true)
@@ -66,7 +66,7 @@ class VerticalModeTest {
         assertEquals(listOf("Direções do olhar: de só cima e baixo para três lados."), restoreChanges(vertical, three))
         assertNull(restoreVerticalWarning(vertical, three))
         assertNull(restoreVerticalWarning(vertical, vertical))
-        // Modo sem botão no Ritmo não vem do arquivo, nem liga nem desliga nada.
+        // Modo sem botão nos Ajustes não vem do arquivo, nem liga nem desliga nada.
         for (now in listOf(three, vertical)) for (mode in DirectionMode.entries - AppSettings.OFFERED_MODES) {
             val file = now.copy(directionMode = mode)
             assertEquals(emptyList(), restoreChanges(now, file))
